@@ -142,6 +142,12 @@ inline constexpr int OO_POSTFX_CRTBADSIGNAL = OO_POSTFX_CRT + 1;
 // keep this for last
 inline constexpr int OO_POSTFX_ENDOFLIST = OO_POSTFX_CRTBADSIGNAL + 1;
 
+// The ship library's demo_stage: a ship flies in, is shown, and flies out; the
+// end of the fly-out moves on to the next ship of the class.
+inline constexpr int DEMO_FLY_IN = 101;
+inline constexpr int DEMO_SHOW_THING = DEMO_FLY_IN + 1;
+inline constexpr int DEMO_FLY_OUT = DEMO_SHOW_THING + 1;
+
 inline constexpr auto SHADERS_MIN = oo::ShaderSetting::kOff;
 
 inline constexpr int MAX_MESSAGES = 5;
@@ -622,6 +628,7 @@ class Universe : public oo::Object {
   void selectIntro2PreviousCategory();
   void selectIntro2NextCategory();
   void selectIntro2Next();
+  void stepDemoShip(int delta);
   // station(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
   ::StationEntity* stationWithRole(const std::string& role, HPVector position);
