@@ -253,7 +253,7 @@ void SyntaxIssue(StringExpansionContext* context,
                  const char* prefix, const char* format, ...)
     OO_PRINTF_FORMAT(5, 6);
 void ReportJavaScriptWarning(JSContext* jsc, const char* format, ...)
-    __attribute__((format(printf, 2, 3)));
+    OO_PRINTF_FORMAT(2, 3);
 }  // namespace
 
 // OOLOG_WARNING_PREFIX's text, as a C string.
