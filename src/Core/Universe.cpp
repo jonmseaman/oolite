@@ -70,6 +70,9 @@ MA 02110-1301, USA.
 #include "Material.h"
 #include "MusicController.h"
 #include "MyOpenGLView.h"
+#ifdef OO_DEBUG_MONITOR_ENABLED
+#include "JSConsole.h"
+#endif
 #include "OOConstToJSString.h"
 #include "OOJSEngineTimeManagement.h"
 #include "OOJSPopulatorDefinition.h"
@@ -115,6 +118,7 @@ MA 02110-1301, USA.
 
 #if OO_LOCALIZATION_TOOLS
 #include <cstring>
+#include <format>
 
 #include "ConvertSystemDescriptions.h"
 #endif
@@ -304,10 +308,33 @@ std::unique_ptr<Universe> Universe::newUniverse(
 /*	-initWithGameView: after [super init]: newUniverse() made the universe
    and checked that it is the only one. The body is the method's.
 */
+#ifdef OO_DEBUG_MONITOR_ENABLED
+// console.__displayProjection() (spec 008, contracts/settings.md "Debug read").
+static std::string DisplayProjectionJSON() {
+  Universe* universe = gSharedUniverse;
+  MyOpenGLView* view = universe != nullptr ? universe->getGameView() : nullptr;
+  if (universe == nullptr || view == nullptr) return "null";
+  const double* f = universe->lastSceneFrustum();
+  const NSSize size = view->backingViewSize();
+  return std::format(
+      "{{\"left\":{},\"right\":{},\"bottom\":{},\"top\":{},"
+      "\"displayZ\":{},\"windowDisplayZ\":{},"
+      "\"hudArea\":[0,0,{},{}],\"window\":[{},{}],"
+      "\"fovValue\":{},\"screenMatching\":false}}",
+      f[0], f[1], f[2], f[3], view->getDisplay_z(), view->getDisplay_z(),
+      static_cast<int>(size.width), static_cast<int>(size.height),
+      static_cast<int>(size.width), static_cast<int>(size.height),
+      view->fov(false));
+}
+#endif
+
 void Universe::initWithGameView(::MyOpenGLView* inGameView,
                                 const oo::HeadlessOptions& options) {
   _doingStartUp = true;
   _options = options;
+#ifdef OO_DEBUG_MONITOR_ENABLED
+  OOJSConsoleSetDisplayProjectionProvider(DisplayProjectionJSON);
+#endif
 
   if (options.seed.has_value()) {
     // One seed for both generators, so a seeded game repeats.
@@ -5446,14 +5473,27 @@ void Universe::drawUniverse() {
             nearPlane / distanceFactor);
 
         oo::GLResetProjection();
+        float frustumLeft, frustumRight, frustumBottom, frustumTop;
         if ((displayGUI && 4 * aspect >= 3) ||
             (!displayGUI && 4 * aspect <= 3)) {
-          oo::GLFrustum(-ratio, ratio, -aspect * ratio, aspect * ratio,
-                        nearPlane / distanceFactor, farPlane);
+          frustumLeft = -ratio;
+          frustumRight = ratio;
+          frustumBottom = -aspect * ratio;
+          frustumTop = aspect * ratio;
         } else {
-          oo::GLFrustum(-3 * ratio / aspect / 4, 3 * ratio / aspect / 4,
-                        -3 * ratio / 4, 3 * ratio / 4,
-                        nearPlane / distanceFactor, farPlane);
+          frustumLeft = -3 * ratio / aspect / 4;
+          frustumRight = 3 * ratio / aspect / 4;
+          frustumBottom = -3 * ratio / 4;
+          frustumTop = 3 * ratio / 4;
+        }
+        const float frustumNear = nearPlane / distanceFactor;
+        oo::GLFrustum(frustumLeft, frustumRight, frustumBottom, frustumTop,
+                      frustumNear, farPlane);
+        if (vdist == 1) {
+          _lastSceneFrustum[0] = frustumLeft / frustumNear;
+          _lastSceneFrustum[1] = frustumRight / frustumNear;
+          _lastSceneFrustum[2] = frustumBottom / frustumNear;
+          _lastSceneFrustum[3] = frustumTop / frustumNear;
         }
 
         const ActiveView activeViewNow = activeView();

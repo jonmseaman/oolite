@@ -20,8 +20,12 @@
 # by-test.tsv says which program reaches which file. The report is in build/meson_coverage/coverage:
 # summary.txt, by-file.tsv, html/index.html, component.lcov (tests/coverage_report.py).
 #
-# Environment: BUILD_TYPE (default debug), OO_VENV (default build/.venv-tests), OO_APP_DIR.
-# debug, not dev: the tests need assertions, and upstream's dev build defines NDEBUG.
+# --window WxH (smoke) sets the game's window size, and the smoke run checks the snapshot is
+# that size:
+#     tests/run.sh smoke --window 3840x1080
+#
+# Environment: BUILD_TYPE (default dev), OO_VENV (default build/.venv-tests), OO_APP_DIR.
+# dev, not test: test links with LTO, and every core unit test re-runs LTO over the game's objects.
 # The venv lives under build/, which is git-ignored. Delete it to force a clean reinstall.
 
 set -euo pipefail
@@ -218,6 +222,18 @@ run_smoke() {
 tier=${1:-}
 [[ $# -gt 0 ]] && shift
 
+# --window WxH (smoke): the game's window size, passed to it as preferences on its command line
+# (tests/launch_snapshot.py reads OO_WINDOW).
+rest=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --window)   export OO_WINDOW="${2:?--window needs WxH}"; shift 2 ;;
+        --window=*) export OO_WINDOW="${1#--window=}"; shift ;;
+        *)          rest+=("$1"); shift ;;
+    esac
+done
+set -- "${rest[@]+"${rest[@]}"}"
+
 case "$tier" in
     venv)      ensure_venv ;;
     unit)      run_unit "$@" ;;  # no Python needed; meson drives it
@@ -226,7 +242,7 @@ case "$tier" in
     all)       run_unit; run_component; run_smoke ;;
     coverage)  run_coverage "$@" ;;
     *)
-        sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
         [[ -z "$tier" ]] || exit 2
         ;;
 esac
