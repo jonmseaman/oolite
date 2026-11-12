@@ -23,6 +23,8 @@ project(
 
 host_os = host_machine.system()
 c_family = ['c', 'cpp']
+# cl.exe and clang-cl (the Visual Studio toolchains) take MSVC-style flags.
+msvc_syntax = meson.get_compiler('cpp').get_argument_syntax() == 'msvc'
 
 version_string = meson.project_version()
 cat_cmd = find_program('cat', required: true)
@@ -111,7 +113,7 @@ unit_tests_by_default = host_machine.system() == 'windows'
 # non-LTO build directory (meson setup with -Ddeployment_unit_tests=true): OOCAssert compiled out
 # under NDEBUG, and with it PlayerEntity's -deferredInit ship set-up, passes every test-flavour
 # suite and breaks the shipped game.
-if host_machine.system() == 'windows'
+if host_machine.system() == 'windows' and not msvc_syntax
     # Tests load the toolchain's libstdc++/libwinpthread, which must win over older copies earlier
     # on PATH (Git for Windows ships mingw64 ones; a missing symbol surfaces as exit 0xc0000139).
     toolchain_bin = import('fs').parent(find_program(meson.get_compiler('cpp').cmd_array()[0]).full_path())
@@ -130,20 +132,29 @@ if oo_tests_built
     gtest_main_dep = dependency('gtest_main', default_options: ['default_library=static'])
 endif
 
-if (get_option('dev_release') or get_option('deployment_unit_tests'))
+# Not built by cl.exe: the test files use GNU extensions it lacks (#if inside a macro's arguments in
+# test_thread.cpp, for one), and test files are not edited for a toolchain. clang-cl builds them.
+unit_tests_toolchain = meson.get_compiler('cpp').get_id() != 'msvc'
+if (get_option('dev_release') or get_option('deployment_unit_tests')) and unit_tests_toolchain
     # Unit tests that need no game build (meson test --suite oofnd).
     subdir('tests/unit/oofnd')
 endif
 
-if get_option('dev_release')
+# Not under the MSVC ABI (cl.exe or clang-cl): several suites link game objects beside stand-in
+# classes (UniverseStandIn.h, ...), which works where a class's vtable is emitted only with its key
+# function (Itanium ABI) and fails where every constructing unit emits it (lld-link: undefined
+# PlayerEntity::... virtuals in core_test_OOJSPlayer and 14 others).
+if get_option('dev_release') and not msvc_syntax
     # Unit tests of converted game classes, linked from the game's own objects (meson test --suite core).
     subdir('tests/unit/core')
 endif
 
 # The C++ half of the component tier (meson test --suite component): headless programs that
 # start the real game. Built on every platform, by every flavour but deployment, like the unit
-# tests (the Flatpak leg builds a test-flavour tree of its own to run them).
-if get_option('dev_release')
+# tests (the Flatpak leg builds a test-flavour tree of its own to run them). Not under the Visual
+# Studio toolchains: like the unit tests, these files use GNU extensions and are not edited for a
+# toolchain, and no Visual Studio build has run them.
+if get_option('dev_release') and not msvc_syntax
     subdir('tests/component')
 endif
 
