@@ -36,9 +36,9 @@
 // <where> is the failing assertion's call site.
 namespace oo {
 
-void AssertFailedInFunction(const std::source_location& where,
-                            const char* format, ...) OO_PRINTF_FORMAT(2, 3)
-    __attribute__((noreturn));
+[[noreturn]] void AssertFailedInFunction(const std::source_location& where,
+                                         const char* format, ...)
+    OO_PRINTF_FORMAT(2, 3);
 
 }  // namespace oo
 

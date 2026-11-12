@@ -31,7 +31,12 @@ MA 02110-1301, USA.
 #include <cstring>
 #include <string>
 
-#if (OOLITE_LINUX || OOLITE_WINDOWS || OOLITE_MACOS)
+#if OOLITE_WINDOWS && defined(_MSC_VER)
+// MSVC has no <unistd.h>, and nothing below needs it on Windows.
+#include <intrin.h>  // __cpuid
+
+#include <format>
+#elif (OOLITE_LINUX || OOLITE_WINDOWS || OOLITE_MACOS)
 // Workaround for clang/glibc incompatibility.
 #ifndef __clang__
 #define __block __glibc_block
@@ -121,6 +126,10 @@ define it
 namespace oo {
 
 inline void CPUID(int CPUInfo[4], int InfoType) {
+#if defined(_MSC_VER) && !defined(__clang__)
+  // cl.exe has no GNU inline assembly; its <intrin.h> has the instruction.
+  __cpuid(CPUInfo, InfoType);
+#else
   __asm__ __volatile__(
 /* Fixes building on 32-bit systems where %EBX is used for the GOT pointer */
 #if (OOLITE_LINUX && !defined __LP64__)
@@ -134,6 +143,7 @@ inline void CPUID(int CPUInfo[4], int InfoType) {
       : "=a"(CPUInfo[0]), "=b"(CPUInfo[1]), "=c"(CPUInfo[2]), "=d"(CPUInfo[3])
 #endif
       : "a"(InfoType));
+#endif
 }
 
 std::string CPUDescription() {
