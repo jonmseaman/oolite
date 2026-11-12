@@ -392,6 +392,7 @@ class Universe : public oo::Object {
   oo::TimeAbsolute demo_start_time = 0;
   GLfloat demo_start_z = 0;
   int demo_stage = 0;
+  bool demo_change_requested = false;  // a key press asked for the next ship
   std::size_t demo_ship_index = 0;
   std::size_t demo_ship_subindex = 0;
   oo::PList demo_ships;  // arrays (one per class) of demo ship dictionaries
@@ -630,6 +631,7 @@ class Universe : public oo::Object {
   void selectIntro2Next();
   void stepDemoShip(int delta);
   void animateDemoShip(oo::TimeDelta delta_t);
+  void startDemoFlyOut();
   // station(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
   ::StationEntity* stationWithRole(const std::string& role, HPVector position);
