@@ -540,7 +540,9 @@ static JSValue GlobalSetExtraGuiScreenKeys(JSContext* context,
   // gui will be 0 for invalid screen id's as well as OOGUIScreenID::kMain
   if (oo::ToUnderlying(gui) == 0 || gui == oo::GUIScreenID::kLoad ||
       gui == oo::GUIScreenID::kSave || gui == oo::GUIScreenID::kStickMapper ||
-      gui == oo::GUIScreenID::kOXZManager || gui == oo::GUIScreenID::kNewGame ||
+      gui == oo::GUIScreenID::kOXZManager ||
+      gui == oo::GUIScreenID::kScreenMatching ||
+      gui == oo::GUIScreenID::kNewGame ||
       gui == oo::GUIScreenID::kSaveOverwrite ||
       gui == oo::GUIScreenID::kKeyboard ||
       gui == oo::GUIScreenID::kStickProfile ||

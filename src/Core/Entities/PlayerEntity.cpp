@@ -3074,6 +3074,7 @@ void PlayerEntity::update(oo::TimeDelta delta_t) {
       gui_screen != oo::GUIScreenID::kGameOptions &&
       gui_screen != oo::GUIScreenID::kStickMapper &&
       gui_screen != oo::GUIScreenID::kStickProfile &&
+      gui_screen != oo::GUIScreenID::kScreenMatching &&
       gui_screen != oo::GUIScreenID::kNewGame &&
       gui_screen != oo::GUIScreenID::kOXZManager &&
       gui_screen != oo::GUIScreenID::kLoad &&
@@ -3943,6 +3944,7 @@ void PlayerEntity::checkScriptsIfAppropriate() {
       case oo::GUIScreenID::kSaveOverwrite:
       case oo::GUIScreenID::kStickMapper:
       case oo::GUIScreenID::kStickProfile:
+      case oo::GUIScreenID::kScreenMatching:
       case oo::GUIScreenID::kMission:
       case oo::GUIScreenID::kReport:
       case oo::GUIScreenID::kKeyboardConfirmClear:
@@ -9381,11 +9383,22 @@ void PlayerEntity::setGuiToGameOptionsScreen() {
     const std::string fovWordDesc = OO_DESC("gameoptions-fov-value");
     // %c 176 gave U+00B0 (probed on GNUstep base); written as its
     // UTF-8 bytes
-    gui->setText(
-        std::format("{}{} ({}{}) ", fovWordDesc, SliderString(fovTicks),
-                    static_cast<int>(fov), "\xC2\xB0" /*the degrees symbol*/),
-        oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV),
-        oo::GUIAlignment::kCenter);
+    if (gameView != nullptr && gameView->screenMatching()) {
+      // Spec 008: the angle comes from the screen and seat; Enter opens the
+      // screen-matching settings.
+      gui->setText(std::format("{}{}{}{}", fovWordDesc,
+                               static_cast<int>(std::lround(fov)),
+                               "\xC2\xB0" /*the degrees symbol*/,
+                               OO_DESC("gameoptions-screen-matching-suffix")),
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV),
+                   oo::GUIAlignment::kCenter);
+    } else {
+      gui->setText(
+          std::format("{}{} ({}{}) ", fovWordDesc, SliderString(fovTicks),
+                      static_cast<int>(fov), "\xC2\xB0" /*the degrees symbol*/),
+          oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV),
+          oo::GUIAlignment::kCenter);
+    }
     gui->setKey(std::string(GUI_KEY_OK),
                 oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV));
 

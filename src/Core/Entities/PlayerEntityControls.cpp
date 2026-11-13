@@ -1976,6 +1976,7 @@ void PlayerEntity::pollFlightControls(double delta_t) {
           gui_screen == oo::GUIScreenID::kGameOptions ||
           gui_screen == oo::GUIScreenID::kStickMapper ||
           gui_screen == oo::GUIScreenID::kStickProfile ||
+          gui_screen == oo::GUIScreenID::kScreenMatching ||
           gui_screen == oo::GUIScreenID::kKeyboard ||
           gui_screen == oo::GUIScreenID::kKeyboardConfirmClear ||
           gui_screen == oo::GUIScreenID::kKeyboardConfig ||
@@ -2694,6 +2695,10 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
 
     case oo::GUIScreenID::kStickMapper:
       handleStickMapperScreenKeys();
+      break;
+
+    case oo::GUIScreenID::kScreenMatching:
+      handleScreenMatchingScreenKeys();
       break;
 
     case oo::GUIScreenID::kStickProfile:
@@ -4078,7 +4083,15 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
     volumeControlPressed = false;
   }
 
+  // Spec 008: Enter on the Field Of View row opens the screen-matching
+  // settings; with screen matching on, the arrows do not change the angle.
   if ((guiSelectedRow == oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV)) &&
+      selectKeyPress) {
+    setGuiToScreenMatchingScreen(-1);
+    return;
+  }
+  if ((guiSelectedRow == oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV)) &&
+      !(gameView != nullptr && gameView->screenMatching()) &&
       ((checkKeyPress(n_key_gui_arrow_right) ||
         joyButtonState[BUTTON_GUIRIGHT]) ||
        (checkKeyPress(n_key_gui_arrow_left) ||
@@ -5520,6 +5533,10 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
 
     case oo::GUIScreenID::kStickMapper:
       handleStickMapperScreenKeys();
+      break;
+
+    case oo::GUIScreenID::kScreenMatching:
+      handleScreenMatchingScreenKeys();
       break;
 
     case oo::GUIScreenID::kStickProfile:
