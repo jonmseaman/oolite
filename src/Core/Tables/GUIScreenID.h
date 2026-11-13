@@ -48,6 +48,7 @@ enum class GUIScreenID : std::int32_t {
   kKeyboardConfig = 26,
   kKeyboardEntry = 27,
   kKeyboardLayout = 28,
+  kScreenMatching = 29,
 };
 
 // What an unknown name reads as.
@@ -117,6 +118,8 @@ constexpr std::string_view OOEnumName(GUIScreenID value) noexcept {
       return "GUI_SCREEN_KEYBOARD_ENTRY";
     case GUIScreenID::kKeyboardLayout:
       return "GUI_SCREEN_KEYBOARD_LAYOUT";
+    case GUIScreenID::kScreenMatching:
+      return "GUI_SCREEN_SCREENMATCHING";
   }
   return {};
 }
@@ -133,7 +136,7 @@ inline constexpr auto kGUIScreenIDTable = oo::MakeEnumTable<
     GUIScreenID::kStickProfile, GUIScreenID::kMission, GUIScreenID::kReport,
     GUIScreenID::kInterfaces, GUIScreenID::kKeyboardConfirmClear,
     GUIScreenID::kKeyboardConfig, GUIScreenID::kKeyboardEntry,
-    GUIScreenID::kKeyboardLayout>();
+    GUIScreenID::kKeyboardLayout, GUIScreenID::kScreenMatching>();
 
 }  // namespace oo
 
@@ -167,3 +170,4 @@ static_assert(oo::ToUnderlying(oo::GUIScreenID::kKeyboardConfirmClear) == 25);
 static_assert(oo::ToUnderlying(oo::GUIScreenID::kKeyboardConfig) == 26);
 static_assert(oo::ToUnderlying(oo::GUIScreenID::kKeyboardEntry) == 27);
 static_assert(oo::ToUnderlying(oo::GUIScreenID::kKeyboardLayout) == 28);
+static_assert(oo::ToUnderlying(oo::GUIScreenID::kScreenMatching) == 29);
