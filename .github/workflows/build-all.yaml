@@ -409,8 +409,9 @@ jobs:
         run: |
           echo "Installing gitversion..."
           mkdir -p /usr/local/bin
-          ShellScripts/Linux/install_gitversion.sh /usr/local/bin "."
-          ./mk.sh pkg-flatpak deployment --github-repository="$GITHUB_REPOSITORY"
+          install_gitversion /usr/local/bin "."
+          # The C++ component tests also run inside the build sandbox (create_flatpak_fn.sh).
+          OO_FLATPAK_RUN_COMPONENT=1 ./mk.sh pkg-flatpak deployment --github-repository="$GITHUB_REPOSITORY"
       - name: Archive installer
         uses: actions/upload-artifact@v6
         with:
