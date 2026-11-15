@@ -2,6 +2,8 @@ project(
     'oolite',
     ['c', 'cpp'],
     meson_version: '>= 1.4.0',
+    # Meson's wraps (QuickJS-ng) live beside the copied third-party code.
+    subproject_dir: 'third_party',
     version: run_command(
         'bash',
         files('ShellScripts/common/get_version.sh'),
@@ -9,10 +11,8 @@ project(
         check: true,
     ).stdout().strip(),
     default_options: [
-        'optimization=0',
-        'debug=true',
-        'b_ndebug=true',
-        # Always use the bundled, patched QuickJS-ng (see subprojects/quickjs-ng.wrap):
+        'optimization=2',
+        # Always use the bundled, patched QuickJS-ng (see third_party/quickjs-ng.wrap):
         # an unpatched system build breaks OXPs that rely on SpiderMonkey behaviour.
         'force_fallback_for=quickjs-ng',
     ],
@@ -78,7 +78,6 @@ if get_option('no_shaders')
 endif
 
 # dependencies, compiler/linker flags and build
-subdir('third_party')
 subdir('src')
 
 if get_option('quickjs_poc')
