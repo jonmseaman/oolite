@@ -78,6 +78,7 @@ if get_option('no_shaders')
 endif
 
 # dependencies, compiler/linker flags and build
+subdir('third_party')
 subdir('src')
 
 if get_option('quickjs_poc')
