@@ -420,9 +420,9 @@ std::optional<std::string> PlayerEntity::commanderSelector() {
         if (idx < 0 || static_cast<std::size_t>(idx) >= cdrDetailArray.size())
           break;  // (-objectAtIndex: raised)
         const oo::PList cdr = cdrDetailArray[idx];
-        if (cdr.get<bool>("isSavedGame"))
+        if (cdr.get<bool>("isSavedGame")) {
           return OptionalStringValue(cdr.find("saved_game_path"));
-        else {
+        } else {
           if (IsCommandModifierKeyDown(gameView) ||
               (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                    : false)) {
@@ -879,10 +879,10 @@ void PlayerEntity::writePlayerToPath(const std::string& path) {
   // save an older build wrote as an XML property list still loads:
   // OOPropertyListFromFile tells the two apart.
   const oo::PList dict = commanderDataDictionary();
-  if (dict.isNull())
+  if (dict.isNull()) {
     errDesc = "could not construct commander data dictionary.";
-  else {
-    didSave = OOWriteJSONPListToFile(dict, path, &errDesc);
+  } else {
+    didSave = OOWriteXMLPListToFile(dict, path, &errDesc);
   }
   if (didSave) {
     if (UNIVERSE != nullptr)
