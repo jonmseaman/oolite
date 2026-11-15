@@ -91,7 +91,7 @@ foreach t : oofnd_plist_tests
     test(t, exe, suite: ['oofnd', 'oofnd-plist'], timeout: 60)
 endforeach
 
-# The bundled yyjson (subprojects/yyjson.wrap) is the release the wrap names.
+# The bundled yyjson (third_party/yyjson.wrap) is the release the wrap names.
 test('test_yyjson_available',
     executable(
         'oofnd_test_yyjson_available',

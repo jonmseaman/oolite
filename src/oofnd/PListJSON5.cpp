@@ -1,6 +1,6 @@
 /*	oofnd/PListJSON5.cpp
         oo::parseJSON5PList and oo::writeJSONPList on yyjson (the bundled
-   release, subprojects/yyjson.wrap). yyjson.h is included here and nowhere
+   release, third_party/yyjson.wrap). yyjson.h is included here and nowhere
    else, so nothing that includes oofnd sees it.
 
         Reading. yyjson parses the text with its JSON5 flag, in place in a

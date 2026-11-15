@@ -21,7 +21,7 @@ oofnd_icu_dep = [dependency('icu-uc', required: true, include_type: 'system'),
 # libcurl: oofnd/Http.hpp fetches http(s) with it on every platform.
 oofnd_curl_dep = dependency('libcurl', required: true, include_type: 'system')
 # yyjson: oofnd/PListJSON5.cpp reads JSON5 and writes JSON with it. Always the bundled release
-# (subprojects/yyjson.wrap), whatever a system has installed.
+# (third_party/yyjson.wrap), whatever a system has installed.
 # No LTO for it, as for QuickJS-ng (src/meson/meson.build): GNU ar on the Windows CI image
 # archives LTO objects without a symbol index.
 oofnd_yyjson_dep = subproject('yyjson',
