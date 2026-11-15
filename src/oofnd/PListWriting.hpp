@@ -644,7 +644,7 @@ class JSON5Writer {
         out += "\"}";
         return true;
       case PList::Type::kDate: {
-        long y;
+        std::int64_t y;
         int mo, d, h, mi, s;
         breakDate(v.getIf<PList::Date>()->sinceReferenceDate, y, mo, d, h, mi,
                   s);
