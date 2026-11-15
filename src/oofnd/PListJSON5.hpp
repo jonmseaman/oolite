@@ -202,6 +202,590 @@ inline std::optional<double> parseJSON5Date(std::string_view s) {
          static_cast<double>(hour * 3600 + minute * 60 + second);
 }
 
+class JSON5Scanner {
+ public:
+  explicit JSON5Scanner(std::string_view bytes) noexcept : s_(bytes) {}
+
+  std::expected<PList, PListError> parse() {
+    skipSpace();
+    if (!failed() && atEnd()) fail("empty document");
+    if (failed()) return error();
+    std::optional<PList> value = parseValue(0);
+    if (!value) return error();
+    skipSpace();
+    if (!failed() && !atEnd()) fail("extra data after the value");
+    if (failed()) return error();
+    return std::move(*value);
+  }
+
+ private:
+  std::string_view s_;
+  std::size_t pos_ = 0;
+  std::optional<std::size_t> errPos_;
+  std::string err_;
+
+  bool atEnd() const noexcept { return pos_ >= s_.size(); }
+
+  bool failed() const noexcept { return errPos_.has_value(); }
+
+  char peek(std::size_t k = 0) const noexcept {
+    return pos_ + k < s_.size() ? s_[pos_ + k] : '\0';
+  }
+
+  void fail(const char* reason) { failAt(pos_, reason); }
+
+  void failAt(std::size_t at, const char* reason) {
+    if (errPos_) return;  // keep the first error
+    errPos_ = at;
+    err_ = reason;
+  }
+
+  std::unexpected<PListError> error() const {
+    std::size_t line = 1;
+    std::size_t lineStart = 0;
+    const std::size_t at = errPos_.value_or(pos_);
+    for (std::size_t i = 0; i < at && i < s_.size();) {
+      std::uint32_t c = 0;
+      std::size_t n = decodeUtf8At(s_, i, c);
+      if (n == 0) n = 1;
+      if (c == '\r' && i + 1 < s_.size() && s_[i + 1] == '\n') n = 2;
+      i += n;
+      if (isJSON5LineTerminator(c)) {
+        ++line;
+        lineStart = i;
+      }
+    }
+    return std::unexpected(PListError{
+        "JSON5 parse failed at line " + std::to_string(line) + ", column " +
+        std::to_string(at - lineStart + 1) + " - " + err_});
+  }
+
+  // Code point at pos_ (0 length: not UTF-8).
+  std::size_t current(std::uint32_t& c) const noexcept {
+    return decodeUtf8At(s_, pos_, c);
+  }
+
+  // Whitespace, line terminators and comments.
+  void skipSpace() {
+    while (!atEnd()) {
+      const char ch = peek();
+      if (ch == '/' && peek(1) == '/') {
+        pos_ += 2;
+        while (!atEnd()) {
+          std::uint32_t c = 0;
+          const std::size_t n = current(c);
+          if (n == 0) return fail("invalid UTF-8");
+          if (isJSON5LineTerminator(c)) break;
+          pos_ += n;
+        }
+        continue;
+      }
+      if (ch == '/' && peek(1) == '*') {
+        const std::size_t start = pos_;
+        const std::size_t close = s_.find("*/", pos_ + 2);
+        if (close == std::string_view::npos)
+          return failAt(start, "unterminated comment");
+        for (std::size_t i = pos_ + 2; i < close;) {
+          std::uint32_t c = 0;
+          const std::size_t n = decodeUtf8At(s_, i, c);
+          if (n == 0) return failAt(i, "invalid UTF-8");
+          i += n;
+        }
+        pos_ = close + 2;
+        continue;
+      }
+      std::uint32_t c = 0;
+      const std::size_t n = current(c);
+      if (n == 0) return fail("invalid UTF-8");
+      if (!isJSON5Space(c) && !isJSON5LineTerminator(c)) return;
+      pos_ += n;
+    }
+  }
+
+  std::optional<PList> parseValue(unsigned depth) {
+    switch (peek()) {
+      case '{':
+        return parseObject(depth + 1);
+      case '[':
+        return parseArray(depth + 1);
+      case '"':
+      case '\'': {
+        std::optional<std::string> s = parseString();
+        if (!s) return std::nullopt;
+        return PList(std::move(*s));
+      }
+      default:
+        break;
+    }
+    const char ch = peek();
+    if (isJSON5Digit(ch) || ch == '-' || ch == '+' || ch == '.' || ch == 'I' ||
+        ch == 'N')
+      return parseNumber();
+    if (matchWord("true")) return PList(true);
+    if (matchWord("false")) return PList(false);
+    if (matchWord("null")) {
+      failAt(pos_ - 4, "null has no property-list equivalent");
+      return std::nullopt;
+    }
+    fail(atEnd() ? "unexpected end of input" : "unexpected character");
+    return std::nullopt;
+  }
+
+  bool identifierContinuesAt(std::size_t i) const noexcept {
+    if (i >= s_.size()) return false;
+    const char ch = s_[i];
+    if (isJSON5IdentifierStart(ch) || isJSON5Digit(ch) || ch == '\\')
+      return true;
+    std::uint32_t c = 0;
+    const std::size_t n = decodeUtf8At(s_, i, c);
+    return n > 1 && !isJSON5Space(c) && !isJSON5LineTerminator(c);
+  }
+
+  // A keyword, not followed by an identifier character.
+  bool matchWord(std::string_view word) {
+    if (s_.substr(pos_, word.size()) != word ||
+        identifierContinuesAt(pos_ + word.size()))
+      return false;
+    pos_ += word.size();
+    return true;
+  }
+
+  std::optional<PList> parseObject(unsigned depth) {
+    if (depth > kJSON5MaxDepth) {
+      fail("nesting deeper than 512 levels");
+      return std::nullopt;
+    }
+    ++pos_;  // '{'
+    PList::Dict dict;
+    for (;;) {
+      skipSpace();
+      if (failed()) return std::nullopt;
+      if (peek() == '}') {
+        ++pos_;
+        break;
+      }
+      std::optional<std::string> key = parseKey();
+      if (!key) return std::nullopt;
+      skipSpace();
+      if (failed()) return std::nullopt;
+      if (peek() != ':') {
+        fail("expected ':' after a key");
+        return std::nullopt;
+      }
+      ++pos_;
+      skipSpace();
+      if (failed()) return std::nullopt;
+      const std::size_t valueStart = pos_;
+      std::optional<PList> value = parseValue(depth);
+      if (!value) return std::nullopt;
+      if (dict.empty() && (*key == "$data" || *key == "$date") &&
+          value->isString())
+        specialStart_ = valueStart;
+      dict.insert_or_assign(std::move(*key), std::move(*value));
+      skipSpace();
+      if (failed()) return std::nullopt;
+      if (peek() == ',') {
+        ++pos_;
+        continue;
+      }
+      if (peek() == '}') {
+        ++pos_;
+        break;
+      }
+      fail(atEnd() ? "unterminated object" : "expected ',' or '}'");
+      return std::nullopt;
+    }
+    return special(std::move(dict));
+  }
+
+  std::size_t specialStart_ = 0;
+
+  // {"$data": "..."} and {"$date": "..."}.
+  std::optional<PList> special(PList::Dict dict) {
+    if (dict.size() != 1) return PList(std::move(dict));
+    const auto& [key, value] = *dict.begin();
+    const std::string* text = value.getIf<std::string>();
+    if (text == nullptr) return PList(std::move(dict));
+    if (key == "$data") {
+      std::optional<Data> data = decodeStrictBase64(*text);
+      if (!data) {
+        failAt(specialStart_, "$data is not base64");
+        return std::nullopt;
+      }
+      return PList(std::move(*data));
+    }
+    if (key == "$date") {
+      const std::optional<double> date = parseJSON5Date(*text);
+      if (!date) {
+        failAt(specialStart_, "$date is not YYYY-MM-DDTHH:MM:SSZ");
+        return std::nullopt;
+      }
+      return PList(PList::Date{*date});
+    }
+    return PList(std::move(dict));
+  }
+
+  std::optional<PList> parseArray(unsigned depth) {
+    if (depth > kJSON5MaxDepth) {
+      fail("nesting deeper than 512 levels");
+      return std::nullopt;
+    }
+    ++pos_;  // '['
+    PList::Array array;
+    for (;;) {
+      skipSpace();
+      if (failed()) return std::nullopt;
+      if (atEnd()) {
+        fail("unterminated array");
+        return std::nullopt;
+      }
+      if (peek() == ']') {
+        ++pos_;
+        break;
+      }
+      std::optional<PList> value = parseValue(depth);
+      if (!value) return std::nullopt;
+      array.push_back(std::move(*value));
+      skipSpace();
+      if (failed()) return std::nullopt;
+      if (peek() == ',') {
+        ++pos_;
+        continue;
+      }
+      if (peek() == ']') {
+        ++pos_;
+        break;
+      }
+      fail(atEnd() ? "unterminated array" : "expected ',' or ']'");
+      return std::nullopt;
+    }
+    return PList(std::move(array));
+  }
+
+  // \uXXXX at pos_ (the backslash), for strings and identifiers.
+  std::optional<std::uint32_t> parseUnicodeEscape() {
+    std::uint32_t c = 0;
+    for (std::size_t k = 2; k < 6; ++k) {
+      const int h = json5HexValue(peek(k));
+      if (h < 0) {
+        fail("\\u needs four hex digits");
+        return std::nullopt;
+      }
+      c = c * 16 + static_cast<std::uint32_t>(h);
+    }
+    pos_ += 6;
+    return c;
+  }
+
+  // Appends a \u escape's unit, pairing it with a following low-surrogate
+  // escape when it is a high surrogate.
+  bool appendUnicodeEscape(std::string& out) {
+    std::optional<std::uint32_t> c = parseUnicodeEscape();
+    if (!c) return false;
+    if (*c >= 0xD800 && *c <= 0xDBFF && peek() == '\\' && peek(1) == 'u') {
+      const std::size_t save = pos_;
+      std::optional<std::uint32_t> low = parseUnicodeEscape();
+      if (!low) return false;
+      if (*low >= 0xDC00 && *low <= 0xDFFF) {
+        appendCodePointWTF8(out,
+                            0x10000 + ((*c - 0xD800) << 10) + (*low - 0xDC00));
+        return true;
+      }
+      pos_ = save;  // not a pair: the next escape stands alone
+    }
+    appendCodePointWTF8(out, *c);
+    return true;
+  }
+
+  std::optional<std::string> parseKey() {
+    if (peek() == '"' || peek() == '\'') return parseString();
+    std::string key;
+    const char first = peek();
+    if (!(isJSON5IdentifierStart(first) || first == '\\' ||
+          identifierContinuesAt(pos_)) ||
+        isJSON5Digit(first)) {
+      fail(atEnd() ? "unterminated object" : "expected a key");
+      return std::nullopt;
+    }
+    while (identifierContinuesAt(pos_)) {
+      const char ch = peek();
+      if (isJSON5IdentifierStart(ch) || isJSON5Digit(ch)) {
+        key += ch;
+        ++pos_;
+        continue;
+      }
+      if (ch == '\\') {
+        if (peek(1) != 'u') {
+          fail("only \\u escapes are allowed in a key");
+          return std::nullopt;
+        }
+        if (!appendUnicodeEscape(key)) return std::nullopt;
+        continue;
+      }
+      std::uint32_t c = 0;
+      const std::size_t n = current(c);
+      key.append(s_.substr(pos_, n));
+      pos_ += n;
+    }
+    return key;
+  }
+
+  std::optional<std::string> parseString() {
+    const char quote = peek();
+    const std::size_t start = pos_;
+    ++pos_;
+    std::string out;
+    for (;;) {
+      if (atEnd()) {
+        failAt(start, "unterminated string");
+        return std::nullopt;
+      }
+      const char ch = peek();
+      if (ch == quote) {
+        ++pos_;
+        return out;
+      }
+      if (ch == '\n' || ch == '\r') {
+        fail("line break in a string (use \\n, or \\ at the end of the line)");
+        return std::nullopt;
+      }
+      if (ch != '\\') {
+        // A run of plain ASCII in one go, then one other character.
+        std::size_t run = pos_;
+        while (run < s_.size()) {
+          const auto b = static_cast<unsigned char>(s_[run]);
+          if (b >= 0x80 || b == static_cast<unsigned char>(quote) ||
+              b == '\\' || b == '\n' || b == '\r')
+            break;
+          ++run;
+        }
+        if (run > pos_) {
+          out.append(s_.substr(pos_, run - pos_));
+          pos_ = run;
+          continue;
+        }
+        std::uint32_t c = 0;
+        const std::size_t n = current(c);
+        if (n == 0) {
+          fail("invalid UTF-8");
+          return std::nullopt;
+        }
+        out.append(s_.substr(pos_, n));
+        pos_ += n;
+        continue;
+      }
+      // An escape.
+      const char e = peek(1);
+      switch (e) {
+        case '\0':
+          if (pos_ + 1 >= s_.size()) {
+            failAt(start, "unterminated string");
+            return std::nullopt;
+          }
+          out += '\0';  // a raw NUL after the backslash is itself
+          pos_ += 2;
+          continue;
+        case 'b':
+          out += '\b';
+          break;
+        case 'f':
+          out += '\f';
+          break;
+        case 'n':
+          out += '\n';
+          break;
+        case 'r':
+          out += '\r';
+          break;
+        case 't':
+          out += '\t';
+          break;
+        case 'v':
+          out += '\v';
+          break;
+        case '0':
+          if (isJSON5Digit(peek(2))) {
+            fail("\\0 followed by a digit");
+            return std::nullopt;
+          }
+          out += '\0';
+          break;
+        case '1':
+        case '2':
+        case '3':
+        case '4':
+        case '5':
+        case '6':
+        case '7':
+        case '8':
+        case '9':
+          fail("decimal escapes are not allowed");
+          return std::nullopt;
+        case 'x': {
+          const int hi = json5HexValue(peek(2));
+          const int lo = json5HexValue(peek(3));
+          if (hi < 0 || lo < 0) {
+            fail("\\x needs two hex digits");
+            return std::nullopt;
+          }
+          appendCodePointWTF8(out, static_cast<std::uint32_t>(hi * 16 + lo));
+          pos_ += 4;
+          continue;
+        }
+        case 'u':
+          if (!appendUnicodeEscape(out)) return std::nullopt;
+          continue;
+        case '\n':
+          pos_ += 2;  // line continuation
+          continue;
+        case '\r':
+          pos_ += peek(2) == '\n' ? 3 : 2;
+          continue;
+        default: {
+          // U+2028/U+2029 continue the line; any other character is itself.
+          ++pos_;
+          std::uint32_t c = 0;
+          const std::size_t n = current(c);
+          if (n == 0) {
+            fail("invalid UTF-8");
+            return std::nullopt;
+          }
+          if (c != 0x2028 && c != 0x2029) out.append(s_.substr(pos_, n));
+          pos_ += n;
+          continue;
+        }
+      }
+      pos_ += 2;
+    }
+  }
+
+  std::optional<PList> parseNumber() {
+    const std::size_t start = pos_;
+    bool negative = false;
+    if (peek() == '+' || peek() == '-') {
+      negative = peek() == '-';
+      ++pos_;
+    }
+    const auto endsCleanly = [&]() {
+      if (identifierContinuesAt(pos_)) {
+        fail("unexpected character after a number");
+        return false;
+      }
+      return true;
+    };
+    if (matchWord("Infinity")) {
+      return PList(negative ? -std::numeric_limits<double>::infinity()
+                            : std::numeric_limits<double>::infinity());
+    }
+    if (matchWord("NaN"))
+      return PList(std::numeric_limits<double>::quiet_NaN());
+
+    if (peek() == '0' && (peek(1) == 'x' || peek(1) == 'X')) {
+      pos_ += 2;
+      const std::size_t digits = pos_;
+      std::uint64_t magnitude = 0;
+      bool overflow = false;
+      double real = 0.0;
+      while (json5HexValue(peek()) >= 0) {
+        const auto h = static_cast<std::uint64_t>(json5HexValue(peek()));
+        if (magnitude > (std::numeric_limits<std::uint64_t>::max() >> 4))
+          overflow = true;
+        magnitude = (magnitude << 4) | h;
+        real = real * 16.0 + static_cast<double>(h);
+        ++pos_;
+      }
+      if (pos_ == digits) {
+        fail("0x needs hex digits");
+        return std::nullopt;
+      }
+      if (!endsCleanly()) return std::nullopt;
+      if (overflow) return PList(negative ? -real : real);
+      return integer(negative, magnitude);
+    }
+
+    const std::size_t digitsStart = pos_;
+    std::size_t intDigits = 0;
+    if (peek() == '0') {
+      ++pos_;
+      intDigits = 1;
+      if (isJSON5Digit(peek())) {
+        fail("leading zeros are not allowed");
+        return std::nullopt;
+      }
+    } else {
+      while (isJSON5Digit(peek())) {
+        ++pos_;
+        ++intDigits;
+      }
+    }
+    bool isReal = false;
+    std::size_t fracDigits = 0;
+    if (peek() == '.') {
+      isReal = true;
+      ++pos_;
+      while (isJSON5Digit(peek())) {
+        ++pos_;
+        ++fracDigits;
+      }
+    }
+    if (intDigits == 0 && fracDigits == 0) {
+      failAt(start, "not a number");
+      return std::nullopt;
+    }
+    bool negativeExponent = false;
+    if (peek() == 'e' || peek() == 'E') {
+      isReal = true;
+      ++pos_;
+      if (peek() == '+' || peek() == '-') {
+        negativeExponent = peek() == '-';
+        ++pos_;
+      }
+      if (!isJSON5Digit(peek())) {
+        fail("an exponent needs digits");
+        return std::nullopt;
+      }
+      while (isJSON5Digit(peek())) ++pos_;
+    }
+    if (!endsCleanly()) return std::nullopt;
+
+    const std::string_view text = s_.substr(digitsStart, pos_ - digitsStart);
+    if (!isReal) {
+      std::uint64_t magnitude = 0;
+      const std::from_chars_result r =
+          std::from_chars(text.data(), text.data() + text.size(), magnitude);
+      if (r.ec == std::errc()) return integer(negative, magnitude);
+      // Too big for 64 bits: a real, as below.
+    }
+    double value = 0.0;
+    const std::from_chars_result r =
+        std::from_chars(text.data(), text.data() + text.size(), value,
+                        std::chars_format::general);
+    if (r.ec == std::errc::result_out_of_range) {
+      value = negativeExponent ? 0.0 : std::numeric_limits<double>::infinity();
+    } else if (r.ec != std::errc() || r.ptr != text.data() + text.size()) {
+      failAt(start, "not a number");
+      return std::nullopt;
+    }
+    return PList(negative ? -value : value);
+  }
+
+  // Signed when it fits int64_t, unsigned when it fits uint64_t, else real.
+  static PList integer(bool negative, std::uint64_t magnitude) {
+    constexpr auto kMax =
+        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    if (!negative) {
+      if (magnitude <= kMax)
+        return PList::signedInteger(static_cast<std::int64_t>(magnitude));
+      return PList::unsignedInteger(magnitude);
+    }
+    if (magnitude <= kMax)
+      return PList::signedInteger(-static_cast<std::int64_t>(magnitude));
+    if (magnitude == kMax + 1)
+      return PList::signedInteger(std::numeric_limits<std::int64_t>::min());
+    return PList(-static_cast<double>(magnitude));
+  }
+};
+
 }  // namespace plist_detail
 
 // Defined in PListJSON5.cpp.
