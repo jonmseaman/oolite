@@ -976,9 +976,12 @@ const oo::PList* FindDisplayMode(const oo::PList::Array& modes,
                                  unsigned int d_width, unsigned int d_height,
                                  unsigned int d_refresh) {
   for (const oo::PList& mode : modes) {
-    unsigned int modeWidth = mode.get<int>(kOODisplayWidth);
-    unsigned int modeHeight = mode.get<int>(kOODisplayHeight);
-    unsigned int modeRefresh = mode.get<int>(kOODisplayRefreshRate);
+    unsigned int modeWidth =
+        static_cast<unsigned int>(mode.get<int>(kOODisplayWidth));
+    unsigned int modeHeight =
+        static_cast<unsigned int>(mode.get<int>(kOODisplayHeight));
+    unsigned int modeRefresh =
+        static_cast<unsigned int>(mode.get<int>(kOODisplayRefreshRate));
     if ((modeWidth == d_width) && (modeHeight == d_height) &&
         (modeRefresh == d_refresh)) {
       return &mode;
@@ -999,8 +1002,10 @@ void GameController::setUpDisplayModes() {
 
   displayModes.clear();
   for (const oo::PList& mode : modes) {
-    unsigned int modeWidth = mode.get<int>(kOODisplayWidth);
-    unsigned int modeHeight = mode.get<int>(kOODisplayHeight);
+    unsigned int modeWidth =
+        static_cast<unsigned int>(mode.get<int>(kOODisplayWidth));
+    unsigned int modeHeight =
+        static_cast<unsigned int>(mode.get<int>(kOODisplayHeight));
 
     if (modeWidth < DISPLAY_MIN_WIDTH || modeWidth > DISPLAY_MAX_WIDTH ||
         modeHeight < DISPLAY_MIN_HEIGHT || modeHeight > DISPLAY_MAX_HEIGHT)
@@ -1011,9 +1016,10 @@ void GameController::setUpDisplayModes() {
   const oo::PList currentMode =
       (_gameView != nullptr ? _gameView->currentScreenMode() : oo::PList());
   if (currentMode) {
-    width = currentMode.get<int>(kOODisplayWidth);
-    height = currentMode.get<int>(kOODisplayHeight);
-    refresh = currentMode.get<int>(kOODisplayRefreshRate);
+    width = static_cast<unsigned int>(currentMode.get<int>(kOODisplayWidth));
+    height = static_cast<unsigned int>(currentMode.get<int>(kOODisplayHeight));
+    refresh =
+        static_cast<unsigned int>(currentMode.get<int>(kOODisplayRefreshRate));
   } else {
     NSSize fsmSize =
         (_gameView != nullptr ? _gameView->currentScreenSize() : NSSize{});
