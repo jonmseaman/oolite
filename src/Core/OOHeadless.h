@@ -121,7 +121,8 @@ struct OOPresentationRecord {
 // test can compute the same sequence.
 class OOSeededRandom {
  public:
-  explicit OOSeededRandom(std::uint32_t seed) : state_(seed) {}
+  explicit OOSeededRandom(std::uint32_t seed) : _state(seed) {}
+
   double nextDouble();
 
  private:
