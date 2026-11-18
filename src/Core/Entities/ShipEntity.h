@@ -151,12 +151,7 @@ inline constexpr float BASELINE_SHIELD_LEVEL = 128.0f;
 inline constexpr double INITIAL_SHOT_TIME = 100.0;
 
 inline constexpr int MIN_FUEL = 0;  // minimum fuel required for afterburner use
-#ifdef OO_DUMP_PLANETINFO
-// debugging planetinfo needs rapid jumping
-inline constexpr double MAX_JUMP_RANGE = 150.0;
-#else
 inline constexpr double MAX_JUMP_RANGE = 7.0;  // the 7 ly limit
-#endif
 
 inline constexpr unsigned ENTITY_PERSONALITY_MAX = 0x7FFFU;
 inline constexpr unsigned ENTITY_PERSONALITY_INVALID = 0xFFFFU;

@@ -50,6 +50,7 @@ MA 02110-1301, USA.
 #include "Description.h"
 #include "EntityFilterPredicate.h"
 #include "EquipmentType.h"
+#include "FeatureConfig.h"
 #include "FullScreenController.h"
 #include "GameController.h"
 #include "HeadUpDisplay.h"
@@ -7796,9 +7797,7 @@ void PlayerEntity::enterWormhole(::WormholeEntity* w_hole) {
   if (scriptedMisjump()) {
     misjump = true;  // a script could just have changed this to true;
   }
-#ifdef OO_DUMP_PLANETINFO
-  misjump = false;
-#endif
+  if (oo::features().IsDumpPlanetInfoEnabled())
   if (misjump && scriptedMisjumpRange() != 0.5) {
     if (w_hole != nullptr)
       // overrides wormholes, if player also had non-default
@@ -7823,9 +7822,6 @@ void PlayerEntity::enterWitchspace() {
     malfunc_chance = 256;  // force no misjumps on first jump
   }
 
-#ifdef OO_DUMP_PLANETINFO
-  bool misjump = false;  // debugging
-#else
   bool malfunc = ((ranrot_rand() & 0xff) > malfunc_chance);
   // 75% of the time a malfunction means a misjump
   bool misjump = scriptedMisjump() || (flightPitch == max_flight_pitch) ||
@@ -7845,7 +7841,6 @@ void PlayerEntity::enterWitchspace() {
       setFuelLeak(std::format("{:f}", (randf() + randf()) * 5.0));
     }
   }
-#endif
 
   // From this point forward we are -definitely- witchjumping
 

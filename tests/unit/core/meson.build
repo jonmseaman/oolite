@@ -38,6 +38,7 @@ core_tests = {
     'test_OOFullScreenController': ['Core/FullScreenController.cpp'],
     'test_OOSoundReferencePoint': ['Core/BasicSoundReferencePoint.cpp'],
     'test_OOColor': ['Core/Color.cpp'],
+    'test_FeatureConfig': ['Core/FeatureConfig.cpp'],
     'test_OOJoystickProfile': ['Core/JoystickProfile.cpp'],
     'test_OOSDLJoystickManager': ['SDL/SDLJoystickManager.cpp', 'Core/JoystickManager.cpp', 'Core/JoystickProfile.cpp'],
     'test_OOJoystickDecoding': ['Core/JoystickProfile.cpp'],	# upstream #742's layout and dead zone
