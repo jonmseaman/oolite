@@ -35,6 +35,7 @@ MA 02110-1301, USA.
 #include "AI.h"
 #include "Color.h"
 #include "DebugFlags.h"
+#include "FeatureConfig.h"
 #include "Headless.h"
 #include "MacroOpenGL.h"
 #include "MyOpenGLView.h"
@@ -165,9 +166,9 @@ void oo::SunEntity::initSunWithColor(oo::Color* sun_color,
         oo::Clamp_0_1_f(static_cast<float>(corona_speed_factor)) * 2.0 +
         randf() * randf();
   }
-#ifdef OO_DUMP_PLANETINFO
-  OO_LOG("planetinfo.record", "corona_shimmer = {:f}", corona_speed_factor);
-#endif
+  if (oo::features().IsDumpPlanetInfoEnabled()) {
+    OO_LOG("planetinfo.record", "corona_shimmer = {:f}", corona_speed_factor);
+  }
 
   corona_stage = 0.0;
   for (i = 0; i < SUN_CORONA_SAMPLES; i++) rvalue[i] = randf();

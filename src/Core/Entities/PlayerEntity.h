@@ -415,12 +415,7 @@ inline constexpr float PITCH_DAMPING_FACTOR = 1.0f;
 inline constexpr float YAW_DAMPING_FACTOR = 1.0f;
 
 inline constexpr float PLAYER_MAX_WEAPON_TEMP = 256.0f;
-#ifdef OO_DUMP_PLANETINFO
-// debugging
-inline constexpr int PLAYER_MAX_FUEL = 7000;
-#else
 inline constexpr int PLAYER_MAX_FUEL = 70;
-#endif
 inline constexpr int PLAYER_MAX_MISSILES = 16;
 inline constexpr int PLAYER_STARTING_MAX_MISSILES = 4;
 inline constexpr int PLAYER_STARTING_MISSILES = 3;
