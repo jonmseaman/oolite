@@ -63,12 +63,11 @@ constexpr std::string_view kSnapshotdir = "snapshots";
 int SaveEXRSnapshot(const char* outfilename, int width, int height,
                     const float* rgb);
 
+#include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <format>
 #include <vector>
-
-#include <cmath>
-#include <cstdio>
 
 #include "oofnd/Date.hpp"
 
