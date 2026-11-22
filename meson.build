@@ -149,6 +149,12 @@ if get_option('dev_release') and not msvc_syntax
     subdir('tests/unit/core')
 endif
 
+# The interface layer's view-models and classic views (meson test --suite ui): src/UI's own
+# sources with fakes for the game, so every platform builds them.
+if oo_tests_built
+    subdir('tests/unit/ui')
+endif
+
 # The C++ half of the component tier (meson test --suite component): headless programs that
 # start the real game. Built on every platform, by every flavour but deployment, like the unit
 # tests (the Flatpak leg builds a test-flavour tree of its own to run them). Not under the Visual
