@@ -45,22 +45,21 @@ MA 02110-1301, USA.
 
 namespace {
 
-enum : oo::GUIRow {
-  kRowMatching = 4,
-  kRowSize = 6,
-  kRowAspect,
-  kRowShape,
-  kRowCurvature,
-  kRowDistance,
-  kRowUnits,
-  kRowFovMode = 13,
-  kRowHorizontal,
-  kRowVertical,
-  kRowLook,
-  kRowNotice = 18,
-  kRowHint = 20,
-  kRowBack = 22,
-};
+// The screen's rows.
+constexpr oo::GUIRow kRowMatching = 4;
+constexpr oo::GUIRow kRowSize = 6;
+constexpr oo::GUIRow kRowAspect = 7;
+constexpr oo::GUIRow kRowShape = 8;
+constexpr oo::GUIRow kRowCurvature = 9;
+constexpr oo::GUIRow kRowDistance = 10;
+constexpr oo::GUIRow kRowUnits = 11;
+constexpr oo::GUIRow kRowFovMode = 13;
+constexpr oo::GUIRow kRowHorizontal = 14;
+constexpr oo::GUIRow kRowVertical = 15;
+constexpr oo::GUIRow kRowLook = 16;
+constexpr oo::GUIRow kRowNotice = 18;
+constexpr oo::GUIRow kRowHint = 20;
+constexpr oo::GUIRow kRowBack = 22;
 
 constexpr double kMmPerInch = 25.4;
 const char* const kDegrees = "\xC2\xB0";
