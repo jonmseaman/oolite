@@ -389,6 +389,9 @@ class MyOpenGLView : public oo::Object {
       oo::MouseInteractionMode oldMode, oo::MouseInteractionMode newMode);
   void pollControls();
   void setVirtualJoystick(double vmx, double vmy);
+  // Sets the virtual joystick from a pointer position in window points, as
+  // the absolute (UI) mouse mode reads it.
+  void setVirtualJoystickFromWindowPoint(float x, float y);
   NSPoint getVirtualJoystickPosition();
   void clearKeys();
   void clearMouse();

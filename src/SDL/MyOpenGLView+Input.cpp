@@ -163,6 +163,26 @@ void MyOpenGLView::suppressKeysUntilKeyUp() {
   }
 }
 
+void MyOpenGLView::setVirtualJoystickFromWindowPoint(float x, float y) {
+  int w = static_cast<int>(viewSize.width);
+  int h = static_cast<int>(viewSize.height);
+  // Event coordinates are in points, viewSize in pixels (they differ on
+  // high-DPI displays)
+  float pixelDensity = SDL_GetWindowPixelDensity(window);
+  if (pixelDensity <= 0.0f) pixelDensity = 1.0f;
+  double mx = x * pixelDensity - w / 2.0;
+  double my = y * pixelDensity - h / 2.0;
+  if (display_z > 640.0) {
+    mx /= static_cast<GLfloat>(w * MAIN_GUI_PIXEL_WIDTH) / display_z;
+    my /= h;
+  } else {
+    mx /= MAIN_GUI_PIXEL_WIDTH * w / 640.0;
+    my /= MAIN_GUI_PIXEL_HEIGHT * w / 640.0;
+  }
+
+  setVirtualJoystick(mx, my);
+}
+
 bool MyOpenGLView::isDown(int key) {
   if (suppressKeys) return false;
   if (key < 0) return false;
@@ -256,6 +276,11 @@ void MyOpenGLView::pollControls() {
         switch (mbtn_event->button) {
           case SDL_BUTTON_LEFT:
             keys[gvMouseLeftButton] = true;
+            // A click can come before any motion (the click that focuses the
+            // window does), so the pointer is where the click says it is.
+            if (!mouseInDeltaMode) {
+              setVirtualJoystickFromWindowPoint(mbtn_event->x, mbtn_event->y);
+            }
             break;
           case SDL_BUTTON_RIGHT:
             // Cocoa version does this in the GameController
@@ -366,26 +391,9 @@ void MyOpenGLView::pollControls() {
           // mouse pointer.
           mmove_event = reinterpret_cast<SDL_MouseMotionEvent*>(&event);
 
-          int w = static_cast<int>(viewSize.width);
-          int h = static_cast<int>(viewSize.height);
-
           if (!mouseWarped) {
             // standard event, handle it
-            // Event coordinates are in points, viewSize in pixels (they differ
-            // on high-DPI displays)
-            float pixelDensity = SDL_GetWindowPixelDensity(window);
-            if (pixelDensity <= 0.0f) pixelDensity = 1.0f;
-            double mx = mmove_event->x * pixelDensity - w / 2.0;
-            double my = mmove_event->y * pixelDensity - h / 2.0;
-            if (display_z > 640.0) {
-              mx /= static_cast<GLfloat>(w * MAIN_GUI_PIXEL_WIDTH) / display_z;
-              my /= h;
-            } else {
-              mx /= MAIN_GUI_PIXEL_WIDTH * w / 640.0;
-              my /= MAIN_GUI_PIXEL_HEIGHT * w / 640.0;
-            }
-
-            setVirtualJoystick(mx, my);
+            setVirtualJoystickFromWindowPoint(mmove_event->x, mmove_event->y);
           } else {
             // event coming from WarpMouse ignored, get ready for the next
             mouseWarped = false;

@@ -4675,6 +4675,19 @@
 	oolite_hangar_bay:
 	{
 		ai_type: "nullAI.plist",
+		materials:
+		{
+			HangarFloor:
+			{
+				diffuse_map: "oolite_coriolis_dock_diffuse.png",
+				diffuse_color: ["0.18", "0.18", "0.18"],
+			},
+			HangarPad:
+			{
+				diffuse_map: "oolite_coriolis_diffuse.png",
+				diffuse_color: ["0.25", "0.25", "0.25"],
+			},
+		},
 		model: "oolite_hangar_bay.dat",
 		name: "Hangar Bay",
 		roles: "oolite-hangar-bay",
