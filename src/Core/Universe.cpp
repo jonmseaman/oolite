@@ -5781,6 +5781,9 @@ void Universe::drawUniverse() {
             // case OOGUIScreenID::kKeyboard:
             //  no HUD rendering on this screen
             // break;
+            case oo::GUIScreenID::kHangar:
+              // the hangar is a view of the ship, not from it
+              break;
             default:
               if (theHUD != nullptr) {
                 theHUD->setLineWidth(lineWidth);

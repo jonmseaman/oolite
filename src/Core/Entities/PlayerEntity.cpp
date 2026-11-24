@@ -3960,6 +3960,7 @@ void PlayerEntity::checkScriptsIfAppropriate() {
       case oo::GUIScreenID::kLongRangeChart:
       case oo::GUIScreenID::kShortRangeChart:
       case oo::GUIScreenID::kStatus:
+      case oo::GUIScreenID::kHangar:
       case oo::GUIScreenID::kSystemData:
         // Test passed, we can run scripts. Nothing to do here.
         break;
@@ -7337,7 +7338,11 @@ void PlayerEntity::docked() {
 
   // if we've not switched to the mission screen yet then proceed normally..
   if (gui_screen != oo::GUIScreenID::kMission) {
-    setGuiToStatusScreen();
+    if (hangarViewOnDock()) {
+      setGuiToHangarScreen();
+    } else {
+      setGuiToStatusScreen();
+    }
   }
   oo::CacheManager::sharedCache()->flush();
   OOJavaScriptEngine::sharedEngine()->garbageCollectionOpportunity(true);
@@ -7444,6 +7449,7 @@ void PlayerEntity::leaveDock(::StationEntity* station) {
   suppressAegisMessages = false;
   ident_engaged = false;
 
+  removeHangarScene();
   if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
   // MKW - ensure GUI Screen ship is removed
   demoShip = nullptr;
@@ -8283,6 +8289,136 @@ void PlayerEntity::setGuiToStatusScreen() {
     gui->setStatusPage(0);
     noteGUIDidChangeFrom(oldScreen, gui_screen);
   }
+}
+
+namespace {
+
+// The bay model's floor is at its y = 0, its ceiling 400 m up, and its walls
+// 525 m to the sides and 675 m ahead and behind; the camera stays this far
+// from the ship, and at least kHangarCameraClearance off the floor and
+// ceiling.
+constexpr float kHangarCameraReach = 450.0f;
+constexpr float kHangarCeilingHeight = 400.0f;
+constexpr float kHangarCameraClearance = 5.0f;
+// The camera starts in front of the ship and off to one side, a little above.
+constexpr float kHangarStartYaw = 2.5f;
+constexpr float kHangarStartPitch = 0.45f;
+constexpr float kHangarStartDistanceRadii = 3.0f;
+constexpr float kHangarMinDistanceRadii = 1.5f;
+constexpr float kHangarMaxDistanceRadii = 8.0f;
+
+}  // namespace
+
+bool PlayerEntity::hangarViewOnDock() {
+  const oo::Defaults& defaults = oo::Defaults::standard();
+  return defaults.object("hangar-view-on-dock").isNull() ||
+         defaults.boolForKey("hangar-view-on-dock");
+}
+
+void PlayerEntity::setGuiToHangarScreen() {
+  if (UNIVERSE == nullptr) return;
+  ::GuiDisplayGen* gui = UNIVERSE->getGui();
+  const oo::GUIScreenID oldScreen = gui_screen;
+  if (oldScreen != oo::GUIScreenID::kHangar) {
+    noteGUIWillChangeTo(oo::GUIScreenID::kHangar);
+  }
+  gui_screen = oo::GUIScreenID::kHangar;
+
+  if (UNIVERSE->gameController() != nullptr) {
+    UNIVERSE->gameController()
+        ->setMouseInteractionModeForUIWithMouseInteraction(true);
+  }
+
+  gui->clear();
+  gui->setTitle(OO_DESC("hangar-title"));
+  // Under the title, where the bay's walls are dark behind it.
+  constexpr oo::GUIRow kHangarHintRow = 1;
+  gui->setText(OO_DESC("hangar-hint"), kHangarHintRow,
+               oo::GUIAlignment::kCenter);
+  gui->setColor(oo::Color::yellowColor().get(), kHangarHintRow);
+  gui->setForegroundTextureDescriptor(oo::PList());
+  gui->clearBackground();
+
+  // The ship, held still: updateHangarScene turns it with the bay.
+  UNIVERSE->removeDemoShips();
+  demoShip = nullptr;
+  hangarBay_ = nullptr;
+  const std::optional<std::string> shipKey = shipDataKey();
+  if (shipKey.has_value()) {
+    showShipModelWithKey(*shipKey, oo::PList(),
+                         static_cast<uint16_t>(entityPersonalityInt()), 0.0f,
+                         0.0f, 1.0f, "GUI_SCREEN_HANGAR");
+  }
+  hangarShip_ = demoShip;
+  ::ShipEntity* ship = oo::ToShip(hangarShip_.get());
+  if (ship != nullptr) {
+    ship->setOrientation(kIdentityQuaternion);
+    ship->setDemoShip(0.0f);
+
+    const float radius = ship->collisionRadius();
+    hangarFloorY_ = ship->getBoundingBox().min.y - 0.02f * radius;
+    hangarCameraLowest_ = hangarFloorY_ + kHangarCameraClearance;
+    hangarCameraHighest_ =
+        hangarFloorY_ + kHangarCeilingHeight - kHangarCameraClearance;
+    hangarMinDistance_ = kHangarMinDistanceRadii * radius;
+    hangarMaxDistance_ = std::max(
+        hangarMinDistance_,
+        std::min(kHangarMaxDistanceRadii * radius, kHangarCameraReach));
+    hangarOrbit_ = oo::HangarOrbit();
+    hangarOrbit_.yaw = kHangarStartYaw;
+    hangarOrbit_.pitch = kHangarStartPitch;
+    hangarOrbit_.distance = std::clamp(kHangarStartDistanceRadii * radius,
+                                       hangarMinDistance_, hangarMaxDistance_);
+    hangarOrbit_.KeepCameraBetween(hangarCameraLowest_, hangarCameraHighest_);
+  }
+  hangarDragging_ = false;
+
+  // The bay, a display-only model like the demo ships.
+  std::shared_ptr<::ShipEntity> bay =
+      UNIVERSE->newShipWithRole("oolite-hangar-bay");
+  if (bay != nullptr) {
+    bay->setScanClass(oo::ScanClass::kNoDraw);
+    bay->switchAITo("nullAI.plist");
+    bay->setPendingEscortCount(0);
+    UNIVERSE->addEntity(bay.get());
+    bay->setDemoShip(0.0f);
+    bay->setStatus(oo::EntityStatus::kCockpitDisplay);
+    hangarBay_ = bay;
+  }
+  updateHangarScene();
+
+  setShowDemoShips(true);
+  UNIVERSE->enterGUIViewModeWithMouseInteraction(true);
+  if (UNIVERSE->getGameView() != nullptr) UNIVERSE->getGameView()->clearMouse();
+  noteGUIDidChangeFrom(oldScreen, gui_screen);
+}
+
+void PlayerEntity::updateHangarScene() {
+  ::ShipEntity* ship = oo::ToShip(hangarShip_.get());
+  if (ship != nullptr) {
+    const Vector at = hangarOrbit_.ToView(kZeroVector);
+    ship->setPositionX(at.x, at.y, at.z);
+    ship->setOrientation(hangarOrbit_.ToView(kIdentityQuaternion));
+  }
+  if (hangarBay_ != nullptr) {
+    const Vector at =
+        hangarOrbit_.ToView(make_vector(0.0f, hangarFloorY_, 0.0f));
+    hangarBay_->setPositionX(at.x, at.y, at.z);
+    hangarBay_->setOrientation(hangarOrbit_.SceneRotation());
+  }
+}
+
+void PlayerEntity::removeHangarScene() {
+  for (const oo::EntityHold& model : {hangarShip_, hangarBay_}) {
+    if (model != nullptr && model->getUniversalID() != NO_TARGET &&
+        UNIVERSE != nullptr) {
+      UNIVERSE->removeEntity(model.get());
+    }
+  }
+  if (demoShip == hangarShip_) demoShip = nullptr;
+  hangarShip_ = nullptr;
+  hangarBay_ = nullptr;
+  hangarDragging_ = false;
 }
 
 std::vector<oo::PList> PlayerEntity::equipmentList() {
@@ -10781,6 +10917,9 @@ void PlayerEntity::noteGUIDidChangeFrom(oo::GUIScreenID fromScreen,
       case oo::GUIScreenID::kLoad:
       case oo::GUIScreenID::kSave:
         demoShip = nullptr;
+        break;
+      case oo::GUIScreenID::kHangar:
+        removeHangarScene();
         break;
       default:
         // Nothing

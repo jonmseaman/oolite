@@ -95,6 +95,7 @@ inline constexpr int CUSTOM_VIEW_MAX_ZOOM_OUT = 25;
 // header).
 #include "EntityEnums.h"
 #include "EnumFlags.h"
+#include "HangarOrbit.h"
 
 namespace oo {
 
@@ -863,6 +864,12 @@ class PlayerEntity : public ShipEntity {
   // equipment, weapon types.
   void leaveWitchspace() override;
   void setGuiToStatusScreen();
+  // The hangar screen: the player's ship in a station bay, the camera orbiting
+  // it by mouse drag, wheel or arrow keys.
+  void setGuiToHangarScreen();
+  // Whether docking opens the hangar screen (the "hangar-view-on-dock"
+  // default, true when unset).
+  static bool hangarViewOnDock();
   std::vector<oo::PList> equipmentList();
   std::size_t primedEquipmentCount();
   std::optional<std::string> primedEquipmentName(std::ptrdiff_t offset);
@@ -2133,6 +2140,26 @@ class PlayerEntity : public ShipEntity {
 
   oo::EntityHold
       demoShip;  // Used while docked to maintain demo ship rotation. (held)
+  // The hangar screen's ship and bay models and its camera orbit.
+  oo::EntityHold hangarShip_;
+  oo::EntityHold hangarBay_;
+  oo::HangarOrbit hangarOrbit_;
+  oo::HangarOrbit hangarOrbitAtDragStart_;
+  NSPoint hangarDragStart_ = {};
+  bool hangarDragging_ = false;
+  // The lowest and highest the camera may go, in hangar space (the ship at
+  // the origin), and the zoom limits, in metres.
+  float hangarFloorY_ = 0.0f;
+  float hangarCameraLowest_ = 0.0f;
+  float hangarCameraHighest_ = 0.0f;
+  float hangarMinDistance_ = 0.0f;
+  float hangarMaxDistance_ = 0.0f;
+  // Places the hangar screen's ship and bay for the current orbit.
+  void updateHangarScene();
+  // Takes the hangar screen's ship and bay out of the universe.
+  void removeHangarScene();
+  // The hangar screen's mouse, wheel and arrow-key orbit.
+  void pollHangarControls(oo::TimeDelta delta_t);
   // used to correctly position laser shots on first frame of firing
   std::vector<std::shared_ptr<oo::LaserShotEntity>> lastShot;
 

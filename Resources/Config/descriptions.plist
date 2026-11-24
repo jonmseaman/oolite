@@ -470,6 +470,10 @@
 	espkphonos = "ab=='u:=sE==It==Il==Et==st==0n==l'oUn'u:T===n'oUal==l'eIh'eIdZ'Ez'eIs'E=b'i:s'oU'Us='Ez='ar=m'a='In=d'i:r'eI'E=='Vr='at='En=b'E=ra2=la2=v'E=t'i:'Ed=0r==kw==a2n=t'eI'Iz=r'i:0n==";
 	"interstellar-space"			= "Interstellar space";
 	"not-applicable"				= "N/A";
+
+	// Hangar screen (shown on docking)
+	"hangar-title"					= "Hangar";
+	"hangar-hint"					= "Drag or use the arrow keys to look around; mouse wheel to zoom.";
 	
 	// Currency format
 	"credits-negative"				= "[number-negative]";

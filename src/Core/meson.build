@@ -38,6 +38,7 @@ oolite_sources += files(
     'GraphicsResetManager.cpp',
     'Headless.cpp',
     'HPVector.cpp',
+    'HangarOrbit.cpp',
     'IsNumberLiteral.cpp',
     'JoystickManager.cpp',
     'JoystickProfile.cpp',

@@ -144,6 +144,7 @@ core_tests = {
     'test_OOVector': ['Core/Vector.cpp', 'Core/legacy_random.cpp'],
     'test_OOMatrix': ['*'],
     'test_OOQuaternion': ['*'],
+    'test_HangarOrbit': ['*'],
     'test_OOHPVector': ['*'],
     'test_OOFastArithmetic': [],
     'test_OOProfilingStopwatch': ['Core/ProfilingStopwatch.cpp'],

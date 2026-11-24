@@ -4672,6 +4672,13 @@
 		name: "Docking Slit (Vertical)",
 		roles: "docking-slit-vertical",
 	},
+	oolite_hangar_bay:
+	{
+		ai_type: "nullAI.plist",
+		model: "oolite_hangar_bay.dat",
+		name: "Hangar Bay",
+		roles: "oolite-hangar-bay",
+	},
 	"dock-flat":
 	{
 		ai_type: "nullAI.plist",

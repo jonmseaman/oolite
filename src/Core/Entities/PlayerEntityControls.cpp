@@ -2199,6 +2199,58 @@ void PlayerEntity::pollFlightControls(double delta_t) {
   }
 }
 
+namespace {
+
+// The hangar camera's turn rate on the arrow keys, in radians per second, and
+// its zoom rate on the wheel, in wheel steps per second.
+constexpr float kHangarKeyTurnRate = 1.5f;
+constexpr float kHangarWheelZoomRate = 6.0f;
+
+}  // namespace
+
+void PlayerEntity::pollHangarControls(oo::TimeDelta delta_t) {
+  ::MyOpenGLView* gameView =
+      (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
+  const float dt = static_cast<float>(delta_t);
+
+  // Dragging grabs the hangar: the side nearest the camera follows the
+  // pointer, so the camera swings the other way.
+  if (gameView != nullptr && gameView->isDown(gvMouseLeftButton)) {
+    const NSPoint pointer = gameView->getVirtualJoystickPosition();
+    if (!hangarDragging_) {
+      hangarDragging_ = true;
+      hangarDragStart_ = pointer;
+      hangarOrbitAtDragStart_ = hangarOrbit_;
+    }
+    hangarOrbit_ = hangarOrbitAtDragStart_;
+    hangarOrbit_.ApplyDrag(-static_cast<float>(pointer.x - hangarDragStart_.x),
+                           static_cast<float>(pointer.y - hangarDragStart_.y));
+  } else {
+    hangarDragging_ = false;
+  }
+
+  const float keyTurn =
+      kHangarKeyTurnRate * dt / oo::HangarOrbit::kRadiansPerDragUnit;
+  if (checkKeyPress(n_key_gui_arrow_left)) hangarOrbit_.ApplyDrag(keyTurn, 0);
+  if (checkKeyPress(n_key_gui_arrow_right)) hangarOrbit_.ApplyDrag(-keyTurn, 0);
+  if (checkKeyPress(n_key_gui_arrow_up)) hangarOrbit_.ApplyDrag(0, keyTurn);
+  if (checkKeyPress(n_key_gui_arrow_down)) hangarOrbit_.ApplyDrag(0, -keyTurn);
+
+  const MouseWheelStatus wheel =
+      (gameView != nullptr ? gameView->mouseWheelState()
+                           : MouseWheelStatus::kNeutral);
+  if (wheel == MouseWheelStatus::kUp) {
+    hangarOrbit_.ApplyZoom(kHangarWheelZoomRate * dt, hangarMinDistance_,
+                           hangarMaxDistance_);
+  } else if (wheel == MouseWheelStatus::kDown) {
+    hangarOrbit_.ApplyZoom(-kHangarWheelZoomRate * dt, hangarMinDistance_,
+                           hangarMaxDistance_);
+  }
+
+  hangarOrbit_.KeepCameraBetween(hangarCameraLowest_, hangarCameraHighest_);
+  updateHangarScene();
+}
+
 void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
@@ -3089,6 +3141,10 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
         spacePressed = false;
       }
       break;
+    case oo::GUIScreenID::kHangar:
+      pollHangarControls(delta_t);
+      break;
+
     case oo::GUIScreenID::kStatus:
       handleGUIUpDownArrowKeys();
       if (checkKeyPress(n_key_gui_arrow_left) ||
@@ -5085,7 +5141,12 @@ void PlayerEntity::pollGuiScreenControlsWithFKeyAlias(bool fKeyAlias) {
   if (checkKeyPress(n_key_gui_screen_status, !fKeyAlias)) {
     if (!switching_status_screens) {
       switching_status_screens = true;
-      if (gui_screen == oo::GUIScreenID::kStatus) {
+      const bool hangarInCycle = docked_okay && hangarViewOnDock();
+      if (gui_screen == oo::GUIScreenID::kStatus && hangarInCycle) {
+        // Docked, the status key goes round status, hangar, manifest.
+        setGuiToHangarScreen();
+      } else if (gui_screen == oo::GUIScreenID::kStatus ||
+                 (gui_screen == oo::GUIScreenID::kHangar && hangarInCycle)) {
         noteGUIWillChangeTo(oo::GUIScreenID::kManifest);
         setGuiToManifestScreen();
       } else {
