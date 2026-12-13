@@ -4176,6 +4176,7 @@ void Universe::selectIntro2NextCategory() {
 }
 
 void Universe::selectIntro2Next() { stepDemoShip(1); }
+
 void Universe::showDemoShip(std::size_t category, std::size_t index) {
   const std::size_t categoryCount = demo_ships.count();
   if (categoryCount == 0) return;
