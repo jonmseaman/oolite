@@ -50,9 +50,9 @@ MA 02110-1301, USA.
         interrupt handler.
 */
 #if QJS_VERSION_MAJOR > 0 || QJS_VERSION_MINOR >= 18
-typedef JSContext OOJSInterruptHandlerArg;
+using OOJSInterruptHandlerArg = JSContext;
 #else
-typedef JSRuntime OOJSInterruptHandlerArg;
+using OOJSInterruptHandlerArg = JSRuntime;
 #endif
 
 /*	The plain C++ part of the engine API: reporters, converters, argument
