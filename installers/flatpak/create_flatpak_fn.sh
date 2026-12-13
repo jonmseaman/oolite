@@ -34,14 +34,14 @@ create_flatpak() {
         return 1
     fi
     # OO_FLATPAK_RUN_COMPONENT=1 (CI's build-flatpak sets it): before the module builds and
-    # installs, it also builds the test flavour with LTO off inside the build sandbox and runs the
+    # installs, it also builds the debug flavour with LTO off inside the build sandbox and runs the
     # C++ component tests there, reporting their result without stopping the package (the
     # sandbox's own SDL may answer differently: spec 011, Findings -> Flatpak). Without it a
     # packager's build is unchanged.
     if [[ "${OO_FLATPAK_RUN_COMPONENT:-}" == "1" ]]; then
         # The version flags as the module's own line has them: get_version.sh cannot ask git in
         # the sandbox.
-        local component_command="      - ./mk.sh build test --setup-flags=\"-Db_lto=false\" --ver-full=\"$ver_full\" --buildtime=\"$buildtime\" \\&\\& (meson test -C build/meson_test --suite component --print-errorlogs \\|\\| echo component tests failed in the sandbox)"
+        local component_command="      - ./mk.sh build debug --setup-flags=\"-Db_lto=false\" --ver-full=\"$ver_full\" --buildtime=\"$buildtime\" \\&\\& (meson test -C build/meson_debug --suite component --print-errorlogs \\|\\| echo component tests failed in the sandbox)"
         if ! sed -i "s|^\([[:space:]]*- \./mk.sh flatpak-internal.*\)|$component_command\n\1|" "$manifest"; then
             echo "❌ Adding the component tests to $manifest failed!" >&2
             return 1
