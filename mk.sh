@@ -208,8 +208,8 @@ execute_target() {  # Target Execution Logic
             elif [[ "$build_type" == "debug" ]]; then
                 meson_setup "debug" "-Db_ndebug=false" "-Doo_debug=true" "-Doo_check_gl_heavy=true" "-Doo_localization_tools=true" "-Ddebug_graphviz=true"
             elif [[ "$build_type" == "coverage" ]]; then
-                # dev, instrumented for Clang source-based coverage (tests/run.sh coverage)
-                meson_setup "coverage" "-Dsource_coverage=true"
+                # assertions on, as in debug, and instrumented for Clang source-based coverage
+                meson_setup "coverage" "-Db_ndebug=false" "-Dsource_coverage=true"
             fi
             ;;
         compile)

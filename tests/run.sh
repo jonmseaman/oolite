@@ -30,7 +30,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." &> /dev/null && pwd)
 cd "$ROOT"
 
 BUILD_TYPE_GIVEN=${BUILD_TYPE:-}  # the coverage tier's default differs
-BUILD_TYPE=${BUILD_TYPE:-dev}
+BUILD_TYPE=${BUILD_TYPE:-debug}
 VENV=${OO_VENV:-build/.venv-tests}
 REQ_STAMP="$VENV/.requirements-stamp"
 REQ_FILES=()  # no tier installs anything into the venv now
