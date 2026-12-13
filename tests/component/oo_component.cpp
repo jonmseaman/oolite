@@ -1632,7 +1632,11 @@ int RunCases(const char* file) {
   std::printf("oo_test: %s: %zu tests, %d checks, %d failures\n", file, ran,
               ::oo_test::checks(), ::oo_test::failures());
   if (ran == 0) {
-    std::printf("FAIL %s: no tests registered\n", file);
+    if (only.has_value()) {
+      std::printf("FAIL %s: no case named %s\n", file, only->c_str());
+    } else {
+      std::printf("FAIL %s: no tests registered\n", file);
+    }
     return 2;
   }
   return ::oo_test::failures() == 0 ? 0 : 1;
