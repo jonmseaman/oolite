@@ -132,6 +132,7 @@ private:
 TEST(OOJSEngineTimeManagement, profiling)
 {
 	{
+		const MainThreadContext mainThreadContext;
 		EXPECT_TRUE(!OOJSIsProfiling());
 		OOJSBeginProfiling(false);
 		EXPECT_TRUE(OOJSIsProfiling());
@@ -166,7 +167,12 @@ TEST(OOJSEngineTimeManagement, profiling)
 		EXPECT_EQ(innerEntry->selfTimeMax(), innerEntry->totalTimeMax());	// nothing below it
 		EXPECT_TRUE(profile->totalTime() >= outerEntry->totalTimeSum());
 		EXPECT_EQ(profile->nonExtensionTime(), profile->totalTime() - profile->extensionTime());
+#if OOJS_QUICKJS_CALL_HOOK
+		// The call hook times JavaScript functions themselves (upstream #580), and none ran.
+		EXPECT_EQ(profile->javaScriptTime(), 0.0);
+#else
 		EXPECT_EQ(profile->javaScriptTime(), profile->totalTime() - profile->nativeTime());
+#endif
 		EXPECT_TRUE(profile->nativeTime() >= outerEntry->selfTimeSum() + innerEntry->selfTimeSum());
 
 		// Comparisons: "reverse" is longest first.
