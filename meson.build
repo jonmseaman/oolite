@@ -109,7 +109,7 @@ endif
 
 # Every C++ test program is written on Google Test (third_party/gtest.wrap). It is fetched and
 # built only where tests are: a deployment build without deployment_unit_tests never needs it.
-oo_tests_built = not get_option('deployment_release') or get_option('deployment_unit_tests')
+oo_tests_built = get_option('dev_release') or get_option('deployment_unit_tests')
 if oo_tests_built
     # Static, so a test program needs no DLL beside it on Windows.
     gtest_dep = dependency('gtest', main: false, default_options: ['default_library=static'])
@@ -117,7 +117,7 @@ if oo_tests_built
     gtest_main_dep = dependency('gtest_main', default_options: ['default_library=static'])
 endif
 
-if (not get_option('deployment_release') or get_option('deployment_unit_tests')) and host_machine.system() == 'windows'
+if (get_option('dev_release') or get_option('deployment_unit_tests')) and host_machine.system() == 'windows'
     # Unit tests that need no game build (meson test --suite oofnd).
     subdir('tests/unit/oofnd')
 endif
