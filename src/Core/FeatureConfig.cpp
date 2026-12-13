@@ -21,7 +21,6 @@ FeatureConfig FeatureConfig::FromPList(const PList& plist) {
   FeatureConfig config;
   config.dump_planet_info_ =
       plist.get<bool>("dump-planet-info", config.dump_planet_info_);
-  config.dump_planet_info_ = true;
   return config;
 }
 
