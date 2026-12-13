@@ -1259,8 +1259,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
          * consequences of allowing jump destination to be set in
          * flight are not as severe and do not allow the 7LY limit to
          * be broken. Nevertheless, it is not allowed. - CIM */
-        // (except when compiled in debugging mode)
-        if (oo::features().IsDumpPlanetInfoEnabled()) {
+        // (except when dump-planet-info is on)
+        if (!oo::features().IsDumpPlanetInfoEnabled()) {
           if ((player != nullptr ? player->status() : oo::EntityStatus{}) !=
                   oo::EntityStatus::kDocked &&
               (player != nullptr ? player->status() : oo::EntityStatus{}) !=
