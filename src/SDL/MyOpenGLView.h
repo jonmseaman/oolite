@@ -329,6 +329,7 @@ class MyOpenGLView : public oo::Object {
   double viewerDistanceMm() const { return _viewerDistanceMm; }
 
   const oo::FieldOfViewChoice& fovChoice() const { return _fovChoice; }
+
   ::GameController* getGameController();
   virtual void setGameController(::GameController* controller);
   bool isRunningOnPrimaryDisplayDevice();
