@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run Oolite's test tiers from this directory, inside a private virtualenv.
 #
-#     tests/run.sh unit        meson suites: oofnd, core, headers (needs ./mk.sh build dev)
+#     tests/run.sh unit        meson suites: oofnd, core, headers (needs ./mk.sh build debug)
 #     tests/run.sh component   headless C++ programs, meson suite component; needs no display
 #                              and no virtualenv (--cpp is accepted and means the same)
 #     tests/run.sh gui         PyAutoGUI tier (real window; do not touch the mouse)

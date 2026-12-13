@@ -15,11 +15,11 @@ if [[ -z "$program" ]]; then
     exit 2
 fi
 runs=${RUNS:-100}
-build="$ROOT/build/meson_${BUILD_TYPE:-dev}"
+build="$ROOT/build/meson_${BUILD_TYPE:-debug}"
 exe="$build/tests/component/$program"
 [[ -x "$exe" || ! -x "$exe.exe" ]] || exe="$exe.exe"
 if [[ ! -x "$exe" ]]; then
-    echo "$0: no $exe; build it first (./mk.sh build ${BUILD_TYPE:-dev})" >&2
+    echo "$0: no $exe; build it first (./mk.sh build ${BUILD_TYPE:-debug})" >&2
     exit 2
 fi
 
