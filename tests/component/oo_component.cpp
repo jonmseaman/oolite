@@ -1243,14 +1243,23 @@ void Game::step(int steps) {
   }
 }
 
-void Game::simulate(GameTime span) {
-  const int steps = static_cast<int>(std::ceil(span.count() / kStepSeconds - 1e-9));
-  step(steps);
+namespace {
+
+// The steps a span of game time takes at the normal rate, rounded up.
+std::uint64_t StepsFor(GameTime span) {
+  const double steps = std::ceil(span.count() / kStepSeconds - 1e-9);
+  return steps > 0.0 ? static_cast<std::uint64_t>(steps) : 0;
 }
+
+}  // namespace
+
+void Game::simulate(GameTime span) { step(static_cast<int>(StepsFor(span))); }
 
 bool Game::simulateUntil(const std::function<bool()>& done, GameTime atMost) {
   const double deadline = time() + atMost.count();
-  while (time() < deadline) {
+  // One more than the span takes, for the rounding of the summed steps.
+  const std::uint64_t limit = StepsFor(atMost) + 1;
+  for (std::uint64_t taken = 0; time() < deadline && taken < limit; ++taken) {
     if (done()) return true;
     step();
   }
@@ -1484,8 +1493,9 @@ void Game::simulateAtMost(GameTime span) {
     if (role != "police") watched.push_back(role);
   }
   const double deadline = time() + span.count();
+  const std::uint64_t limit = StepsFor(span) + 1;  // as simulateUntil
   double nextPoll = time() + kPollSeconds;
-  while (time() < deadline) {
+  for (std::uint64_t taken = 0; time() < deadline && taken < limit; ++taken) {
     step();
     if (time() < nextPoll || watched.empty()) continue;
     nextPoll += kPollSeconds;
