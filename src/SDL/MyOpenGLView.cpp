@@ -803,6 +803,9 @@ void MyOpenGLView::initSplashScreen() {
   dest.h = image->h;
 
   createWindowWithSize(NSMakeSize(image->w, image->h));
+  // Let the window system map the window before drawing into it: on macOS a
+  // window is not put on screen until the event loop runs.
+  SDL_PumpEvents();
   OOSetOpenGLState(oo::OpenGLStateID::kOverlay);
   float pixelDensity = SDL_GetWindowPixelDensity(window);
   if (pixelDensity == 0.0f) {
