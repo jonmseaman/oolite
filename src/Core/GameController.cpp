@@ -398,7 +398,10 @@ void GameController::tick(double dt) {
   _clock.advance(dt);  // the system clock ignores it
   // Headless, a step is a frame the game would have drawn.
   if (_options.headless) ++_presentation.framesRequested;
-  if (UNIVERSE != nullptr) UNIVERSE->update(dt);
+  // A paused game's universe stands still, as the windowed frame's zero
+  // delta_t has it; the clock still moves, as the machine's does.
+  const double simulated = gameIsPaused ? 0.0 : dt;
+  if (UNIVERSE != nullptr) UNIVERSE->update(simulated);
   if (EXPECT_NOT((PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{}) ==
                  OOEntityStatus::kRestartGame)) {
     if (UNIVERSE != nullptr) UNIVERSE->reinitAndShowDemo(true);

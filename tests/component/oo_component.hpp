@@ -306,11 +306,15 @@ class Game {
   // Time. Nothing here waits on the real clock.
   void step(int steps = 1);  // each step is 1/60 s
   void simulate(GameTime span);  // rounded up to whole steps
+  // Steps until done() holds, for at most atMost of game time or the steps
+  // that span takes at the normal rate (and one more), whichever comes first:
+  // a game whose time stands still (paused) ends the wait and does not hang.
   bool simulateUntil(const std::function<bool()>& done, GameTime atMost);
   double time() const;  // the universe's game time, s
   // The scenario step "the simulation runs for at most N ticks": steps for
-  // the span, stopping early (checked every half second of game time) once
-  // every role spawned so far except police has no ship left.
+  // the span, bounded as simulateUntil is, stopping early (checked every half
+  // second of game time) once every role spawned so far except police has no
+  // ship left.
   void simulateAtMost(GameTime span);
 
   // The world, in the scenarios' vocabulary: each runs that step's script.

@@ -110,8 +110,9 @@ class GameController : public oo::Object {
   // One simulation step: the game clock moves on by dt, then the universe
   // update, the restart check, the sound update and the frame callbacks, in
   // that order. The windowed frame calls it with the dt it measured, then
-  // draws; a headless game calls it with its fixed step. It reads no clock and
-  // draws nothing.
+  // draws; a headless game calls it with its fixed step. While the game is
+  // paused the universe is updated with 0 and no frame callback runs. It reads
+  // no clock and draws nothing.
   void tick(double dt);
 
   // What the simulation reads as "now": the system clock, unless a headless
