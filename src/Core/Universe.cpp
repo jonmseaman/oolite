@@ -1817,15 +1817,15 @@ void Universe::setUpSpace() {
 #define FPROP(PROP)                             \
   OO_LOG("planetinfo.record", #PROP " = {:f};", \
          systeminfo.get<float>("" #PROP));
-  IPROP(government);
-  IPROP(economy);
-  IPROP(techlevel);
-  IPROP(population);
-  IPROP(productivity);
-  SPROP(name);
-  SPROP(inhabitant);
-  SPROP(inhabitants);
-  SPROP(description);
+    IPROP(government);
+    IPROP(economy);
+    IPROP(techlevel);
+    IPROP(population);
+    IPROP(productivity);
+    SPROP(name);
+    SPROP(inhabitant);
+    SPROP(inhabitants);
+    SPROP(description);
   }
   // set the system seed for random number generation
   seed_for_planet_description(systemSeed);
