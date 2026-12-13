@@ -11890,8 +11890,6 @@ void Universe::initTargetFramebufferWithViewSize(NSSize viewSize) {
   OOGL(glUseProgram(static_cast<GLuint>(previousProgramID)));
   OOGL(glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTextureID)));
   OOGL(glBindVertexArray(static_cast<GLuint>(previousVAO)));
-  OOGL(glViewport(previousViewport[0], previousViewport[1], previousViewport[2],
-                  previousViewport[3]));
   OOGL(glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,
                     static_cast<GLuint>(previousElementBuffer)));
   OOGL(glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousArrayBuffer)));
@@ -11997,7 +11995,7 @@ void Universe::ensureFlatRenderTarget(NSSize size) {
   flatFramebufferSize = size;
   OO_LOG("display.warp.framebuffer", "flat render {}x{}{}", width, height,
          msaa ? ", 4x MSAA" : "");
-  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer));
+  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFramebuffer)));
 }
 
 void Universe::ensureWarpMesh() {
@@ -12034,8 +12032,8 @@ void Universe::ensureWarpMesh() {
   OOGL(glEnableVertexAttribArray(1));
   OOGL(glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
                              reinterpret_cast<void*>(2 * sizeof(float))));
-  OOGL(glBindVertexArray(previousVAO));
-  OOGL(glBindBuffer(GL_ARRAY_BUFFER, previousArrayBuffer));
+  OOGL(glBindVertexArray(static_cast<GLuint>(previousVAO)));
+  OOGL(glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousArrayBuffer)));
   warpMeshVertexCount = static_cast<GLsizei>(mesh.size());
   warpMeshGeneration = generation;
   OO_LOG("display.warp.mesh", "{} vertices", warpMeshVertexCount);
@@ -12065,10 +12063,10 @@ void Universe::drawWarpIntoBoundFramebuffer() {
   OOGL(glBindVertexArray(warpMeshVAO));
   OOGL(glDrawArrays(GL_TRIANGLES, 0, warpMeshVertexCount));
 
-  OOGL(glBindVertexArray(previousVAO));
-  OOGL(glBindTexture(GL_TEXTURE_2D, previousTexture));
-  OOGL(glActiveTexture(previousActiveTexture));
-  OOGL(glUseProgram(previousProgram));
+  OOGL(glBindVertexArray(static_cast<GLuint>(previousVAO)));
+  OOGL(glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture)));
+  OOGL(glActiveTexture(static_cast<GLenum>(previousActiveTexture)));
+  OOGL(glUseProgram(static_cast<GLuint>(previousProgram)));
   if (depthTest) OOGL(glEnable(GL_DEPTH_TEST));
   if (blend) OOGL(glEnable(GL_BLEND));
   if (cull) OOGL(glEnable(GL_CULL_FACE));
@@ -12262,6 +12260,8 @@ void Universe::drawTargetTextureIntoDefaultFramebuffer() {
   OOGL(glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTextureID)));
   OOGL(glUseProgram(static_cast<GLuint>(previousProgramID)));
   OOGL(glBindVertexArray(static_cast<GLuint>(previousVAO)));
+  OOGL(glViewport(previousViewport[0], previousViewport[1], previousViewport[2],
+                  previousViewport[3]));
   OOGL(glEnable(GL_BLEND));
 }
 

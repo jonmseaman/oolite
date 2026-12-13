@@ -30,6 +30,7 @@ MA 02110-1301, USA.
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 
 namespace {
@@ -187,11 +188,14 @@ double OODisplayGeometry::verticalDeg() const {
 }
 
 OOFlatFrustum OODisplayGeometry::flatFrustum(int slice) const {
-  return _slices[std::clamp(slice, 0, sliceCount() - 1)].frustum;
+  return _slices[static_cast<std::size_t>(std::clamp(slice, 0, sliceCount() - 1))]
+      .frustum;
 }
 
 double OODisplayGeometry::sliceYawDeg(int slice) const {
-  return Deg(_slices[std::clamp(slice, 0, sliceCount() - 1)].yaw);
+  return Deg(
+      _slices[static_cast<std::size_t>(std::clamp(slice, 0, sliceCount() - 1))]
+          .yaw);
 }
 
 // Panel model --------------------------------------------------------------
@@ -399,8 +403,8 @@ void OODisplayGeometry::buildFlatRender(int maxTextureSizePx) {
     bool valid = true;
     for (int i = 0; i < n; i++) {
       double yaw = left + (i + 0.5) * span;
-      double x0 = i == 0 ? 0.0 : seams[i - 1];
-      double x1 = i == n - 1 ? static_cast<double>(_windowWidth) : seams[i];
+      double x0 = i == 0 ? 0.0 : seams[static_cast<std::size_t>(i - 1)];
+      double x1 = i == n - 1 ? static_cast<double>(_windowWidth) : seams[static_cast<std::size_t>(i)];
       OOFlatFrustum f{1e30, -1e30, 1e30, -1e30};
       double perUnitX = 0, perUnitY = 0;
       const int columns = 64, rows = 32;
@@ -471,7 +475,7 @@ std::vector<OOWarpVertex> OODisplayGeometry::warpMesh(int cellsX,
 
   const int n = sliceCount();
   auto vertex = [&](double px, double py, int slice) {
-    const Slice& s = _slices[slice];
+    const Slice& s = _slices[static_cast<std::size_t>(slice)];
     OODirection d = IntoSlice(windowToScene({px, py}), s.yaw);
     double gx = d.x / d.z, gy = d.y / d.z;
     const OOFlatFrustum& f = s.frustum;
@@ -483,7 +487,7 @@ std::vector<OOWarpVertex> OODisplayGeometry::warpMesh(int cellsX,
   };
 
   std::vector<OOWarpVertex> mesh;
-  mesh.reserve((columns.size() - 1) * cellsY * 6);
+  mesh.reserve((columns.size() - 1) * static_cast<std::size_t>(cellsY) * 6);
   for (size_t c = 0; c + 1 < columns.size(); c++) {
     double x0 = columns[c], x1 = columns[c + 1];
     double centre = (x0 + x1) / 2;
