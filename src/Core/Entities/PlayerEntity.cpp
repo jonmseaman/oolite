@@ -7797,7 +7797,9 @@ void PlayerEntity::enterWormhole(::WormholeEntity* w_hole) {
   if (scriptedMisjump()) {
     misjump = true;  // a script could just have changed this to true;
   }
-  if (oo::features().IsDumpPlanetInfoEnabled())
+  if (oo::features().IsDumpPlanetInfoEnabled()) {
+    misjump = false;
+  }
   if (misjump && scriptedMisjumpRange() != 0.5) {
     if (w_hole != nullptr)
       // overrides wormholes, if player also had non-default
