@@ -289,6 +289,15 @@ void PlayerEntity::handleScreenMatchingScreenKeys() {
   }
   if (!select) sSelectHeld = false;
 
+  // Escape leaves as Back does, as it leaves the other option screens. Held
+  // keys are ignored until released, so Game Options does not see it too.
+  if (gameView->isDown(27)) {
+    gameView->suppressKeysUntilKeyUp();
+    setGuiToGameOptionsScreen();
+    gui->setSelectedRow(oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV));
+    return;
+  }
+
   if (!(left || right)) {
     sArrowHeld = false;
     return;
