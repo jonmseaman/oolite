@@ -176,8 +176,9 @@ void LogDeferredCallException(std::string_view exceptionName,
 }
 
 // One step of the run loop's timer firing: the first due call in scheduling
-// order.
-void FireOneDueDeferredCall() {
+// order. True if a call ran and is gone; false if none was due or the one that
+// ran threw (it stays, see below).
+bool FireOneDueDeferredCall() {
   const double now = DeferredCallNow();
   for (std::vector<OODeferredCall>::iterator it = sDeferredCalls.begin();
        it != sDeferredCalls.end(); ++it) {
@@ -190,12 +191,13 @@ void FireOneDueDeferredCall() {
       if (!DeferredCallRunCatching(*call.call, &exceptionName,
                                    &exceptionReason)) {
         LogDeferredCallException(exceptionName, exceptionReason, call.call);
-        return;  // the call stays, as the performer leaked its target
+        return false;  // the call stays, as the performer leaked its target
       }
       delete call.call;
-      return;
+      return true;
     }
   }
+  return false;
 }
 
 // The earliest pending deferred call, if any: part of the run loop's wait
@@ -483,6 +485,14 @@ void GameController::fireDueDeferredCalls() {
   FireOneDueDeferredCall();
 }
 
+void GameController::fireAllDueDeferredCalls() {
+  // At most the calls there are now: one scheduled while these run falls due
+  // later (a delay is never below 0.0001 s), and one that throws stops it.
+  for (std::size_t left = sDeferredCalls.size();
+       left > 0 && FireOneDueDeferredCall(); --left) {
+  }
+}
+
 void GameController::fireDueTimers() {
   fireDueDeadlines();
   FireOneDueDeferredCall();
@@ -707,7 +717,7 @@ void GameController::startHeadless(const OOHeadlessOptions& options) {
                          kHeadlessLaunchLimitSeconds);
       }
       tick(options.step);
-      fireDueDeferredCalls();
+      fireAllDueDeferredCalls();
       launched += options.step;
     }
   }

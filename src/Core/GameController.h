@@ -136,10 +136,16 @@ class GameController : public oo::Object {
   void fireDueTimers();
 
   /*	The deferred calls one pass of the frame loop fires: up to two that are
-     due on the game's clock, in scheduling order. A headless stepper calls it
-     after each tick(), as the frame loop does after the tick.
+     due on the game's clock, in scheduling order.
   */
   void fireDueDeferredCalls();
+
+  /*	Every deferred call due on the game's clock, in scheduling order: what
+     the frame loop's passes between two ticks fire, as it wakes for each
+     deadline. A headless stepper calls it after each tick(). A call that
+     throws stays queued and ends this pass.
+  */
+  void fireAllDueDeferredCalls();
 
   // Start-up, splash and progress messages, exit, player file.
   void applicationDidFinishLaunching();
