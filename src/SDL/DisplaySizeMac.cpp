@@ -1,8 +1,8 @@
 /*
 
-OODisplaySizeMac.cpp
+DisplaySizeMac.cpp
 
-OOQueryDisplayPhysicalSize on macOS: Core Graphics' CGDisplayScreenSize for
+oo::QueryDisplayPhysicalSize on macOS: Core Graphics' CGDisplayScreenSize for
 the display under the centre of the SDL display (spec 008 research R7).
 
 Oolite
@@ -28,9 +28,9 @@ MA 02110-1301, USA.
 #include <CoreGraphics/CoreGraphics.h>
 #include <SDL3/SDL.h>
 
-#include "OODisplaySize.h"
+#include "DisplaySize.h"
 
-std::optional<std::pair<double, double>> OOQueryDisplayPhysicalSize(
+std::optional<std::pair<double, double>> oo::QueryDisplayPhysicalSize(
     int sdlDisplayIndex) {
   SDL_Rect bounds;
   if (!SDL_GetDisplayBounds(static_cast<SDL_DisplayID>(sdlDisplayIndex),

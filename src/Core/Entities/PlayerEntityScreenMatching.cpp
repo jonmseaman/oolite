@@ -33,11 +33,11 @@ MA 02110-1301, USA.
 #include <cmath>
 #include <string>
 
+#include "DisplayGeometry.h"
 #include "GameController.h"
 #include "GuiDisplayGen.h"
-#include "MyOpenGLView.h"
-#include "OODisplayGeometry.h"
 #include "JoystickManager.h"
+#include "MyOpenGLView.h"
 #include "PlayerEntity.h"
 #include "Universe.h"
 #include "oofnd/Defaults.hpp"
@@ -68,6 +68,7 @@ struct AspectPreset {
   double value;
   const char* label;
 };
+
 constexpr AspectPreset kAspectPresets[] = {
     {16.0 / 9.0, "16:9"},
     {16.0 / 10.0, "16:10"},
@@ -101,13 +102,14 @@ std::string AspectLabel(double aspect) {
 
 // The projection the current settings give, matching on or off, so the
 // screen can show the physical angles before the player turns it on.
-OODisplayGeometry PreviewGeometry(MyOpenGLView* view) {
+oo::DisplayGeometry PreviewGeometry(MyOpenGLView* view) {
   const NSSize size = view != nullptr ? view->backingViewSize() : NSSize{};
   const bool shaders = UNIVERSE == nullptr || UNIVERSE->useShaders();
-  if (view == nullptr) return OODisplayGeometry();
-  return OODisplayGeometry(view->screenDescription(), view->viewerDistanceMm(),
-                           view->fovChoice(), static_cast<int>(size.width),
-                           static_cast<int>(size.height), 1.0, 1.0, shaders);
+  if (view == nullptr) return oo::DisplayGeometry();
+  return oo::DisplayGeometry(view->screenDescription(),
+                             view->viewerDistanceMm(), view->fovChoice(),
+                             static_cast<int>(size.width),
+                             static_cast<int>(size.height), 1.0, 1.0, shaders);
 }
 
 void Apply(MyOpenGLView* view) {
@@ -137,13 +139,13 @@ void PlayerEntity::setGuiToScreenMatchingScreen(oo::GUIRow selectedRow) {
   }
   gui_screen = oo::GUIScreenID::kScreenMatching;
 
-  const OOScreenDescription& screen = gameView->screenDescription();
-  const OOFieldOfViewChoice& choice = gameView->fovChoice();
+  const oo::ScreenDescription& screen = gameView->screenDescription();
+  const oo::FieldOfViewChoice& choice = gameView->fovChoice();
   const bool on = gameView->screenMatching();
   const bool cm = InCentimetres();
-  const OODisplayGeometry preview = PreviewGeometry(gameView);
+  const oo::DisplayGeometry preview = PreviewGeometry(gameView);
   const bool curved = screen.curvatureMm.has_value();
-  const bool custom = choice.mode == OOFovMode::kCustom;
+  const bool custom = choice.mode == oo::FovMode::kCustom;
   const bool wider = custom && preview.horizontalDeg() >
                                    preview.physicalHorizontalDeg() + 0.05;
   const bool shaders = UNIVERSE == nullptr || UNIVERSE->useShaders();
@@ -168,9 +170,9 @@ void PlayerEntity::setGuiToScreenMatchingScreen(oo::GUIRow selectedRow) {
 
   std::string sizeText =
       OO_DESC("gameoptions-screen-size") + Length(screen.diagonalMm, cm);
-  if (screen.source == OOScreenSizeSource::kDetected) {
+  if (screen.source == oo::ScreenSizeSource::kDetected) {
     sizeText += OO_DESC("gameoptions-screen-detected");
-  } else if (screen.source == OOScreenSizeSource::kDefault) {
+  } else if (screen.source == oo::ScreenSizeSource::kDefault) {
     sizeText += OO_DESC("gameoptions-screen-enter-size");
   }
   row(kRowSize, sizeText, true);
@@ -215,15 +217,15 @@ void PlayerEntity::setGuiToScreenMatchingScreen(oo::GUIRow selectedRow) {
           oo::str::format("%.1f%s", preview.verticalDeg(), kDegrees),
       false);
   if (wider) {
-    const std::string look = choice.look == OOWideLook::kEvenSpacing
+    const std::string look = choice.look == oo::WideLook::kEvenSpacing
                                  ? OO_DESC("gameoptions-screen-even")
-                             : choice.look == OOWideLook::kClassicFlat
+                             : choice.look == oo::WideLook::kClassicFlat
                                  ? OO_DESC("gameoptions-screen-classic")
                                  : OO_DESC("gameoptions-screen-panini");
     row(kRowLook, OO_DESC("gameoptions-screen-look") + look, true);
   }
   if (!shaders &&
-      (curved || (wider && choice.look != OOWideLook::kClassicFlat))) {
+      (curved || (wider && choice.look != oo::WideLook::kClassicFlat))) {
     gui->setText(OO_DESC("gameoptions-screen-needs-shaders"), kRowNotice,
                  oo::GUIAlignment::kCenter);
     gui->setColor(oo::Color::yellowColor().get(), kRowNotice);
@@ -242,7 +244,7 @@ void PlayerEntity::setGuiToScreenMatchingScreen(oo::GUIRow selectedRow) {
   gui->setShowTextCursor(false);
   gui->setForegroundTextureKey(std::optional<std::string>(
       status() == oo::EntityStatus::kDocked ? "docked_overlay"
-                                          : "paused_overlay"));
+                                            : "paused_overlay"));
   gui->setBackgroundTextureKey("settings");
 
   setShowDemoShips(false);
@@ -298,8 +300,8 @@ void PlayerEntity::handleScreenMatchingScreenKeys() {
   const int direction = right ? 1 : -1;
   const bool big = MyOpenGLView::pollShiftKey();
   oo::Defaults& prefs = Prefs();
-  const OOScreenDescription& screen = gameView->screenDescription();
-  const OOFieldOfViewChoice& choice = gameView->fovChoice();
+  const oo::ScreenDescription& screen = gameView->screenDescription();
+  const oo::FieldOfViewChoice& choice = gameView->fovChoice();
   const bool cm = InCentimetres();
 
   switch (selected) {
@@ -364,7 +366,7 @@ void PlayerEntity::handleScreenMatchingScreenKeys() {
       prefs.setObject("screen-units", oo::PList(cm ? "in" : "cm"));
       break;
     case kRowFovMode:
-      if (choice.mode == OOFovMode::kCustom) {
+      if (choice.mode == oo::FovMode::kCustom) {
         prefs.setObject("fov-mode", oo::PList("physical"));
       } else {
         // Start the custom angle at the physical one.
@@ -375,7 +377,7 @@ void PlayerEntity::handleScreenMatchingScreenKeys() {
       }
       break;
     case kRowHorizontal:
-      if (choice.mode == OOFovMode::kCustom) {
+      if (choice.mode == oo::FovMode::kCustom) {
         prefs.setDouble("fov-custom-horizontal",
                         std::clamp(choice.customHorizontalDeg +
                                        direction * (big ? 10.0 : 1.0),
@@ -384,9 +386,9 @@ void PlayerEntity::handleScreenMatchingScreenKeys() {
       break;
     case kRowLook: {
       static const char* const kLooks[] = {"panini", "even", "classic"};
-      int index = choice.look == OOWideLook::kEvenSpacing   ? 1
-                  : choice.look == OOWideLook::kClassicFlat ? 2
-                                                            : 0;
+      int index = choice.look == oo::WideLook::kEvenSpacing   ? 1
+                  : choice.look == oo::WideLook::kClassicFlat ? 2
+                                                              : 0;
       index = (index + direction + 3) % 3;
       prefs.setObject("fov-wide-look", oo::PList(kLooks[index]));
       break;

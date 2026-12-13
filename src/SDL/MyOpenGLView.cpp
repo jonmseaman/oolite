@@ -37,11 +37,11 @@ MA 02110-1301, USA.
 #include <utility>
 
 #include "ConstToString.h"
+#include "DisplaySize.h"
 #include "FullScreenController.h"
 #include "GameController.h"
 #include "GuiDisplayGen.h"
 #include "Headless.h"
-#include "OODisplaySize.h"
 #include "OOVersion.h"
 #include "PlayerEntity.h"
 #include "ResourceManager.h"
@@ -644,9 +644,9 @@ void MyOpenGLView::updateGLSize(NSSize size) {
   // 16:9 or narrower, else its centred full-height 16:9 part (spec 008
   // FR-016). The space view, and its own overlays such as sun glare, keep the
   // whole window (window_display_z).
-  const OOPixelRect area =
-      OOHudAreaForWindow(static_cast<int>(bounds.size.width),
-                         static_cast<int>(bounds.size.height));
+  const oo::PixelRect area =
+      oo::HudAreaForWindow(static_cast<int>(bounds.size.width),
+                           static_cast<int>(bounds.size.height));
   _hudArea = NSMakeRect(area.x, area.y, area.width, area.height);
   const double hudWidth = area.width;
   const double hudHeight = area.height;
@@ -659,10 +659,10 @@ void MyOpenGLView::updateGLSize(NSSize size) {
     x_offset = 320.0;
     y_offset = static_cast<GLfloat>(320.0 * hudHeight / hudWidth);
   }
-  window_display_z = static_cast<GLfloat>(
-      bounds.size.width / bounds.size.height > 4.0 / 3.0
-          ? 480.0 * bounds.size.width / bounds.size.height
-          : 640.0);
+  window_display_z =
+      static_cast<GLfloat>(bounds.size.width / bounds.size.height > 4.0 / 3.0
+                               ? 480.0 * bounds.size.width / bounds.size.height
+                               : 640.0);
   rebuildDisplayGeometry();
 
   float ratio = 0.5;
@@ -1265,8 +1265,9 @@ void MyOpenGLView::setFov(float value, bool fromFraction) {
   // R14). The steady per-update push of an unchanged angle does nothing.
   if (_screenMatching && _haveRequestedFov && requested != _requestedFov) {
     _requestedFov = requested;
-    _fovChoice.mode = OOFovMode::kCustom;
-    _fovChoice.customHorizontalDeg = 2 * std::atan(requested) * 180 / std::numbers::pi;
+    _fovChoice.mode = oo::FovMode::kCustom;
+    _fovChoice.customHorizontalDeg =
+        2 * std::atan(requested) * 180 / std::numbers::pi;
     rebuildDisplayGeometry(true);
     return;
   }
@@ -1312,7 +1313,7 @@ void MyOpenGLView::detectDisplaySize() {
         _detectedPixelHeight = ph;
       }
     } else if (pinned.empty()) {
-      _detectedSizeMm = OOQueryDisplayPhysicalSize(static_cast<int>(display));
+      _detectedSizeMm = oo::QueryDisplayPhysicalSize(static_cast<int>(display));
     }
     if (_detectedSizeMm) {
       OO_LOG("display.size.detected", "{:.0f} x {:.0f} mm",
@@ -1329,8 +1330,8 @@ void MyOpenGLView::detectDisplaySize() {
   // Plausible: 10-120 inches, and the aspect within 5% of the display's
   // pixel aspect (research R7).
   const auto [widthMm, heightMm] = *_detectedSizeMm;
-  if (!OOPlausibleDisplaySize(widthMm, heightMm, _detectedPixelWidth,
-                              _detectedPixelHeight)) {
+  if (!oo::PlausibleDisplaySize(widthMm, heightMm, _detectedPixelWidth,
+                                _detectedPixelHeight)) {
     return;
   }
   prefs.setDouble("screen-diagonal-mm", std::hypot(widthMm, heightMm));
@@ -1343,7 +1344,7 @@ void MyOpenGLView::reloadScreenMatchingPreferences() {
   _screenMatching = prefs.boolForKey("screen-matching");
   detectDisplaySize();
 
-  OOScreenDescription screen;
+  oo::ScreenDescription screen;
   if (!prefs.object("screen-diagonal-mm").isNull())
     screen.diagonalMm = prefs.doubleForKey("screen-diagonal-mm");
   if (!prefs.object("screen-aspect").isNull())
@@ -1354,23 +1355,23 @@ void MyOpenGLView::reloadScreenMatchingPreferences() {
   }
   const std::string source =
       prefs.stringForKey("screen-size-source").value_or("");
-  screen.source = source == "entered"    ? OOScreenSizeSource::kEntered
-                  : source == "detected" ? OOScreenSizeSource::kDetected
-                                         : OOScreenSizeSource::kDefault;
+  screen.source = source == "entered"    ? oo::ScreenSizeSource::kEntered
+                  : source == "detected" ? oo::ScreenSizeSource::kDetected
+                                         : oo::ScreenSizeSource::kDefault;
   _screenDescription = screen;
   _viewerDistanceMm = prefs.object("viewer-distance-mm").isNull()
                           ? 600.0
                           : prefs.doubleForKey("viewer-distance-mm");
 
-  OOFieldOfViewChoice choice;
+  oo::FieldOfViewChoice choice;
   if (prefs.stringForKey("fov-mode").value_or("") == "custom")
-    choice.mode = OOFovMode::kCustom;
+    choice.mode = oo::FovMode::kCustom;
   if (!prefs.object("fov-custom-horizontal").isNull())
     choice.customHorizontalDeg = prefs.doubleForKey("fov-custom-horizontal");
   const std::string look = prefs.stringForKey("fov-wide-look").value_or("");
-  choice.look = look == "even"      ? OOWideLook::kEvenSpacing
-                : look == "classic" ? OOWideLook::kClassicFlat
-                                    : OOWideLook::kPanini;
+  choice.look = look == "even"      ? oo::WideLook::kEvenSpacing
+                : look == "classic" ? oo::WideLook::kClassicFlat
+                                    : oo::WideLook::kPanini;
   _fovChoice = choice;
 
   if (!_screenMatching) _fov = _requestedFov;
@@ -1387,7 +1388,7 @@ void MyOpenGLView::rebuildDisplayGeometry(bool force) {
     return;
   }
   if (!_screenMatching) {
-    _displayGeometry = OODisplayGeometry::legacy(_fov, width, height);
+    _displayGeometry = oo::DisplayGeometry::legacy(_fov, width, height);
   } else {
     // The part of the panel the window covers: all of it in full screen,
     // else the window's share of the display's pixels.
@@ -1411,14 +1412,14 @@ void MyOpenGLView::rebuildDisplayGeometry(bool force) {
     GLint maxTexture = 16384;
     if (glContext != nullptr) glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
     const bool shaders = UNIVERSE == nullptr || UNIVERSE->useShaders();
-    _displayGeometry = OODisplayGeometry(
+    _displayGeometry = oo::DisplayGeometry(
         _screenDescription, _viewerDistanceMm, _fovChoice, width, height,
         fractionX, fractionY, shaders, static_cast<int>(maxTexture));
     // With no warp the projection is an ordinary perspective, and the frustum
     // and the HUD's markers both follow the view's field of view (spec 008
     // tasks.md, "Change while implementing").
-    _fov = static_cast<float>(
-        std::tan(_displayGeometry.horizontalDeg() / 2 * std::numbers::pi / 180));
+    _fov = static_cast<float>(std::tan(_displayGeometry.horizontalDeg() / 2 *
+                                       std::numbers::pi / 180));
   }
   _displayGeometryFov = _fov;
   _displayGeometrySize = size;
@@ -1433,7 +1434,7 @@ NSRect MyOpenGLView::hudArea() const { return _hudArea; }
 
 GLfloat MyOpenGLView::getWindowDisplay_z() const { return window_display_z; }
 
-const OODisplayGeometry& MyOpenGLView::displayGeometry() const {
+const oo::DisplayGeometry& MyOpenGLView::displayGeometry() const {
   return _displayGeometry;
 }
 

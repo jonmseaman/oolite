@@ -22,7 +22,7 @@ oolite_sources += files(
       'Character.cpp',
     'Foundation.cpp',
     'Color.cpp',
-    'OODisplayGeometry.cpp',
+    'DisplayGeometry.cpp',
     'Commodities.cpp',
     'CommodityMarket.cpp',
     'ConstToString.cpp',

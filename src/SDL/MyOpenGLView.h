@@ -37,10 +37,10 @@ MA 02110-1301, USA.
 #include <utility>
 #include <vector>
 
+#include "DisplayGeometry.h"
 #include "EnumFlags.h"
 #include "Foundation.h"
 #include "MouseInteractionMode.h"
-#include "OODisplayGeometry.h"
 #include "OpenGL.h"
 #include "OpenGLMatrixManager.h"
 #include "oofnd/Object.hpp"
@@ -314,17 +314,21 @@ class MyOpenGLView : public oo::Object {
   // projection in use with a counter that changes only when it does.
   NSRect hudArea() const;
   GLfloat getWindowDisplay_z() const;
-  const OODisplayGeometry& displayGeometry() const;
+  const oo::DisplayGeometry& displayGeometry() const;
   std::uint64_t displayGeometryGeneration() const;
   // Spec 008: reads the screen-matching preferences (data-model.md) and
   // rebuilds the projection from them. Call after any of them changes.
   void reloadScreenMatchingPreferences();
+
   bool screenMatching() const { return _screenMatching; }
-  const OOScreenDescription& screenDescription() const {
+
+  const oo::ScreenDescription& screenDescription() const {
     return _screenDescription;
   }
+
   double viewerDistanceMm() const { return _viewerDistanceMm; }
-  const OOFieldOfViewChoice& fovChoice() const { return _fovChoice; }
+
+  const oo::FieldOfViewChoice& fovChoice() const { return _fovChoice; }
   ::GameController* getGameController();
   virtual void setGameController(::GameController* controller);
   bool isRunningOnPrimaryDisplayDevice();
@@ -489,10 +493,10 @@ class MyOpenGLView : public oo::Object {
   void detectDisplaySize();
   bool _haveRequestedFov = false;
   bool _screenMatching = false;
-  OOScreenDescription _screenDescription;
+  oo::ScreenDescription _screenDescription;
   double _viewerDistanceMm = 600.0;
-  OOFieldOfViewChoice _fovChoice;
-  OODisplayGeometry _displayGeometry;
+  oo::FieldOfViewChoice _fovChoice;
+  oo::DisplayGeometry _displayGeometry;
   std::uint64_t _displayGeometryGeneration = 0;
   float _displayGeometryFov = -1.0f;
   NSSize _displayGeometrySize = {};

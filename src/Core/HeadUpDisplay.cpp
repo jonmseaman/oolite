@@ -137,10 +137,12 @@ class MarkersInWholeWindow {
     oo::GLFrustum(-0.5, 0.5, -aspect * 0.5, aspect * 0.5, 1.0, MAX_CLEAR_DEPTH);
     _pushed = true;
   }
+
   ~MarkersInWholeWindow() {
     if (_pushed) oo::GLPopProjection();
     OOGL(glViewport(_viewport[0], _viewport[1], _viewport[2], _viewport[3]));
   }
+
   MarkersInWholeWindow(const MarkersInWholeWindow&) = delete;
   MarkersInWholeWindow& operator=(const MarkersInWholeWindow&) = delete;
 
@@ -153,10 +155,10 @@ const oo::HUDWidget* sCurrentDrawItem;
 
 // Spec 008: the scene direction of the marker hudRotateViewpointForVirtualDepth
 // last placed, and the primary reticle's record for the debug read.
-OODirection sLastMarkerSceneDirection{0, 0, 1};
+oo::Direction sLastMarkerSceneDirection{0, 0, 1};
 bool sHaveReticle = false;
 double sReticleWindow[2] = {};
-OODirection sReticleSceneDirection{0, 0, 1};
+oo::Direction sReticleSceneDirection{0, 0, 1};
 
 /*	The current widget's cached geometry. An MFD entry that is not a
    dictionary was a tuple built with arrayWithObjects: starting at its nil info,
@@ -4455,8 +4457,8 @@ static void hudRotateViewpointForVirtualDepth(PlayerEntity* player1,
       UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr;
   if (gameView != nullptr && UNIVERSE->spaceViewIsWarped() && eye.z < 0 &&
       distance > 0) {
-    const OODisplayGeometry& geometry = gameView->displayGeometry();
-    const std::optional<OOWindowPoint> at =
+    const oo::DisplayGeometry& geometry = gameView->displayGeometry();
+    const std::optional<oo::WindowPoint> at =
         geometry.sceneToWindow(sLastMarkerSceneDirection);
     const NSSize size = gameView->backingViewSize();
     if (at && size.width > 0 && size.height > 0) {
@@ -5178,7 +5180,7 @@ void HeadUpDisplayUniverseGUISetGLColorFromSetting(
   UNIVERSE->getGui()->setGLColorFromSetting(setting, defaultValue, alpha);
 }
 
-bool OOHudLastReticle(double windowXY[2], double sceneDirection[3]) {
+bool oo::HudLastReticle(double windowXY[2], double sceneDirection[3]) {
   if (!sHaveReticle) return false;
   windowXY[0] = sReticleWindow[0];
   windowXY[1] = sReticleWindow[1];

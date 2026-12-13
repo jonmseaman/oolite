@@ -51,11 +51,14 @@ JSValue DebugMonitorToJSConsole(JSContext* context, oo::DebugMonitor* monitor);
 // the game installs a function that describes the projection in use as a JSON
 // object; the console parses and returns it. Kept as a hook so this file does
 // not depend on Universe or the view.
-using OODisplayProjectionProvider = std::string (*)();
-void OOJSConsoleSetDisplayProjectionProvider(
-    OODisplayProjectionProvider provider);
+namespace oo {
+
+using DisplayProjectionProvider = std::string (*)();
+void JSConsoleSetDisplayProjectionProvider(DisplayProjectionProvider provider);
 // Spec 008: sets one display preference and applies it at once, as the Screen
 // Matching screen does, so a scenario can change a setting mid-run.
-using OODisplayPreferenceSetter = void (*)(const std::string& key,
-                                           const std::string& value);
-void OOJSConsoleSetDisplayPreferenceSetter(OODisplayPreferenceSetter setter);
+using DisplayPreferenceSetter = void (*)(const std::string& key,
+                                         const std::string& value);
+void JSConsoleSetDisplayPreferenceSetter(DisplayPreferenceSetter setter);
+
+}  // namespace oo

@@ -1,8 +1,8 @@
 /*
 
-OODisplaySizeWindows.cpp
+DisplaySizeWindows.cpp
 
-OOQueryDisplayPhysicalSize on Windows: the monitor's own EDID, read from its
+oo::QueryDisplayPhysicalSize on Windows: the monitor's own EDID, read from its
 device registry key (spec 008 research R7). The SDL display is matched to its
 monitor through the monitor's device interface path, which
 EnumDisplayDevices(EDD_GET_DEVICE_INTERFACE_NAME) and SetupAPI both report.
@@ -27,7 +27,7 @@ MA 02110-1301, USA.
 
 */
 
-#include "OODisplaySize.h"
+#include "DisplaySize.h"
 
 // clang-format off
 #include <windows.h>
@@ -141,7 +141,7 @@ std::optional<std::vector<std::uint8_t>> EdidForInterface(
 
 }  // namespace
 
-std::optional<std::pair<double, double>> OOQueryDisplayPhysicalSize(
+std::optional<std::pair<double, double>> oo::QueryDisplayPhysicalSize(
     int sdlDisplayIndex) {
   const std::optional<std::wstring> path =
       MonitorInterfacePath(sdlDisplayIndex);
