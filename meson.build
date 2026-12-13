@@ -117,7 +117,7 @@ endif
 # The C++ half of the component tier (meson test --suite component): headless programs that
 # start the real game. Built on every platform, by every flavour but deployment, like the unit
 # tests (the Flatpak leg builds a test-flavour tree of its own to run them).
-if not get_option('deployment_release')
+if get_option('dev_release')
     subdir('tests/component')
 endif
 
