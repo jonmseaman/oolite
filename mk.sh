@@ -182,13 +182,13 @@ show_help() {  # Script Help Menu
     echo -e "  \033[36mhelp\033[0m                           Show this breakdown menu"
     echo ""
     echo "Build Types:"
-    echo -e "  \033[32mdeployment, test, dev, debug, coverage\033[0m"
+    echo -e "  \033[32mdeployment, dev, debug, coverage\033[0m"
 }
 
 validate_build_type() {
     local build_type="$1"
-    if [[ "$build_type" != "deployment" && "$build_type" != "test" && "$build_type" != "dev" && "$build_type" != "debug" && "$build_type" != "coverage" ]]; then
-        echo "❌ Invalid build_type '$build_type'. Expected: deployment, test, dev, debug, or coverage." >&2
+    if [[ "$build_type" != "deployment" && "$build_type" != "dev" && "$build_type" != "debug" && "$build_type" != "coverage" ]]; then
+        echo "❌ Invalid build_type '$build_type'. Expected: deployment, dev, debug, or coverage." >&2
         exit 1
     fi
 }
@@ -206,10 +206,10 @@ execute_target() {  # Target Execution Logic
             elif [[ "$build_type" == "dev" ]]; then
                 meson_setup "dev"
             elif [[ "$build_type" == "debug" ]]; then
-                meson_setup "debug" "-Ddebug=true" "-Dstrip_bin=false"
+                meson_setup "debug" "-Db_ndebug=false" "-Doo_debug=true" "-Doo_check_gl_heavy=true" "-Doo_localization_tools=true" "-Ddebug_graphviz=true"
             elif [[ "$build_type" == "coverage" ]]; then
                 # dev, instrumented for Clang source-based coverage (tests/run.sh coverage)
-                meson_setup "coverage" "-Ddev_release=true" "-Ddebug=false" "-Dstrip_bin=false" "-Db_lto=false" "-Dsource_coverage=true"
+                meson_setup "coverage" "-Dsource_coverage=true"
             fi
             ;;
         compile)
