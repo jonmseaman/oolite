@@ -214,7 +214,8 @@ class Layout {
 class Settings {
  public:
   // control: a key setting's name ("key_fire_lasers"); key: as press() takes
-  // it, a character or a named key.
+  // it, a character or a named key, but not f12: the game's key settings have
+  // codes for f1-f11 only.
   Settings& remapKey(std::string_view control, std::string_view key);
   // The keyboard-code preference (which keymappings table the view loads).
   Settings& keyboardCode(std::string_view code);

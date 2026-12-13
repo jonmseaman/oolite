@@ -4,7 +4,7 @@
 #
 #     tests/component/repeat_100.sh test_s1_police_kills_pirate
 #
-# Environment: BUILD_TYPE (default dev), RUNS (default 100).
+# Environment: BUILD_TYPE (default debug), RUNS (default 100).
 
 set -euo pipefail
 
