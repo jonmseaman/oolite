@@ -166,8 +166,9 @@ class GameController : public oo::Object {
   OOPresentationRecord& presentation() { return _presentation; }
 
   void exitAppWithContext(const std::string& context);
-  // Headless, a request to quit is recorded here (with its context) and not
-  // obeyed: the test that made the game decides when the process ends.
+  // Headless, a request to quit is recorded here (with the first request's
+  // context) and not obeyed: the test that made the game decides when the
+  // process ends.
   const std::optional<std::string>& exitRequested() const {
     return _exitRequested;
   }

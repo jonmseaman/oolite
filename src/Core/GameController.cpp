@@ -806,7 +806,7 @@ void GameController::endSplashScreen() {
 void GameController::exitAppWithContext(const std::string& context) {
   OO_LOG("exit.context", "Exiting: {}.", context);
   if (_options.headless) {
-    _exitRequested = context;
+    if (!_exitRequested.has_value()) _exitRequested = context;  // the first
     return;
   }
 #if (OOLITE_SDL && defined(OO_DEBUG_MONITOR_ENABLED))

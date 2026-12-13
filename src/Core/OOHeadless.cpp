@@ -52,8 +52,8 @@ OOGameClock OOGameClock::system() { return OOGameClock(); }
 
 OOGameClock OOGameClock::manual(std::uint32_t seed) {
   OOGameClock clock;
-  clock._manual = true;
-  clock._timeOfDayStart = manualTimeOfDayStart(seed);
+  clock.manual_ = true;
+  clock.timeOfDayStart_ = manualTimeOfDayStart(seed);
   return clock;
 }
 
@@ -62,15 +62,15 @@ double OOGameClock::manualTimeOfDayStart(std::uint32_t seed) {
 }
 
 double OOGameClock::monotonicSeconds() const {
-  if (_manual) {
-    return static_cast<double>(_elapsedNanoseconds) / kNanosecondsPerSecond;
+  if (manual_) {
+    return static_cast<double>(elapsedNanoseconds_) / kNanosecondsPerSecond;
   }
   return oo::date::monotonicSeconds();
 }
 
 double OOGameClock::timeOfDay() const {
-  if (_manual) {
-    const double t = _timeOfDayStart + monotonicSeconds();
+  if (manual_) {
+    const double t = timeOfDayStart_ + monotonicSeconds();
     return t - kSecondsPerDay * static_cast<double>(static_cast<std::uint64_t>(
                                     t / kSecondsPerDay));
   }
@@ -87,15 +87,15 @@ double OOGameClock::timeOfDay() const {
 }
 
 void OOGameClock::advance(double dt) {
-  if (_manual) {
-    _elapsedNanoseconds += std::llround(dt * kNanosecondsPerSecond);
+  if (manual_) {
+    elapsedNanoseconds_ += std::llround(dt * kNanosecondsPerSecond);
   }
 }
 
 double OOSeededRandom::nextDouble() {
   // SplitMix64 (Steele, Lea and Flood, 2014).
-  _state += 0x9e3779b97f4a7c15ULL;
-  std::uint64_t z = _state;
+  state_ += 0x9e3779b97f4a7c15ULL;
+  std::uint64_t z = state_;
   z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
   z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
   z ^= z >> 31;
