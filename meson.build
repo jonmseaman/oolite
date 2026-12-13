@@ -11,7 +11,9 @@ project(
         check: true,
     ).stdout().strip(),
     default_options: [
-        'optimization=2',
+        'optimization=0',
+        'debug=true',
+        'b_ndebug=true',
         # Always use the bundled, patched QuickJS-ng (see third_party/quickjs-ng.wrap):
         # an unpatched system build breaks OXPs that rely on SpiderMonkey behaviour.
         # yyjson is bundled too (third_party/yyjson.wrap), so every platform reads JSON5
