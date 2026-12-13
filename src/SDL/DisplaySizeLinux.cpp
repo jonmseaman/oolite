@@ -1,8 +1,8 @@
 /*
 
-OODisplaySizeLinux.cpp
+DisplaySizeLinux.cpp
 
-OOQueryDisplayPhysicalSize on Linux and other platforms: not detected (spec
+oo::QueryDisplayPhysicalSize on Linux and other platforms: not detected (spec
 008 research R7; SDL3 has no physical size and X11 and Wayland differ), so
 the player enters the size.
 
@@ -26,9 +26,9 @@ MA 02110-1301, USA.
 
 */
 
-#include "OODisplaySize.h"
+#include "DisplaySize.h"
 
-std::optional<std::pair<double, double>> OOQueryDisplayPhysicalSize(
+std::optional<std::pair<double, double>> oo::QueryDisplayPhysicalSize(
     int /*sdlDisplayIndex*/) {
   return std::nullopt;
 }

@@ -1,6 +1,6 @@
 /*
 
-OODisplaySize.h
+DisplaySize.h
 
 The physical size of a display, where the platform can tell (spec 008 research
 R7): Windows reads the monitor's EDID, macOS asks Core Graphics, and Linux
@@ -32,5 +32,9 @@ MA 02110-1301, USA.
 
 // Physical width and height in millimetres of the SDL display, or empty if
 // unknown.
-std::optional<std::pair<double, double>> OOQueryDisplayPhysicalSize(
+namespace oo {
+
+std::optional<std::pair<double, double>> QueryDisplayPhysicalSize(
     int sdlDisplayIndex);
+
+}  // namespace oo

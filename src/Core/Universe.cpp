@@ -337,15 +337,15 @@ static float SetViewportToHudArea(MyOpenGLView* view) {
 // The primary reticle's window point and the scene direction it marks.
 static std::string ReticleJSON() {
   double at[2], direction[3];
-  if (!OOHudLastReticle(at, direction)) return "null";
+  if (!oo::HudLastReticle(at, direction)) return "null";
   return std::format("{{\"window\":[{},{}],\"direction\":[{},{},{}]}}", at[0],
                      at[1], direction[0], direction[1], direction[2]);
 }
 
-static const char* SizeSourceName(OOScreenSizeSource source) {
-  return source == OOScreenSizeSource::kEntered    ? "entered"
-         : source == OOScreenSizeSource::kDetected ? "detected"
-                                                   : "default";
+static const char* SizeSourceName(oo::ScreenSizeSource source) {
+  return source == oo::ScreenSizeSource::kEntered    ? "entered"
+         : source == oo::ScreenSizeSource::kDetected ? "detected"
+                                                     : "default";
 }
 
 static void SetDisplayPreference(const std::string& key,
@@ -391,8 +391,8 @@ void Universe::initWithGameView(::MyOpenGLView* inGameView,
   _doingStartUp = true;
   _options = options;
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  OOJSConsoleSetDisplayProjectionProvider(DisplayProjectionJSON);
-  OOJSConsoleSetDisplayPreferenceSetter(SetDisplayPreference);
+  oo::JSConsoleSetDisplayProjectionProvider(DisplayProjectionJSON);
+  oo::JSConsoleSetDisplayPreferenceSetter(SetDisplayPreference);
 #endif
 
   if (options.seed.has_value()) {
@@ -5444,7 +5444,7 @@ void Universe::drawUniverse() {
       warpedLastFrame = warping;
     }
     if (warping) {
-      const OODisplayGeometry& geometry = gameView->displayGeometry();
+      const oo::DisplayGeometry& geometry = gameView->displayGeometry();
       ensureFlatRenderTarget(
           NSMakeSize(geometry.flatRenderWidthPx() * geometry.sliceCount(),
                      geometry.flatRenderHeightPx()));
@@ -5551,10 +5551,10 @@ void Universe::drawUniverse() {
           gameView->displayGeometry().screenMatching()) {
         // Spec 008: bring the near plane in by the flat render's own corner,
         // the widest of its slices'.
-        const OODisplayGeometry& geometry = gameView->displayGeometry();
+        const oo::DisplayGeometry& geometry = gameView->displayGeometry();
         double x = 0, y = 0;
         for (int slice = 0; slice < geometry.sliceCount(); slice++) {
-          const OOFlatFrustum f = geometry.flatFrustum(slice);
+          const oo::FlatFrustum f = geometry.flatFrustum(slice);
           x = std::max({x, std::fabs(f.left), std::fabs(f.right)});
           y = std::max({y, std::fabs(f.bottom), std::fabs(f.top)});
         }
@@ -5570,7 +5570,7 @@ void Universe::drawUniverse() {
         vdist = pass % 2;
         const int slice = pass / 2;
         if (warping && sliceCount > 1 && vdist == 0) {
-          const OODisplayGeometry& geometry = gameView->displayGeometry();
+          const oo::DisplayGeometry& geometry = gameView->displayGeometry();
           OOGL(glViewport(slice * geometry.flatRenderWidthPx(), 0,
                           geometry.flatRenderWidthPx(),
                           geometry.flatRenderHeightPx()));
@@ -5592,7 +5592,7 @@ void Universe::drawUniverse() {
             gameView->displayGeometry().screenMatching();
         if (screenMatching) {
           // Spec 008: the flat render's frustum, from the screen and seat.
-          const OOFlatFrustum flat =
+          const oo::FlatFrustum flat =
               gameView->displayGeometry().flatFrustum(slice);
           const float scale = nearPlane / distanceFactor;
           frustumLeft = static_cast<float>(flat.left) * scale;
@@ -5630,9 +5630,8 @@ void Universe::drawUniverse() {
         if (warping && sliceCount > 1) {
           // Turn the eye to the slice's yaw (scene +x right, +z forward; GL
           // eye space looks down -z): x' = x cos + z sin, z' = z cos - x sin.
-          const double yaw =
-              gameView->displayGeometry().sliceYawDeg(slice) *
-              std::numbers::pi / 180;
+          const double yaw = gameView->displayGeometry().sliceYawDeg(slice) *
+                             std::numbers::pi / 180;
           oo::Matrix turn = kIdentityMatrix;
           turn.m[0][0] = static_cast<oo::Scalar>(std::cos(yaw));
           turn.m[2][0] = static_cast<oo::Scalar>(std::sin(yaw));
@@ -11995,7 +11994,8 @@ void Universe::ensureFlatRenderTarget(NSSize size) {
   flatFramebufferSize = size;
   OO_LOG("display.warp.framebuffer", "flat render {}x{}{}", width, height,
          msaa ? ", 4x MSAA" : "");
-  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFramebuffer)));
+  OOGL(glBindFramebuffer(GL_FRAMEBUFFER,
+                         static_cast<GLuint>(previousFramebuffer)));
 }
 
 void Universe::ensureWarpMesh() {
@@ -12003,11 +12003,12 @@ void Universe::ensureWarpMesh() {
   const std::uint64_t generation = gameView->displayGeometryGeneration();
   if (warpMeshVAO != 0 && generation == warpMeshGeneration) return;
 
-  const std::vector<OOWarpVertex> mesh = gameView->displayGeometry().warpMesh();
+  const std::vector<oo::WarpVertex> mesh =
+      gameView->displayGeometry().warpMesh();
   // Window points to clip space: x right, y up.
   std::vector<float> data;
   data.reserve(mesh.size() * 4);
-  for (const OOWarpVertex& v : mesh) {
+  for (const oo::WarpVertex& v : mesh) {
     data.push_back(v.windowX * 2.0f - 1.0f);
     data.push_back(1.0f - v.windowY * 2.0f);
     data.push_back(v.u);

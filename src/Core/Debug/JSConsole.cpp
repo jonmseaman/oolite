@@ -1237,10 +1237,11 @@ static JSValue ConsoleWriteLogMarker(JSContext* context,
   OOJS_NATIVE_EXIT
 }
 
-static OODisplayProjectionProvider sDisplayProjectionProvider = nullptr;
-static OODisplayPreferenceSetter sDisplayPreferenceSetter = nullptr;
+static oo::DisplayProjectionProvider sDisplayProjectionProvider = nullptr;
+static oo::DisplayPreferenceSetter sDisplayPreferenceSetter = nullptr;
 
-void OOJSConsoleSetDisplayPreferenceSetter(OODisplayPreferenceSetter setter) {
+void oo::JSConsoleSetDisplayPreferenceSetter(
+    oo::DisplayPreferenceSetter setter) {
   sDisplayPreferenceSetter = setter;
 }
 
@@ -1263,16 +1264,15 @@ static JSValue ConsoleSetDisplayPreference(JSContext* context,
   OOJS_NATIVE_EXIT
 }
 
-void OOJSConsoleSetDisplayProjectionProvider(
-    OODisplayProjectionProvider provider) {
+void oo::JSConsoleSetDisplayProjectionProvider(
+    oo::DisplayProjectionProvider provider) {
   sDisplayProjectionProvider = provider;
 }
 
 // function __displayProjection() : Object (undefined when the game installed no
 // provider). Spec 008's projection read for the component scenarios.
 static JSValue ConsoleDisplayProjection(JSContext* context,
-                                        JSValueConst /*oojsThis*/,
-                                        int /*argc*/,
+                                        JSValueConst /*oojsThis*/, int /*argc*/,
                                         JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 

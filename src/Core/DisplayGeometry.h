@@ -1,12 +1,12 @@
 /*
 
-OODisplayGeometry.h
+DisplayGeometry.h
 
 The space view's projection worked out from the player's screen and seat:
 the physical field of view of a flat or curved panel, the chosen wide-angle
 look, and the four mappings between window positions, directions from the
 eye and directions in the scene. The renderer's frustum, the final warp, the
-HUD's markers over objects and mouse picking all use one OODisplayGeometry,
+HUD's markers over objects and mouse picking all use one DisplayGeometry,
 so they cannot disagree. Pure maths: no OpenGL, no SDL, no game state.
 
 Spec: specs/008-display-geometry-fov (contracts/geometry.md).
@@ -38,102 +38,111 @@ MA 02110-1301, USA.
 #include <optional>
 #include <vector>
 
-enum class OOFovMode : std::uint8_t { kPhysical, kCustom };
-enum class OOWideLook : std::uint8_t { kPanini, kEvenSpacing, kClassicFlat };
-enum class OOScreenSizeSource : std::uint8_t { kDefault, kDetected, kEntered };
+namespace oo {
 
-struct OOScreenDescription {
+enum class FovMode : std::uint8_t { kPhysical, kCustom };
+enum class WideLook : std::uint8_t { kPanini, kEvenSpacing, kClassicFlat };
+enum class ScreenSizeSource : std::uint8_t { kDefault, kDetected, kEntered };
+
+struct ScreenDescription {
   double diagonalMm = 609.6;  // 24"
   double aspect = 16.0 / 9.0;
   std::optional<double> curvatureMm;  // empty = flat
-  OOScreenSizeSource source = OOScreenSizeSource::kDefault;
+  ScreenSizeSource source = ScreenSizeSource::kDefault;
 };
 
-struct OOFieldOfViewChoice {
-  OOFovMode mode = OOFovMode::kPhysical;
+struct FieldOfViewChoice {
+  FovMode mode = FovMode::kPhysical;
   double customHorizontalDeg = 90.0;
-  OOWideLook look = OOWideLook::kPanini;
+  WideLook look = WideLook::kPanini;
 };
 
 // Unit vector; +z forward, +x right, +y up (eye or scene space).
-struct OODirection {
+struct Direction {
   double x, y, z;
 };
 
 // Window pixels, origin top-left, y down.
-struct OOWindowPoint {
+struct WindowPoint {
   double x, y;
 };
 
-// Extents at distance 1, as OOGLFrustum takes them.
-struct OOFlatFrustum {
+// Extents at distance 1, as oo::GLFrustum takes them.
+struct FlatFrustum {
   double left, right, bottom, top;
 };
 
-struct OOWarpVertex {
+struct WarpVertex {
   float windowX, windowY;  // normalised 0..1, y down
   float u, v;  // flat-render texture coordinate (slices side by side)
 };
 
 // Window pixels, origin top-left.
-struct OOPixelRect {
+struct PixelRect {
   int x, y, width, height;
 };
 
-class OODisplayGeometry {
+class DisplayGeometry {
  public:
   // A placeholder until the view has a size: a 90-degree square perspective.
   // Header-only, so a type that holds one needs nothing else linked.
-  OODisplayGeometry() = default;
+  DisplayGeometry() = default;
 
   // Screen-matching off: today's projection from the view's field-of-view
   // tangent (MyOpenGLView::fov(true)).
-  static OODisplayGeometry legacy(double fovTangent, int windowWidthPx,
-                                  int windowHeightPx);
+  static DisplayGeometry legacy(double fovTangent, int windowWidthPx,
+                                int windowHeightPx);
 
   // Screen-matching on. Inputs are clamped to the data-model limits.
-  OODisplayGeometry(const OOScreenDescription& screen, double viewerDistanceMm,
-                    const OOFieldOfViewChoice& choice, int windowWidthPx,
-                    int windowHeightPx, double windowFractionX = 1.0,
-                    double windowFractionY = 1.0, bool shadersAvailable = true,
-                    int maxTextureSizePx = 16384);
+  DisplayGeometry(const ScreenDescription& screen, double viewerDistanceMm,
+                  const FieldOfViewChoice& choice, int windowWidthPx,
+                  int windowHeightPx, double windowFractionX = 1.0,
+                  double windowFractionY = 1.0, bool shadersAvailable = true,
+                  int maxTextureSizePx = 16384);
 
   bool screenMatching() const { return _screenMatching; }
 
   // The inputs after clamping (FR-011).
-  const OOScreenDescription& clampedScreen() const { return _screen; }
+  const ScreenDescription& clampedScreen() const { return _screen; }
+
   double clampedViewerDistanceMm() const { return _distanceMm; }
-  const OOFieldOfViewChoice& clampedChoice() const { return _choice; }
+
+  const FieldOfViewChoice& clampedChoice() const { return _choice; }
 
   double physicalHorizontalDeg() const;
   double physicalVerticalDeg() const;
   double horizontalDeg() const;  // in use
   double verticalDeg() const;    // in use, always derived
-  OOWideLook effectiveLook() const { return _effectiveLook; }
+
+  WideLook effectiveLook() const { return _effectiveLook; }
+
   bool needsWarp() const { return _warp; }
 
   // Flat render (research R3/R6).
-  OOFlatFrustum flatFrustum(int slice = 0) const;
+  FlatFrustum flatFrustum(int slice = 0) const;
   double sliceYawDeg(int slice) const;
+
   int sliceCount() const { return static_cast<int>(_slices.size()); }
+
   int flatRenderWidthPx() const { return _flatWidthPx; }  // per slice
+
   int flatRenderHeightPx() const { return _flatHeightPx; }
 
   // The four mappings (FR-006, FR-012). Window points outside the window are
   // allowed.
-  OODirection windowToEye(OOWindowPoint p) const;
-  std::optional<OOWindowPoint> eyeToWindow(OODirection d) const;
-  OODirection eyeToScene(OODirection d) const;
-  std::optional<OODirection> sceneToEye(OODirection d) const;
+  Direction windowToEye(WindowPoint p) const;
+  std::optional<WindowPoint> eyeToWindow(Direction d) const;
+  Direction eyeToScene(Direction d) const;
+  std::optional<Direction> sceneToEye(Direction d) const;
 
   // Convenience for HUD markers and picking.
-  std::optional<OOWindowPoint> sceneToWindow(OODirection d) const;
-  OODirection windowToScene(OOWindowPoint p) const;
-  double localPixelsPerRadian(OOWindowPoint p) const;
+  std::optional<WindowPoint> sceneToWindow(Direction d) const;
+  Direction windowToScene(WindowPoint p) const;
+  double localPixelsPerRadian(WindowPoint p) const;
 
   // Warp mesh (research R2): two triangles per cell, six vertices each, so a
   // cell never interpolates across a slice seam; seams fall on cell edges.
-  std::vector<OOWarpVertex> warpMesh(int cellsX = 512, int cellsY = 128) const;
+  std::vector<WarpVertex> warpMesh(int cellsX = 512, int cellsY = 128) const;
 
   // The script value (FR-013): horizontal degrees in use.
   double scriptFovValue() const { return horizontalDeg(); }
@@ -141,12 +150,12 @@ class OODisplayGeometry {
  private:
   struct Slice {
     double yaw;  // radians, about +y
-    OOFlatFrustum frustum;
+    FlatFrustum frustum;
   };
 
   // Panel model, millimetres, eye at the origin.
   void panelPoint(double s, double yp, double out[3]) const;
-  std::optional<OOWindowPoint> eyeToPanelWindow(OODirection d) const;
+  std::optional<WindowPoint> eyeToPanelWindow(Direction d) const;
   double windowXToArc(double px) const;
   double windowYToHeight(double py) const;
 
@@ -159,11 +168,11 @@ class OODisplayGeometry {
 
   bool _screenMatching = false;
   bool _warp = false;
-  OOWideLook _effectiveLook = OOWideLook::kClassicFlat;
+  WideLook _effectiveLook = WideLook::kClassicFlat;
 
-  OOScreenDescription _screen;
+  ScreenDescription _screen;
   double _distanceMm = 600.0;
-  OOFieldOfViewChoice _choice;
+  FieldOfViewChoice _choice;
 
   int _windowWidth = 1;
   int _windowHeight = 1;
@@ -184,7 +193,7 @@ class OODisplayGeometry {
   double _paniniXe = 1.0;  // Panini x at the window edge
 
   // Linear mode (no warp): window <-> scene gnomonic is linear.
-  OOFlatFrustum _linear{-1.0, 1.0, -1.0, 1.0};
+  FlatFrustum _linear{-1.0, 1.0, -1.0, 1.0};
 
   std::vector<Slice> _slices{Slice{0.0, {-1.0, 1.0, -1.0, 1.0}}};
   std::vector<double> _seamWindowX;  // window x of slice boundaries
@@ -194,9 +203,11 @@ class OODisplayGeometry {
 
 // The HUD area (contracts/hud-area.md): the window if w / h <= 16/9, else the
 // centred full-height 16:9 rectangle.
-OOPixelRect OOHudAreaForWindow(int windowWidthPx, int windowHeightPx);
+PixelRect HudAreaForWindow(int windowWidthPx, int windowHeightPx);
 
 // Detection plausibility (research R7): diagonal 10"-120" and aspect within 5%
 // of the pixel aspect.
-bool OOPlausibleDisplaySize(double widthMm, double heightMm, int pixelWidth,
-                            int pixelHeight);
+bool PlausibleDisplaySize(double widthMm, double heightMm, int pixelWidth,
+                          int pixelHeight);
+
+}  // namespace oo

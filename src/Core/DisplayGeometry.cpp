@@ -1,9 +1,9 @@
 /*
 
-OODisplayGeometry.cpp
+DisplayGeometry.cpp
 
 The screen-matching projection: panel geometry, wide-angle looks, the flat
-render's frustum and size, and the warp mesh. See OODisplayGeometry.h.
+render's frustum and size, and the warp mesh. See DisplayGeometry.h.
 
 
 Oolite
@@ -26,12 +26,14 @@ MA 02110-1301, USA.
 
 */
 
-#include "OODisplayGeometry.h"
+#include "DisplayGeometry.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+
+namespace oo {
 
 namespace {
 
@@ -54,36 +56,34 @@ constexpr double kMaxSliceHalfAngle = 80.0 * kPi / 180.0;
 constexpr double kMaxPixelFactor = 3.0;  // flat render vs window pixels
 
 double Rad(double deg) { return deg * kPi / 180.0; }
+
 double Deg(double rad) { return rad * 180.0 / kPi; }
 
-OODirection Normalised(double x, double y, double z) {
+Direction Normalised(double x, double y, double z) {
   double length = std::sqrt(x * x + y * y + z * z);
   return {x / length, y / length, z / length};
 }
 
-double Azimuth(OODirection d) { return std::atan2(d.x, d.z); }
+double Azimuth(Direction d) { return std::atan2(d.x, d.z); }
 
-double Elevation(OODirection d) {
-  return std::atan2(d.y, std::hypot(d.x, d.z));
-}
+double Elevation(Direction d) { return std::atan2(d.y, std::hypot(d.x, d.z)); }
 
-OODirection FromAzimuthElevation(double azimuth, double elevation) {
+Direction FromAzimuthElevation(double azimuth, double elevation) {
   return {std::cos(elevation) * std::sin(azimuth), std::sin(elevation),
           std::cos(elevation) * std::cos(azimuth)};
 }
 
 // Turn a direction by -yaw about +y, into a slice's own frame.
-OODirection IntoSlice(OODirection d, double yaw) {
+Direction IntoSlice(Direction d, double yaw) {
   return {d.x * std::cos(yaw) - d.z * std::sin(yaw), d.y,
           d.x * std::sin(yaw) + d.z * std::cos(yaw)};
 }
 
 }  // namespace
 
-OODisplayGeometry OODisplayGeometry::legacy(double fovTangent,
-                                            int windowWidthPx,
-                                            int windowHeightPx) {
-  OODisplayGeometry g;
+DisplayGeometry DisplayGeometry::legacy(double fovTangent, int windowWidthPx,
+                                        int windowHeightPx) {
+  DisplayGeometry g;
   g._windowWidth = std::max(1, windowWidthPx);
   g._windowHeight = std::max(1, windowHeightPx);
   // Universe::drawUniverse: 4:3 or wider keeps the horizontal half-tangent;
@@ -103,11 +103,12 @@ OODisplayGeometry OODisplayGeometry::legacy(double fovTangent,
   return g;
 }
 
-OODisplayGeometry::OODisplayGeometry(
-    const OOScreenDescription& screen, double viewerDistanceMm,
-    const OOFieldOfViewChoice& choice, int windowWidthPx, int windowHeightPx,
-    double windowFractionX, double windowFractionY, bool shadersAvailable,
-    int maxTextureSizePx)
+DisplayGeometry::DisplayGeometry(const ScreenDescription& screen,
+                                 double viewerDistanceMm,
+                                 const FieldOfViewChoice& choice,
+                                 int windowWidthPx, int windowHeightPx,
+                                 double windowFractionX, double windowFractionY,
+                                 bool shadersAvailable, int maxTextureSizePx)
     : _screenMatching(true), _screen(screen), _choice(choice) {
   _screen.diagonalMm =
       std::clamp(screen.diagonalMm, kMinDiagonalMm, kMaxDiagonalMm);
@@ -140,17 +141,17 @@ OODisplayGeometry::OODisplayGeometry(
   _physicalHalfH = std::atan2(edge[0], edge[2]);
   _physicalHalfV = std::atan2(_halfHeightMm, _distanceMm);
 
-  _halfH = _choice.mode == OOFovMode::kCustom
+  _halfH = _choice.mode == FovMode::kCustom
                ? Rad(_choice.customHorizontalDeg / 2)
                : _physicalHalfH;
 
   bool wider =
-      _choice.mode == OOFovMode::kCustom && _halfH > _physicalHalfH + 1e-12;
+      _choice.mode == FovMode::kCustom && _halfH > _physicalHalfH + 1e-12;
   _effectiveLook =
-      (shadersAvailable && wider) ? _choice.look : OOWideLook::kClassicFlat;
+      (shadersAvailable && wider) ? _choice.look : WideLook::kClassicFlat;
   bool curved = _radiusMm > 0;
-  _warp = shadersAvailable &&
-          (curved || _effectiveLook != OOWideLook::kClassicFlat);
+  _warp =
+      shadersAvailable && (curved || _effectiveLook != WideLook::kClassicFlat);
 
   const double e = _physicalHalfH;
   const double h = _halfH;
@@ -169,30 +170,31 @@ OODisplayGeometry::OODisplayGeometry(
   buildFlatRender(maxTextureSizePx);
 }
 
-double OODisplayGeometry::physicalHorizontalDeg() const {
+double DisplayGeometry::physicalHorizontalDeg() const {
   return 2 * Deg(_physicalHalfH);
 }
 
-double OODisplayGeometry::physicalVerticalDeg() const {
+double DisplayGeometry::physicalVerticalDeg() const {
   return 2 * Deg(_physicalHalfV);
 }
 
-double OODisplayGeometry::horizontalDeg() const {
+double DisplayGeometry::horizontalDeg() const {
   if (!_warp) return 2 * Deg(std::atan(_linear.right));
   return 2 * Deg(_halfH);
 }
 
-double OODisplayGeometry::verticalDeg() const {
+double DisplayGeometry::verticalDeg() const {
   if (!_warp) return 2 * Deg(std::atan(_linear.top));
   return 2 * Deg(Elevation(windowToScene({_windowWidth / 2.0, 0.0})));
 }
 
-OOFlatFrustum OODisplayGeometry::flatFrustum(int slice) const {
-  return _slices[static_cast<std::size_t>(std::clamp(slice, 0, sliceCount() - 1))]
+FlatFrustum DisplayGeometry::flatFrustum(int slice) const {
+  return _slices[static_cast<std::size_t>(
+                     std::clamp(slice, 0, sliceCount() - 1))]
       .frustum;
 }
 
-double OODisplayGeometry::sliceYawDeg(int slice) const {
+double DisplayGeometry::sliceYawDeg(int slice) const {
   return Deg(
       _slices[static_cast<std::size_t>(std::clamp(slice, 0, sliceCount() - 1))]
           .yaw);
@@ -200,7 +202,7 @@ double OODisplayGeometry::sliceYawDeg(int slice) const {
 
 // Panel model --------------------------------------------------------------
 
-void OODisplayGeometry::panelPoint(double s, double yp, double out[3]) const {
+void DisplayGeometry::panelPoint(double s, double yp, double out[3]) const {
   if (_radiusMm <= 0) {
     out[0] = s;
     out[1] = yp;
@@ -215,17 +217,17 @@ void OODisplayGeometry::panelPoint(double s, double yp, double out[3]) const {
   out[2] = (_distanceMm - _radiusMm) + _radiusMm * std::cos(alpha);
 }
 
-double OODisplayGeometry::windowXToArc(double px) const {
+double DisplayGeometry::windowXToArc(double px) const {
   return (px / _windowWidth - 0.5) * 2 * _halfArcMm;
 }
 
-double OODisplayGeometry::windowYToHeight(double py) const {
+double DisplayGeometry::windowYToHeight(double py) const {
   return (0.5 - py / _windowHeight) * 2 * _halfHeightMm;
 }
 
 // Where a direction from the eye meets the panel, as a window point.
-std::optional<OOWindowPoint> OODisplayGeometry::eyeToPanelWindow(
-    OODirection d) const {
+std::optional<WindowPoint> DisplayGeometry::eyeToPanelWindow(
+    Direction d) const {
   double s, yp;
   if (_radiusMm <= 0) {
     if (d.z <= 0) return std::nullopt;
@@ -245,12 +247,12 @@ std::optional<OOWindowPoint> OODisplayGeometry::eyeToPanelWindow(
     s = _radiusMm * std::atan2(t * d.x, t * d.z - c);
     yp = t * d.y;
   }
-  return OOWindowPoint{(s / (2 * _halfArcMm) + 0.5) * _windowWidth,
-                       (0.5 - yp / (2 * _halfHeightMm)) * _windowHeight};
+  return WindowPoint{(s / (2 * _halfArcMm) + 0.5) * _windowWidth,
+                     (0.5 - yp / (2 * _halfHeightMm)) * _windowHeight};
 }
 
-void OODisplayGeometry::paniniSceneToPanel(double azimuth, double elevation,
-                                           double* s, double* yp) const {
+void DisplayGeometry::paniniSceneToPanel(double azimuth, double elevation,
+                                         double* s, double* yp) const {
   double half = std::cos(azimuth / 2);
   *s = _paniniK * 2 * std::tan(azimuth / 2);
   *yp = _paniniK * std::tan(elevation) / (half * half);
@@ -258,28 +260,27 @@ void OODisplayGeometry::paniniSceneToPanel(double azimuth, double elevation,
 
 // The four mappings ---------------------------------------------------------
 
-OODirection OODisplayGeometry::windowToEye(OOWindowPoint p) const {
+Direction DisplayGeometry::windowToEye(WindowPoint p) const {
   if (!_warp) return windowToScene(p);
   double point[3];
   panelPoint(windowXToArc(p.x), windowYToHeight(p.y), point);
   return Normalised(point[0], point[1], point[2]);
 }
 
-std::optional<OOWindowPoint> OODisplayGeometry::eyeToWindow(
-    OODirection d) const {
+std::optional<WindowPoint> DisplayGeometry::eyeToWindow(Direction d) const {
   if (!_warp) return sceneToWindow(d);
   return eyeToPanelWindow(d);
 }
 
-OODirection OODisplayGeometry::eyeToScene(OODirection d) const {
+Direction DisplayGeometry::eyeToScene(Direction d) const {
   if (!_warp) return d;
   switch (_effectiveLook) {
-    case OOWideLook::kClassicFlat:
+    case WideLook::kClassicFlat:
       return Normalised(d.x / d.z / _classicC, d.y / d.z / _classicC, 1.0);
-    case OOWideLook::kEvenSpacing:
+    case WideLook::kEvenSpacing:
       return FromAzimuthElevation(Azimuth(d) / _evenK, Elevation(d) / _evenK);
-    case OOWideLook::kPanini: {
-      std::optional<OOWindowPoint> w = eyeToPanelWindow(d);
+    case WideLook::kPanini: {
+      std::optional<WindowPoint> w = eyeToPanelWindow(d);
       if (!w) return d;
       double s = windowXToArc(w->x);
       double yp = windowYToHeight(w->y);
@@ -292,15 +293,15 @@ OODirection OODisplayGeometry::eyeToScene(OODirection d) const {
   return d;
 }
 
-std::optional<OODirection> OODisplayGeometry::sceneToEye(OODirection d) const {
+std::optional<Direction> DisplayGeometry::sceneToEye(Direction d) const {
   if (!_warp) return d;
   switch (_effectiveLook) {
-    case OOWideLook::kClassicFlat:
+    case WideLook::kClassicFlat:
       if (d.z <= 0) return std::nullopt;
       return Normalised(_classicC * d.x / d.z, _classicC * d.y / d.z, 1.0);
-    case OOWideLook::kEvenSpacing:
+    case WideLook::kEvenSpacing:
       return FromAzimuthElevation(_evenK * Azimuth(d), _evenK * Elevation(d));
-    case OOWideLook::kPanini: {
+    case WideLook::kPanini: {
       double s, yp, point[3];
       paniniSceneToPanel(Azimuth(d), Elevation(d), &s, &yp);
       panelPoint(s, yp, point);
@@ -310,22 +311,21 @@ std::optional<OODirection> OODisplayGeometry::sceneToEye(OODirection d) const {
   return d;
 }
 
-std::optional<OOWindowPoint> OODisplayGeometry::sceneToWindow(
-    OODirection d) const {
+std::optional<WindowPoint> DisplayGeometry::sceneToWindow(Direction d) const {
   if (!_warp) {
     if (d.z <= 0) return std::nullopt;
     double x = d.x / d.z;
     double y = d.y / d.z;
-    return OOWindowPoint{
+    return WindowPoint{
         (x - _linear.left) / (_linear.right - _linear.left) * _windowWidth,
         (_linear.top - y) / (_linear.top - _linear.bottom) * _windowHeight};
   }
-  std::optional<OODirection> eye = sceneToEye(d);
+  std::optional<Direction> eye = sceneToEye(d);
   if (!eye) return std::nullopt;
   return eyeToPanelWindow(*eye);
 }
 
-OODirection OODisplayGeometry::windowToScene(OOWindowPoint p) const {
+Direction DisplayGeometry::windowToScene(WindowPoint p) const {
   if (!_warp) {
     double x =
         _linear.left + p.x / _windowWidth * (_linear.right - _linear.left);
@@ -336,14 +336,14 @@ OODirection OODisplayGeometry::windowToScene(OOWindowPoint p) const {
   return eyeToScene(windowToEye(p));
 }
 
-double OODisplayGeometry::localPixelsPerRadian(OOWindowPoint p) const {
+double DisplayGeometry::localPixelsPerRadian(WindowPoint p) const {
   const double e = 1e-4;
-  OODirection d = windowToScene(p);
+  Direction d = windowToScene(p);
   double az = Azimuth(d);
   double el = Elevation(d);
-  auto distance = [&](OODirection a, OODirection b) {
-    std::optional<OOWindowPoint> pa = sceneToWindow(a);
-    std::optional<OOWindowPoint> pb = sceneToWindow(b);
+  auto distance = [&](Direction a, Direction b) {
+    std::optional<WindowPoint> pa = sceneToWindow(a);
+    std::optional<WindowPoint> pb = sceneToWindow(b);
     if (!pa || !pb) return 0.0;
     return std::hypot(pa->x - pb->x, pa->y - pb->y);
   };
@@ -358,11 +358,11 @@ double OODisplayGeometry::localPixelsPerRadian(OOWindowPoint p) const {
 
 // Flat render ----------------------------------------------------------------
 
-double OODisplayGeometry::sceneAzimuthAtWindowX(double px) const {
+double DisplayGeometry::sceneAzimuthAtWindowX(double px) const {
   return Azimuth(windowToScene({px, _windowHeight / 2.0}));
 }
 
-void OODisplayGeometry::buildFlatRender(int maxTextureSizePx) {
+void DisplayGeometry::buildFlatRender(int maxTextureSizePx) {
   _slices.clear();
   _seamWindowX.clear();
   if (!_warp) {
@@ -404,15 +404,16 @@ void OODisplayGeometry::buildFlatRender(int maxTextureSizePx) {
     for (int i = 0; i < n; i++) {
       double yaw = left + (i + 0.5) * span;
       double x0 = i == 0 ? 0.0 : seams[static_cast<std::size_t>(i - 1)];
-      double x1 = i == n - 1 ? static_cast<double>(_windowWidth) : seams[static_cast<std::size_t>(i)];
-      OOFlatFrustum f{1e30, -1e30, 1e30, -1e30};
+      double x1 = i == n - 1 ? static_cast<double>(_windowWidth)
+                             : seams[static_cast<std::size_t>(i)];
+      FlatFrustum f{1e30, -1e30, 1e30, -1e30};
       double perUnitX = 0, perUnitY = 0;
       const int columns = 64, rows = 32;
       for (int c = 0; c <= columns && valid; c++) {
         double px = x0 + (x1 - x0) * c / columns;
         for (int r = 0; r <= rows; r++) {
           double py = static_cast<double>(_windowHeight) * r / rows;
-          OODirection d = IntoSlice(windowToScene({px, py}), yaw);
+          Direction d = IntoSlice(windowToScene({px, py}), yaw);
           if (d.z <= 1e-6) {
             valid = false;
             break;
@@ -423,8 +424,8 @@ void OODisplayGeometry::buildFlatRender(int maxTextureSizePx) {
           f.bottom = std::min(f.bottom, gy);
           f.top = std::max(f.top, gy);
           // Window pixels per unit of the slice's gnomonic coordinates.
-          OODirection dx = IntoSlice(windowToScene({px + 0.5, py}), yaw);
-          OODirection dy = IntoSlice(windowToScene({px, py + 0.5}), yaw);
+          Direction dx = IntoSlice(windowToScene({px + 0.5, py}), yaw);
+          Direction dy = IntoSlice(windowToScene({px, py + 0.5}), yaw);
           double ux = std::fabs(dx.x / dx.z - gx);
           double uy = std::fabs(dy.y / dy.z - gy);
           if (ux > 0) perUnitX = std::max(perUnitX, 0.5 / ux);
@@ -460,8 +461,8 @@ void OODisplayGeometry::buildFlatRender(int maxTextureSizePx) {
   _flatHeightPx = _windowHeight;
 }
 
-std::vector<OOWarpVertex> OODisplayGeometry::warpMesh(int cellsX,
-                                                      int cellsY) const {
+std::vector<WarpVertex> DisplayGeometry::warpMesh(int cellsX,
+                                                  int cellsY) const {
   std::vector<double> columns;
   for (int i = 0; i <= cellsX; i++) {
     columns.push_back(static_cast<double>(_windowWidth) * i / cellsX);
@@ -476,17 +477,17 @@ std::vector<OOWarpVertex> OODisplayGeometry::warpMesh(int cellsX,
   const int n = sliceCount();
   auto vertex = [&](double px, double py, int slice) {
     const Slice& s = _slices[static_cast<std::size_t>(slice)];
-    OODirection d = IntoSlice(windowToScene({px, py}), s.yaw);
+    Direction d = IntoSlice(windowToScene({px, py}), s.yaw);
     double gx = d.x / d.z, gy = d.y / d.z;
-    const OOFlatFrustum& f = s.frustum;
-    return OOWarpVertex{
+    const FlatFrustum& f = s.frustum;
+    return WarpVertex{
         static_cast<float>(px / _windowWidth),
         static_cast<float>(py / _windowHeight),
         static_cast<float>((slice + (gx - f.left) / (f.right - f.left)) / n),
         static_cast<float>((gy - f.bottom) / (f.top - f.bottom))};
   };
 
-  std::vector<OOWarpVertex> mesh;
+  std::vector<WarpVertex> mesh;
   mesh.reserve((columns.size() - 1) * static_cast<std::size_t>(cellsY) * 6);
   for (size_t c = 0; c + 1 < columns.size(); c++) {
     double x0 = columns[c], x1 = columns[c + 1];
@@ -498,8 +499,8 @@ std::vector<OOWarpVertex> OODisplayGeometry::warpMesh(int cellsX,
     for (int r = 0; r < cellsY; r++) {
       double y0 = static_cast<double>(_windowHeight) * r / cellsY;
       double y1 = static_cast<double>(_windowHeight) * (r + 1) / cellsY;
-      OOWarpVertex a = vertex(x0, y0, slice), b = vertex(x1, y0, slice);
-      OOWarpVertex cc = vertex(x1, y1, slice), d = vertex(x0, y1, slice);
+      WarpVertex a = vertex(x0, y0, slice), b = vertex(x1, y0, slice);
+      WarpVertex cc = vertex(x1, y1, slice), d = vertex(x0, y1, slice);
       mesh.insert(mesh.end(), {a, b, cc, a, cc, d});
     }
   }
@@ -508,7 +509,7 @@ std::vector<OOWarpVertex> OODisplayGeometry::warpMesh(int cellsX,
 
 // Free functions -------------------------------------------------------------
 
-OOPixelRect OOHudAreaForWindow(int windowWidthPx, int windowHeightPx) {
+PixelRect HudAreaForWindow(int windowWidthPx, int windowHeightPx) {
   if (static_cast<long long>(windowWidthPx) * 9 <=
       static_cast<long long>(windowHeightPx) * 16) {
     return {0, 0, windowWidthPx, windowHeightPx};
@@ -517,8 +518,8 @@ OOPixelRect OOHudAreaForWindow(int windowWidthPx, int windowHeightPx) {
   return {(windowWidthPx - width) / 2, 0, width, windowHeightPx};
 }
 
-bool OOPlausibleDisplaySize(double widthMm, double heightMm, int pixelWidth,
-                            int pixelHeight) {
+bool PlausibleDisplaySize(double widthMm, double heightMm, int pixelWidth,
+                          int pixelHeight) {
   if (widthMm <= 0 || heightMm <= 0 || pixelWidth <= 0 || pixelHeight <= 0) {
     return false;
   }
@@ -528,3 +529,5 @@ bool OOPlausibleDisplaySize(double widthMm, double heightMm, int pixelWidth,
       (widthMm / heightMm) / (static_cast<double>(pixelWidth) / pixelHeight);
   return std::fabs(ratio - 1.0) <= 0.05;
 }
+
+}  // namespace oo

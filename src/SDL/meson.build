@@ -11,11 +11,11 @@ oolite_sources += files(
 # The display's physical size (spec 008 research R7): EDID on Windows, Core
 # Graphics on macOS, nothing elsewhere.
 if host_machine.system() == 'windows'
-    oolite_sources += files('OODisplaySizeWindows.cpp')
+    oolite_sources += files('DisplaySizeWindows.cpp')
 elif host_machine.system() == 'darwin'
-    oolite_sources += files('OODisplaySizeMac.cpp')
+    oolite_sources += files('DisplaySizeMac.cpp')
 else
-    oolite_sources += files('OODisplaySizeLinux.cpp')
+    oolite_sources += files('DisplaySizeLinux.cpp')
 endif
 
 oolite_includes += include_directories('.')
