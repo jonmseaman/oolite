@@ -322,9 +322,7 @@ jobs:
         run: |
           export CCACHE_DIR="$GITHUB_WORKSPACE/build/.ccache" CCACHE_BASEDIR="$GITHUB_WORKSPACE" CCACHE_MAXSIZE=1G
           ccache --zero-stats
-          # LTO off: the C++ component tests' GL trap is generated from the game's real objects.
-          # LTO on Linux stays covered by build-appimage and build-ubuntu.
-          ./mk.sh build test --setup-flags="-Ddocs=enabled -Db_lto=false" --ccache
+          ./mk.sh build debug --setup-flags="-Ddocs=enabled" --ccache
           ccache --show-stats
       - name: Save the compiler cache
         if: always() && steps.ccache-restore.outputs.cache-hit != 'true'
@@ -380,7 +378,7 @@ jobs:
         run: |
           echo "Installing gitversion..."
           mkdir -p /usr/local/bin
-          install_gitversion /usr/local/bin "."
+          ShellScripts/Linux/install_gitversion.sh /usr/local/bin "."
           # The C++ component tests also run inside the build sandbox (create_flatpak_fn.sh).
           OO_FLATPAK_RUN_COMPONENT=1 ./mk.sh pkg-flatpak deployment --github-repository="$GITHUB_REPOSITORY"
       - name: Archive installer
