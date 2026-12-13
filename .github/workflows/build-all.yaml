@@ -335,7 +335,7 @@ jobs:
       - name: C++ component tests
         run: |
           set -o pipefail
-          env -u DISPLAY -u WAYLAND_DISPLAY BUILD_TYPE=test tests/run.sh component --cpp 2>&1 | tee build/component-cpp.log
+          env -u DISPLAY -u WAYLAND_DISPLAY BUILD_TYPE=debug tests/run.sh component --cpp 2>&1 | tee build/component-cpp.log
           grep -q "GL trap: linked" build/component-cpp.log
       # The C++ component tests under the address and undefined-behaviour sanitizers, with no
       # suppression. MSYS2's Clang has no sanitizer runtime, so this is where they run. Every report
@@ -629,11 +629,11 @@ jobs:
           ./mk.sh build deployment --setup-flags="-Ddocs=enabled" --ccache --github-repository="$GITHUB_REPOSITORY"
           ccache --show-stats
       # The deployment flavour builds no tests: the headless C++ half of the component tier gets a
-      # test-flavour tree of its own, with LTO off for the GL trap generated from its objects.
+      # dev tree of its own (no LTO, which the GL trap generated from its objects needs).
       - name: Build the C++ component tests
         run: |
           export CCACHE_DIR="$GITHUB_WORKSPACE/build/.ccache" CCACHE_BASEDIR="$GITHUB_WORKSPACE" CCACHE_MAXSIZE=1G
-          ./mk.sh build test --setup-flags="-Db_lto=false" --ccache
+          ./mk.sh build dev --ccache
           ccache --show-stats
       - name: Save the compiler cache
         if: always() && steps.ccache-restore.outputs.cache-hit != 'true'
@@ -649,7 +649,7 @@ jobs:
       - name: C++ component tests
         run: |
           set -o pipefail
-          BUILD_TYPE=test tests/run.sh component --cpp 2>&1 | tee build/component-cpp.log
+          BUILD_TYPE=dev tests/run.sh component --cpp 2>&1 | tee build/component-cpp.log
           grep -q "GL trap: linked" build/component-cpp.log
       # The app is only ad-hoc signed, so Gatekeeper blocks the downloaded DMG's app until the
       # user allows it in System Settings (issue #779). Fixing that needs Developer ID signing
