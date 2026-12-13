@@ -76,6 +76,8 @@ component_programs = {
     'test_pause': {},
     # A headless step fires every deferred call that is due.
     'test_deferred_calls': {},
+    # Math.random after its generator is cleared; the first quit request kept.
+    'test_headless_guards': {},
     # Every ship and equipment item in the core data, one outcome each (contracts/census.md).
     'component_census': {'test_name': 'census', 'timeout': 600, 'verbose': true},
 }
