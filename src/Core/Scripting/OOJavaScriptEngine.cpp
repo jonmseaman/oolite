@@ -743,7 +743,8 @@ void OOJSExcludeTimeFromLimiter(oo::TimeDelta time) {
         SpiderMonkey operation callback no watchdog thread is needed. Returning
         non-zero throws an uncatchable error, which unwinds all JS frames.
 */
-static int InterruptHandler(JSRuntime* /*runtime*/, void* /*opaque*/) {
+static int InterruptHandler(OOJSInterruptHandlerArg* /*arg*/,
+                            void* /*opaque*/) {
   if (sLimiterStartDepth == 0 || sLimiterPauseDepth > 0) [[likely]]
     return 0;
 

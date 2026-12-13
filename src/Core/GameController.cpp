@@ -830,9 +830,10 @@ void GameController::exitAppWithContext(const std::string& context) {
   }
 #endif
   shutDownForExit();
-  OOLoggingTerminate();
+  oo::LoggingTerminate();
   SDL_Quit();
-  if (OOOpenALController* controller = OOOpenALController::sharedController())
+  if (oo::OpenALController* controller =
+          oo::OpenALController::sharedController())
     controller->shutdown();
   exit(0);
 }
@@ -848,12 +849,6 @@ void GameController::shutDownForExit() {
   // alive.
   OOJavaScriptEngine::sharedEngine()->shutDown();
 #endif
-  oo::LoggingTerminate();
-  SDL_Quit();
-  if (oo::OpenALController* controller =
-          oo::OpenALController::sharedController())
-    controller->shutdown();
-  exit(0);
 }
 
 #else

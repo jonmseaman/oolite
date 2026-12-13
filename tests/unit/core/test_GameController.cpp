@@ -40,6 +40,7 @@
 
 #include "GameController.h"
 #include "MyOpenGLView.h"
+#include "DebugTCPConsoleClient.h"
 #include "FullScreenController.h"
 #include "OOJSPropID.h"
 #include "OOJavaScriptEngine.h"
@@ -379,11 +380,11 @@ OO_TEST(pauseAndResume) {
       OO_CHECK(getsockname(listener, reinterpret_cast<sockaddr*>(&address),
                            &size) == 0);
 
-      std::shared_ptr<OODebugTCPConsoleClient> console =
-          OODebugTCPConsoleClient::clientWithAddress(std::string("127.0.0.1"),
-                                                     ntohs(address.sin_port));
+      std::shared_ptr<oo::DebugTCPConsoleClient> console =
+          oo::DebugTCPConsoleClient::clientWithAddress(
+              std::string("127.0.0.1"), ntohs(address.sin_port));
       OO_CHECK(console != nullptr);
-      OO_CHECK(OODebugTCPConsoleIsWaitingForInput());
+      OO_CHECK(oo::DebugTCPConsoleIsWaitingForInput());
 
       controller->setGamePaused(true);
       OO_CHECK(GetPriorityClass(GetCurrentProcess()) == NORMAL_PRIORITY_CLASS);

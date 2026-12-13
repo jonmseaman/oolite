@@ -362,7 +362,7 @@ class Game {
   std::vector<Event> errorsSince(std::size_t mark) const;
   // What the game would have drawn and played.
   const oo::PresentationRecord& presentation() const;
-  // The log lines so far that contain text: the windowed step "no ERROR
+  // The log lines so far that contain text: the scenario step "no ERROR
   // appears in the log" is logLinesContaining("ERROR").empty().
   std::vector<std::string> logLinesContaining(std::string_view text) const;
 
