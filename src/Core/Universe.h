@@ -548,7 +548,7 @@ class Universe : public oo::Object {
   GLsizei warpMeshVertexCount = 0;
   std::uint64_t warpMeshGeneration = 0;
   bool warpedLastFrame = false;
-  std::shared_ptr<OOShaderProgram> warpProgram = {};
+  std::shared_ptr<oo::ShaderProgram> warpProgram = {};
   GLint defaultDrawFBO = 0;
   GLuint pingpongFBO[2] = {};
   GLuint pingpongColorbuffers[2] = {};

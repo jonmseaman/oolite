@@ -1247,7 +1247,9 @@ void OOJSConsoleSetDisplayPreferenceSetter(OODisplayPreferenceSetter setter) {
 // function __setDisplayPreference(key : String, value : String) : void
 // Spec 008's live change for the component scenarios: the value is stored as a
 // number when it reads as one, else as a string, and applied at once.
-static JSValue ConsoleSetDisplayPreference(OOJS_NATIVE_ARGS) {
+static JSValue ConsoleSetDisplayPreference(JSContext* context,
+                                           JSValueConst /*oojsThis*/, int argc,
+                                           JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   if (sDisplayPreferenceSetter == nullptr || argc < 2) OOJS_RETURN_VOID;
@@ -1268,7 +1270,10 @@ void OOJSConsoleSetDisplayProjectionProvider(
 
 // function __displayProjection() : Object (undefined when the game installed no
 // provider). Spec 008's projection read for the component scenarios.
-static JSValue ConsoleDisplayProjection(OOJS_NATIVE_ARGS) {
+static JSValue ConsoleDisplayProjection(JSContext* context,
+                                        JSValueConst /*oojsThis*/,
+                                        int /*argc*/,
+                                        JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   if (sDisplayProjectionProvider == nullptr) OOJS_RETURN_VOID;

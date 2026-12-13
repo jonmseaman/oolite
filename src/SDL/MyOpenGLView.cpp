@@ -1402,8 +1402,10 @@ void MyOpenGLView::rebuildDisplayGeometry(bool force) {
           SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window));
       if (mode != nullptr && mode->w > 0 && mode->h > 0) {
         const float density = mode->pixel_density > 0 ? mode->pixel_density : 1;
-        fractionX = std::min(1.0, size.width / (mode->w * density));
-        fractionY = std::min(1.0, size.height / (mode->h * density));
+        fractionX = std::min(
+            1.0, size.width / (static_cast<double>(mode->w) * density));
+        fractionY = std::min(
+            1.0, size.height / (static_cast<double>(mode->h) * density));
       }
     }
     GLint maxTexture = 16384;
