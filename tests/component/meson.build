@@ -72,6 +72,8 @@ component_programs = {
     # Script regressions: arrays where a dictionary is read (spec 012), the exit's leak check (#768).
     'test_dictionary_arguments_reject_arrays': {},
     'test_exit_runs_js_leak_check': {'verbose': true},
+    # Math.random after its generator is cleared; the first quit request kept.
+    'test_headless_guards': {},
     # Every ship and equipment item in the core data, one outcome each (contracts/census.md).
     'component_census': {'test_name': 'census', 'timeout': 600, 'verbose': true},
 }
