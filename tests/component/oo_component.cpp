@@ -1226,7 +1226,7 @@ void Game::step(int steps) {
     // As performGameTick: the view's input first, when there is a view.
     if (controller()->gameView() != nullptr) controller()->gameView()->pollControls();
     controller()->tick(kStepSeconds);
-    controller()->fireDueDeferredCalls();  // as the frame loop's pass does
+    controller()->fireAllDueDeferredCalls();  // as the frame loop's passes do
     ++state.steps;
     if (state.digestOut.has_value()) {
       *state.digestOut << state.steps << ' ' << std::hex << digest() << std::dec
