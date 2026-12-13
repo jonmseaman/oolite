@@ -4153,7 +4153,8 @@ void Universe::stepDemoShip(int delta) {
   if (count > 0) {
     const long long shift = changeDue ? delta : delta - 1;
     demo_ship_subindex = static_cast<std::size_t>(
-        (static_cast<long long>(demo_ship_subindex % count) +
+        (static_cast<long long>(demo_ship_subindex %
+                                static_cast<std::size_t>(count)) +
          (shift % count + count)) %
         count);
   }
