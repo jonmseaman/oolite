@@ -4188,8 +4188,8 @@ void Universe::startDemoFlyOut() {
 void Universe::animateDemoShip(oo::TimeDelta delta_t) {
   if (demo_ship == nullptr) return;
   if (demo_stage == DEMO_FLY_IN) {
-    GLfloat delta = static_cast<GLfloat>(
-        (universal_time - demo_start_time) / DEMO2_FLY_IN_STAGE_TIME);
+    GLfloat delta = static_cast<GLfloat>((universal_time - demo_start_time) /
+                                         DEMO2_FLY_IN_STAGE_TIME);
     const HPVector destination = demo_ship->destination();
     demo_ship->setPositionX(
         0.0f, destination.y * delta,
