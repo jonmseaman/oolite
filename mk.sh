@@ -94,9 +94,16 @@ meson_setup() {
             exit 1
         fi
     fi
-    # clangd and clang-tidy (-p .) read the compile database from this directory's root.
-    # OOLITE_COMPILE_COMMANDS_DIR puts it elsewhere: the Linux dev container sets it, so a Linux
-    # configure doesn't overwrite the Windows database in a shared checkout.
+    copy_compile_commands "$build_dir"
+}
+
+# clangd and clang-tidy (-p .) read the compile database from this directory's root.
+# Meson rewrites the build directory's copy on any reconfigure, including one that
+# `meson compile` runs itself, so every step that can reconfigure copies it again.
+# OOLITE_COMPILE_COMMANDS_DIR puts it elsewhere: the Linux dev container sets it, so a Linux
+# configure doesn't overwrite the Windows database in a shared checkout.
+copy_compile_commands() {
+    local build_dir="$1"
     if [[ -f "$build_dir/compile_commands.json" ]]; then
         cp -f "$build_dir/compile_commands.json" "${OOLITE_COMPILE_COMMANDS_DIR:-.}/compile_commands.json"
     fi

@@ -126,12 +126,22 @@ else
     add_test_setup('default', env: test_env, is_default: true)
 endif
 
-if not get_option('deployment_release') or get_option('deployment_unit_tests')
+# Every C++ test program is written on Google Test (third_party/gtest.wrap). It is fetched and
+# built only where tests are: a deployment build without deployment_unit_tests never needs it.
+oo_tests_built = get_option('dev_release') or get_option('deployment_unit_tests')
+if oo_tests_built
+    # Static, so a test program needs no DLL beside it on Windows.
+    gtest_dep = dependency('gtest', main: false, default_options: ['default_library=static'])
+    # Google Test's own main, for every test program without one.
+    gtest_main_dep = dependency('gtest_main', default_options: ['default_library=static'])
+endif
+
+if (get_option('dev_release') or get_option('deployment_unit_tests'))
     # Unit tests that need no game build (meson test --suite oofnd).
     subdir('tests/unit/oofnd')
 endif
 
-if not get_option('deployment_release')
+if get_option('dev_release')
     # Unit tests of converted game classes, linked from the game's own objects (meson test --suite core).
     subdir('tests/unit/core')
 endif
@@ -146,8 +156,11 @@ endif
 # tools/icosmesh generates src/Core/OOPlanetData.{cpp,h}. Plain C++, so on every platform.
 subdir('tools/icosmesh')
 
+# tools/plist2json5 converts property lists to JSON5 and checks the result. Plain C++, every platform.
+subdir('tools/plist2json5')
+
 # Source checks (meson test --suite headers).
-if not get_option('deployment_release')
+if get_option('dev_release')
     # Debug-monitor code is guarded by OO_DEBUG_MONITOR_ENABLED, not NDEBUG: the deployment flavour
     # defines both, and no test flavour notices a guard left on NDEBUG.
     test('debug_monitor_guards', find_program('python3'),
