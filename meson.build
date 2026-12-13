@@ -118,12 +118,6 @@ if host_machine.system() == 'windows'
     test_env = environment()
     test_env.prepend('PATH', toolchain_bin)
     add_test_setup('default', env: test_env, is_default: true)
-else
-    # The GL tests make their context in an SDL window; SDL's offscreen driver gives them one with
-    # no display, as the component tests' launches have (tests/component/console.py).
-    test_env = environment()
-    test_env.set('SDL_VIDEODRIVER', 'offscreen')
-    add_test_setup('default', env: test_env, is_default: true)
 endif
 
 # Every C++ test program is written on Google Test (third_party/gtest.wrap). It is fetched and

@@ -11,6 +11,13 @@
 openal_tests = ['test_OOOpenALController', 'test_OOSound', 'test_OOALBufferedSound', 'test_OOALStreamedSound',
     'test_OOMusic', 'test_OOSoundChannel', 'test_OOSoundMixer', 'test_MyOpenGLView']
 
+# Off Windows the GL tests make their context in an SDL window; SDL's offscreen driver gives them
+# one with no display. Only these tests get it: the component tests choose their own driver.
+core_test_env = environment()
+if host_machine.system() != 'windows'
+    core_test_env.set('SDL_VIDEODRIVER', 'offscreen')
+endif
+
 core_tests = {
     'test_OOJSEngineTimeManagement': ['Core/Scripting/OOJSEngineTimeManagement.cpp', 'Core/ProfilingStopwatch.cpp'],
     'test_OOJSTimeLimiter': ['*'],
@@ -286,5 +293,5 @@ foreach name, game_sources : core_tests
     # allocator-ownership check inside ucrtbase.dll, a third-party report no suppression reaches
     # (tests/unit/asan-suppressions.txt). The game's sanitized launch uses --nosound instead.
     test(name, exe, suite: name in openal_tests ? ['core', 'openal'] : 'core', timeout: 60,
-        protocol: 'gtest')
+        protocol: 'gtest', env: core_test_env)
 endforeach
