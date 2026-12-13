@@ -636,11 +636,14 @@ static std::optional<OOSeededRandom> sSeededMathRandom;
 static std::uint64_t sSeededMathRandomDraws;
 static double sHeadlessTimeLimit;
 
-static JSValue SeededMathRandom(JSContext* context, JSValueConst thisValue,
-                                int argc, JSValueConst* argv) {
-  (void)thisValue;
-  (void)argc;
-  (void)argv;
+static JSValue SeededMathRandom(JSContext* context, JSValueConst /*thisValue*/,
+                                int /*argc*/, JSValueConst* /*argv*/) {
+  // Installed while there was a generator; cleared since, there is none to
+  // draw from.
+  if (!sSeededMathRandom.has_value()) {
+    return JS_ThrowPlainError(
+        context, "Math.random: the headless generator was cleared");
+  }
   ++sSeededMathRandomDraws;
   return JS_NewFloat64(context, sSeededMathRandom->nextDouble());
 }

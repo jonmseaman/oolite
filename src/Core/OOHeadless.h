@@ -78,7 +78,7 @@ class OOGameClock {
   // The time of day a manual clock seeded so starts at, in [0, 86400).
   static double manualTimeOfDayStart(std::uint32_t seed);
 
-  bool isManual() const { return _manual; }
+  bool isManual() const { return manual_; }
 
   // Seconds from an arbitrary origin, for intervals and deadlines.
   double monotonicSeconds() const;
@@ -90,9 +90,9 @@ class OOGameClock {
   void advance(double dt);
 
  private:
-  bool _manual = false;
-  std::int64_t _elapsedNanoseconds = 0;
-  double _timeOfDayStart = 0.0;
+  bool manual_ = false;
+  std::int64_t elapsedNanoseconds_ = 0;
+  double timeOfDayStart_ = 0.0;
 };
 
 // Told of each script event as it is dispatched, before the scripts run, on
@@ -121,11 +121,11 @@ struct OOPresentationRecord {
 // test can compute the same sequence.
 class OOSeededRandom {
  public:
-  explicit OOSeededRandom(std::uint32_t seed) : _state(seed) {}
+  explicit OOSeededRandom(std::uint32_t seed) : state_(seed) {}
   double nextDouble();
 
  private:
-  std::uint64_t _state;
+  std::uint64_t state_;
 };
 
 // False in a headless game: no gl* function may be called while it is false.
