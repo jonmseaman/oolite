@@ -74,6 +74,8 @@ component_programs = {
     'test_exit_runs_js_leak_check': {'verbose': true},
     # A paused game stands still, and a wait on game time ends.
     'test_pause': {},
+    # A headless step fires every deferred call that is due.
+    'test_deferred_calls': {},
     # Every ship and equipment item in the core data, one outcome each (contracts/census.md).
     'component_census': {'test_name': 'census', 'timeout': 600, 'verbose': true},
 }
