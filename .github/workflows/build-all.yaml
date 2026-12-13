@@ -248,7 +248,7 @@ jobs:
         run: |
           export CCACHE_DIR="$GITHUB_WORKSPACE/build/.ccache" CCACHE_BASEDIR="$GITHUB_WORKSPACE" CCACHE_MAXSIZE=1G
           ccache --zero-stats
-          ./mk.sh build dev --setup-flags="-Ddocs=enabled" --ccache
+          ./mk.sh build debug --setup-flags="-Ddocs=enabled" --ccache
           ccache --show-stats
       - name: Save the compiler cache
         if: always() && steps.ccache-restore.outputs.cache-hit != 'true'
@@ -259,7 +259,7 @@ jobs:
       - name: Test Oolite
         if: github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name
         run: |
-          ./mk.sh test dev
+          ./mk.sh test debug
 
   build-fedora:
     needs: clang-format-check
