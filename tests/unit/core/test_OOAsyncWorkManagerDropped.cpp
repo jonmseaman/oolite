@@ -15,24 +15,29 @@
 #include <thread>
 #include <vector>
 
-#include "OOAsyncWorkManager.h"
+#include "AsyncWorkManager.h"
 #include "oo_test.hpp"
 
 // OOLogging.mm would link the game's log file and resource manager in; the
 // abstract base class's subclass-responsibility message it defines is never
 // reached by these tests.
-void OOLogGenericSubclassResponsibilityForFunction(const char*) {}
+namespace oo {
+
+void LogGenericSubclassResponsibilityForFunction(const char*) {}
+
+}  // namespace oo
+
 
 namespace {
 
-class SlowTask : public OOAsyncWorkTask {
+class SlowTask : public oo::AsyncWorkTask {
  public:
   void performAsyncTask() override {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   }
 };
 
-class CompletableTask : public OOAsyncWorkTask {
+class CompletableTask : public oo::AsyncWorkTask {
  public:
   void performAsyncTask() override { performed++; }
   bool hasCompleteAsyncTask() const override { return true; }
@@ -45,18 +50,18 @@ class CompletableTask : public OOAsyncWorkTask {
 }  // namespace
 
 OO_TEST(aTaskDroppedByShutdownCanStillBeWaitedFor) {
-  OOAsyncWorkManager* manager = OOAsyncWorkManager::sharedAsyncWorkManager();
+  oo::AsyncWorkManager* manager = oo::AsyncWorkManager::sharedAsyncWorkManager();
 
   // More slow tasks than there are work threads (at most eight), at a higher
   // priority, so the completable task is still queued when shutdown() joins.
   std::vector<std::shared_ptr<SlowTask>> slow;
   for (int i = 0; i < 16; i++) {
     slow.push_back(oo::makeShared<SlowTask>());
-    OO_CHECK(manager->addTask(slow.back().get(), OOAsyncWorkPriority::kHigh));
+    OO_CHECK(manager->addTask(slow.back().get(), oo::AsyncWorkPriority::kHigh));
   }
   const std::shared_ptr<CompletableTask> task =
       oo::makeShared<CompletableTask>();
-  OO_CHECK(manager->addTask(task.get(), OOAsyncWorkPriority::kLow));
+  OO_CHECK(manager->addTask(task.get(), oo::AsyncWorkPriority::kLow));
 
   manager->shutdown();
   OO_CHECK(task->performed == 0);  // dropped: no worker reached it
@@ -67,12 +72,12 @@ OO_TEST(aTaskDroppedByShutdownCanStillBeWaitedFor) {
 }
 
 OO_TEST(addTaskAfterShutdownRefusesTheTask) {
-  OOAsyncWorkManager* manager = OOAsyncWorkManager::sharedAsyncWorkManager();
+  oo::AsyncWorkManager* manager = oo::AsyncWorkManager::sharedAsyncWorkManager();
   manager->shutdown();  // harmless if the test above already stopped it
 
   const std::shared_ptr<CompletableTask> late =
       oo::makeShared<CompletableTask>();
-  OO_CHECK(!manager->addTask(late.get(), OOAsyncWorkPriority::kHigh));
+  OO_CHECK(!manager->addTask(late.get(), oo::AsyncWorkPriority::kHigh));
   manager->waitForTaskToComplete(late.get());  // not queued: returns at once
   OO_CHECK(late->performed == 0);
   OO_CHECK(late->completed == 0);

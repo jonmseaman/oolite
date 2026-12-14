@@ -142,6 +142,8 @@ core_tests = {
     'test_OOProfilingStopwatch': ['Core/ProfilingStopwatch.cpp'],
     'test_OOAsyncWorkManager': ['Core/AsyncWorkManager.cpp', 'Core/CPUInfo.cpp'],
     'test_OOAsyncWorkManagerShutdown': ['Core/AsyncWorkManager.cpp', 'Core/CPUInfo.cpp'],
+    'test_OOAsyncWorkManagerDropped': ['Core/AsyncWorkManager.cpp', 'Core/CPUInfo.cpp'],
+    'test_GlyphString': [],
     'test_AI': ['Core/AI.cpp'],
     'test_OOJSFunction': ['Core/Scripting/OOJSFunction.cpp'],
     'test_OOJSPrivateObject': ['Core/Scripting/OOJSPrivateObject.cpp', 'Core/Scripting/OOJSEngineNativeWrappers.cpp', 'Core/Scripting/OOJSClasses.cpp'],
