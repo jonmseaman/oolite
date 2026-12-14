@@ -52,8 +52,8 @@ oo::GameClock oo::GameClock::system() { return oo::GameClock(); }
 
 oo::GameClock oo::GameClock::manual(std::uint32_t seed) {
   oo::GameClock clock;
-  clock._manual = true;
-  clock._timeOfDayStart = manualTimeOfDayStart(seed);
+  clock.manual_ = true;
+  clock.timeOfDayStart_ = manualTimeOfDayStart(seed);
   return clock;
 }
 
@@ -62,15 +62,15 @@ double oo::GameClock::manualTimeOfDayStart(std::uint32_t seed) {
 }
 
 double oo::GameClock::monotonicSeconds() const {
-  if (_manual) {
-    return static_cast<double>(_elapsedNanoseconds) / kNanosecondsPerSecond;
+  if (manual_) {
+    return static_cast<double>(elapsedNanoseconds_) / kNanosecondsPerSecond;
   }
   return oo::date::monotonicSeconds();
 }
 
 double oo::GameClock::timeOfDay() const {
-  if (_manual) {
-    const double t = _timeOfDayStart + monotonicSeconds();
+  if (manual_) {
+    const double t = timeOfDayStart_ + monotonicSeconds();
     return t - kSecondsPerDay * static_cast<double>(static_cast<std::uint64_t>(
                                     t / kSecondsPerDay));
   }
@@ -87,8 +87,8 @@ double oo::GameClock::timeOfDay() const {
 }
 
 void oo::GameClock::advance(double dt) {
-  if (_manual) {
-    _elapsedNanoseconds += std::llround(dt * kNanosecondsPerSecond);
+  if (manual_) {
+    elapsedNanoseconds_ += std::llround(dt * kNanosecondsPerSecond);
   }
 }
 
