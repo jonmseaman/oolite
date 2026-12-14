@@ -12,21 +12,20 @@
 
 #include <string>
 
+#include <gtest/gtest.h>
+
 #include "GlyphString.h"
-#include "oo_test.hpp"
 
-OO_TEST(aGlyphNumberGivesThatOneByte) {
-  OO_CHECK(oo::GlyphString(0) == std::string(1, '\0'));
-  OO_CHECK(oo::GlyphString(0).size() == 1);
-  OO_CHECK(oo::GlyphString(23) == "\x17");
-  OO_CHECK(oo::GlyphString(127) == "\x7F");
+TEST(GlyphString, aGlyphNumberGivesThatOneByte) {
+  EXPECT_TRUE(oo::GlyphString(0) == std::string(1, '\0'));
+  EXPECT_TRUE(oo::GlyphString(0).size() == 1);
+  EXPECT_TRUE(oo::GlyphString(23) == "\x17");
+  EXPECT_TRUE(oo::GlyphString(127) == "\x7F");
 }
 
-OO_TEST(aCodePastACharGivesItsLowByteAsPercentCDid) {
-  OO_CHECK(oo::GlyphString(200) == "\xC8");      // government 200
-  OO_CHECK(oo::GlyphString(255) == "\xFF");      // government 255
-  OO_CHECK(oo::GlyphString(7 - 200 + 16) == "\x4F");  // economy 200: -177
-  OO_CHECK(oo::GlyphString(7 - 255 + 16) == "\x18");  // economy 255: -232
+TEST(GlyphString, aCodePastACharGivesItsLowByteAsPercentCDid) {
+  EXPECT_TRUE(oo::GlyphString(200) == "\xC8");      // government 200
+  EXPECT_TRUE(oo::GlyphString(255) == "\xFF");      // government 255
+  EXPECT_TRUE(oo::GlyphString(7 - 200 + 16) == "\x4F");  // economy 200: -177
+  EXPECT_TRUE(oo::GlyphString(7 - 255 + 16) == "\x18");  // economy 255: -232
 }
-
-OO_TEST_MAIN()

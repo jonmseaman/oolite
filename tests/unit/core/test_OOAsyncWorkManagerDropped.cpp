@@ -15,8 +15,9 @@
 #include <thread>
 #include <vector>
 
+#include <gtest/gtest.h>
+
 #include "AsyncWorkManager.h"
-#include "oo_test.hpp"
 
 // OOLogging.mm would link the game's log file and resource manager in; the
 // abstract base class's subclass-responsibility message it defines is never
@@ -49,7 +50,7 @@ class CompletableTask : public oo::AsyncWorkTask {
 
 }  // namespace
 
-OO_TEST(aTaskDroppedByShutdownCanStillBeWaitedFor) {
+TEST(OOAsyncWorkManagerDropped, aTaskDroppedByShutdownCanStillBeWaitedFor) {
   oo::AsyncWorkManager* manager = oo::AsyncWorkManager::sharedAsyncWorkManager();
 
   // More slow tasks than there are work threads (at most eight), at a higher
@@ -57,30 +58,28 @@ OO_TEST(aTaskDroppedByShutdownCanStillBeWaitedFor) {
   std::vector<std::shared_ptr<SlowTask>> slow;
   for (int i = 0; i < 16; i++) {
     slow.push_back(oo::makeShared<SlowTask>());
-    OO_CHECK(manager->addTask(slow.back().get(), oo::AsyncWorkPriority::kHigh));
+    EXPECT_TRUE(manager->addTask(slow.back().get(), oo::AsyncWorkPriority::kHigh));
   }
   const std::shared_ptr<CompletableTask> task =
       oo::makeShared<CompletableTask>();
-  OO_CHECK(manager->addTask(task.get(), oo::AsyncWorkPriority::kLow));
+  EXPECT_TRUE(manager->addTask(task.get(), oo::AsyncWorkPriority::kLow));
 
   manager->shutdown();
-  OO_CHECK(task->performed == 0);  // dropped: no worker reached it
+  EXPECT_TRUE(task->performed == 0);  // dropped: no worker reached it
 
   manager->waitForTaskToComplete(task.get());  // must not wait for a worker
-  OO_CHECK(task->performed == 1);
-  OO_CHECK(task->completed == 1);
+  EXPECT_TRUE(task->performed == 1);
+  EXPECT_TRUE(task->completed == 1);
 }
 
-OO_TEST(addTaskAfterShutdownRefusesTheTask) {
+TEST(OOAsyncWorkManagerDropped, addTaskAfterShutdownRefusesTheTask) {
   oo::AsyncWorkManager* manager = oo::AsyncWorkManager::sharedAsyncWorkManager();
   manager->shutdown();  // harmless if the test above already stopped it
 
   const std::shared_ptr<CompletableTask> late =
       oo::makeShared<CompletableTask>();
-  OO_CHECK(!manager->addTask(late.get(), oo::AsyncWorkPriority::kHigh));
+  EXPECT_TRUE(!manager->addTask(late.get(), oo::AsyncWorkPriority::kHigh));
   manager->waitForTaskToComplete(late.get());  // not queued: returns at once
-  OO_CHECK(late->performed == 0);
-  OO_CHECK(late->completed == 0);
+  EXPECT_TRUE(late->performed == 0);
+  EXPECT_TRUE(late->completed == 0);
 }
-
-OO_TEST_MAIN()
