@@ -24,8 +24,8 @@
 # that size:
 #     tests/run.sh smoke --window 3840x1080
 #
-# Environment: BUILD_TYPE (default dev), OO_VENV (default build/.venv-tests), OO_APP_DIR.
-# dev, not test: test links with LTO, and every core unit test re-runs LTO over the game's objects.
+# Environment: BUILD_TYPE (default debug), OO_VENV (default build/.venv-tests), OO_APP_DIR.
+# debug, not dev: the tests need assertions, and upstream's dev build defines NDEBUG.
 # The venv lives under build/, which is git-ignored. Delete it to force a clean reinstall.
 
 set -euo pipefail
