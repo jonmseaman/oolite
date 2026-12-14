@@ -111,9 +111,9 @@ bool sNamedWithoutDevice = false;  // OOSound::setNamedWithoutDevice
 // What a headless game loads in place of a sound: a name and no data.
 class NamedSilentSound final : public oo::Sound {
  public:
-  explicit NamedSilentSound(std::string name) : _name(std::move(name)) {}
+  explicit NamedSilentSound(std::string name) : name_(std::move(name)) {}
 
-  std::optional<std::string> name() override { return _name; }
+  std::optional<std::string> name() override { return name_; }
 
   ALuint soundBuffer() override { return 0; }
 

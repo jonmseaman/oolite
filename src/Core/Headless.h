@@ -123,7 +123,7 @@ struct PresentationRecord {
 // test can compute the same sequence.
 class SeededRandom {
  public:
-  explicit SeededRandom(std::uint32_t seed) : _state(seed) {}
+  explicit SeededRandom(std::uint32_t seed) : state_(seed) {}
 
   double nextDouble();
 
