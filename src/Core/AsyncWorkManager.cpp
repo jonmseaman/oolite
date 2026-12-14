@@ -118,6 +118,9 @@ class AsyncWorkManagerInternal : public oo::AsyncWorkManager {
   // The work threads, owned here and joined by shutdown().
   std::vector<std::jthread> _workers;
 
+  // True once shutdown() has begun: no worker will run a task queued now.
+  bool stopped() const noexcept { return _stopped; }
+
   void queueResult(oo::AsyncWorkTask* task);
 
   void noteTaskQueued(oo::AsyncWorkTask* task);
@@ -312,6 +315,7 @@ AsyncWorkManagerInternal::AsyncWorkManagerInternal() {
 }
 
 void AsyncWorkManagerInternal::shutdown() noexcept {
+  _stopped = true;  // addTask() refuses tasks from now on
   for (std::jthread& worker : _workers) worker.request_stop();
   // A waiting worker wakes on its stop request (condition_variable_any with a
   // stop token); a busy one finishes its task first.
@@ -350,6 +354,30 @@ void AsyncWorkManagerInternal::waitForTaskToComplete(oo::AsyncWorkTask* task) {
   }
 
   if (!exists) return;
+
+  if (stopped()) {
+    // shutdown() has joined the workers (it runs on the main thread, as this
+    // does), so the task will never reach one: complete what they finished,
+    // then run the task here if it was dropped from the queue.
+    std::shared_ptr<oo::AsyncWorkTask> next;
+    for (;;) {
+      next = _readyQueue.tryDequeue();
+      if (next == nullptr) break;
+      {
+        const std::lock_guard guard(_pendingOpsLock);
+        PendingRemove(_pendingCompletableOperations, next.get());
+      }
+      next->completeAsyncTask();
+      if (next.get() == task) return;
+    }
+    try {
+      task->performAsyncTask();
+    } catch (...) {
+      if (!oo::CurrentOOException()) throw;
+    }  // as a work thread does
+    task->completeAsyncTask();
+    return;
+  }
 
   std::shared_ptr<oo::AsyncWorkTask> next;
   do {
@@ -393,7 +421,7 @@ ManualDispatchAsyncWorkManager::ManualDispatchAsyncWorkManager() {
 
 bool ManualDispatchAsyncWorkManager::addTask(
     oo::AsyncWorkTask* task, oo::AsyncWorkPriority /*priority*/) {
-  if (task == nullptr) [[unlikely]]
+  if (task == nullptr || stopped()) [[unlikely]]
     return false;
 
   noteTaskQueued(task);
@@ -448,7 +476,7 @@ OperationQueueAsyncWorkManager::OperationQueueAsyncWorkManager() {
 
 bool OperationQueueAsyncWorkManager::addTask(oo::AsyncWorkTask* task,
                                              oo::AsyncWorkPriority priority) {
-  if (task == nullptr) [[unlikely]]
+  if (task == nullptr || stopped()) [[unlikely]]
     return false;
 
   unsigned index = oo::ToUnderlying(oo::AsyncWorkPriority::kMedium);

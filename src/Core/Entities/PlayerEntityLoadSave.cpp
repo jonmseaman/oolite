@@ -37,6 +37,7 @@
 
 #include "Color.h"
 #include "GameController.h"
+#include "GlyphString.h"
 #include "JoystickManager.h"
 #include "OOJavaScriptEngine.h"
 #include "PListGameTypes.h"
