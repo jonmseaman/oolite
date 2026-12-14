@@ -20,7 +20,7 @@ OO_TEST(every_due_deferred_call_runs_in_one_step) {
   constexpr int kCalls = 10;
   std::vector<int> ran;
   for (int i = 0; i < kCalls; ++i) {
-    OOScheduleDeferredCall([&ran, i] { ran.push_back(i); }, 0.001);
+    oo::ScheduleDeferredCall([&ran, i] { ran.push_back(i); }, 0.001);
   }
   game.step();
 

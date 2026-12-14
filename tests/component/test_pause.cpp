@@ -9,7 +9,7 @@
 #include <chrono>
 
 #include "GameController.h"
-#include "OOMaths.h"
+#include "Maths.h"
 #include "PlayerEntity.h"
 #include "oo_component.hpp"
 #include "oo_test.hpp"
