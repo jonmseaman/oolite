@@ -8,13 +8,14 @@
 
 #include <vector>
 
+#include <gtest/gtest.h>
+
 #include "GameController.h"
 #include "oo_component.hpp"
-#include "oo_test.hpp"
 
 using oo::component::Game;
 
-OO_TEST(every_due_deferred_call_runs_in_one_step) {
+TEST(deferred_calls, every_due_deferred_call_runs_in_one_step) {
   Game game = Game::scenario(20260910);
 
   constexpr int kCalls = 10;
@@ -24,9 +25,9 @@ OO_TEST(every_due_deferred_call_runs_in_one_step) {
   }
   game.step();
 
-  OO_CHECK_EQ(ran.size(), static_cast<std::size_t>(kCalls));
+  EXPECT_EQ(ran.size(), static_cast<std::size_t>(kCalls));
   for (std::size_t i = 0; i < ran.size(); ++i) {
-    OO_CHECK_EQ(ran[i], static_cast<int>(i));
+    EXPECT_EQ(ran[i], static_cast<int>(i));
   }
   OO_COMPONENT_CHECK_NO_ERRORS(game);
 }
