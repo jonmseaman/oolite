@@ -303,6 +303,9 @@ OO_TEST(jsonFilesAnswerForPlistNames) {
               "// read as JSON5\n{ plain: 1, }");
     WriteFile(std::filesystem::path(base) / "Config" / "broken.json", "{");
     OOOXPVerifier* verifier = MakeVerifier(base);
+    // Asking for the scanner by name is what registers it.
+    OO_CHECK(OOFileScannerVerifierStage::nameForDependencyForVerifier(
+                 verifier) == std::optional<std::string>("Scanning files"));
     OOFileScannerVerifierStage* scanner = ScannerOf(verifier);
     OO_CHECK(scanner != nullptr);
     if (scanner != nullptr) {
