@@ -466,16 +466,11 @@ bool OOCacheManager::writeDict(const oo::PList& inDict) {
   OOTimeDelta serializeT = stopwatch->reset();
 #endif
 
+  // An Oolite-cache.plist an older build left beside it is neither read nor
+  // removed.
   bool result = oo::fs::writeFile(oo::fs::pathFromUTF8(*path), *plist,
                                   oo::fs::WriteMode::kDirect)
                     .has_value();
-  // The cache used to be the property list beside it; with the new one written
-  // that file is never read again.
-  if (result) {
-    (void)oo::fs::removeItem(
-        oo::fs::pathFromUTF8(oo::str::appendingPathComponent(
-            oo::str::deletingLastPathComponent(*path), "Oolite-cache.plist")));
-  }
 
 #if PROFILE_WRITES
   OOTimeDelta writeT = stopwatch->reset();

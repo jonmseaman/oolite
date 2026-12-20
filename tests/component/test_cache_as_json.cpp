@@ -1,7 +1,7 @@
 /*	tests/component/test_cache_as_json.cpp
         The data cache the running game holds is written as JSON, as
    Oolite-cache.json, and reads back; a property list cache an older build
-   left beside it is removed once the new one is written.
+   left beside it is not read and stays as it was.
    Run: tests/run.sh component --cpp -k cache_as_json
 */
 
@@ -60,8 +60,10 @@ OO_TEST(the_data_cache_is_written_as_json) {
            json->find("version")->isString());
   OO_CHECK(json->find("endian tag") != nullptr &&
            json->find("endian tag")->getIf<oo::Data>() != nullptr);
-  // And the older file is gone
-  OO_CHECK(!std::filesystem::exists(directory / "Oolite-cache.plist"));
+  // And the older file is as it was
+  const oo::fs::Result<oo::Data> older =
+      oo::fs::readFile(directory / "Oolite-cache.plist");
+  OO_CHECK(older.has_value() && older->stringView() == "{}");
 
   OO_COMPONENT_CHECK_NO_ERRORS(game);
 }
