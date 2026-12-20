@@ -82,6 +82,7 @@ std::vector<std::pair<std::string, oo::log::RawSetting>> SettingsFromDictionary(
 }  // namespace
 
 static void LoadExplicitSettings();
+static void LogSettingsMigration();
 
 void OOLogPushIndent() { oo::log::pushIndent(); }
 
@@ -175,6 +176,7 @@ void OOLoggingInit() {
     OOPrintLogHeader();
 
     LoadExplicitSettings();
+    LogSettingsMigration();
   }
 }
 
@@ -223,6 +225,36 @@ const char* const kOOLogUnconvertedNSLog = "unclassified";
         Since these generally shouldn't have any effect in strict mode, that's
         fine.
 */
+// The settings store was made before there was a log to write to; this says
+// what it did about a property list settings file from an earlier build.
+static void LogSettingsMigration() {
+  const oo::Defaults::Migration& migration =
+      oo::Defaults::standard().migration();
+  const std::string plist = oo::fs::utf8String(migration.propertyList);
+  const std::string json = oo::fs::utf8String(migration.json);
+  switch (migration.outcome) {
+    case oo::Defaults::Migration::Outcome::kNone:
+      break;
+    case oo::Defaults::Migration::Outcome::kWritten:
+      OO_LOG("settings.migrated",
+             "Settings read from {} and written to {}, which is used from now "
+             "on. The property list is left as it was.",
+             plist, json);
+      break;
+    case oo::Defaults::Migration::Outcome::kNotWritten:
+      OO_LOG("settings.migrate.failed",
+             "Settings read from {}, but {} could not be written.", plist,
+             json);
+      break;
+    case oo::Defaults::Migration::Outcome::kUnreadable:
+      OO_LOG("settings.unreadable",
+             "{} could not be read as a property list; starting with default "
+             "settings. The file is left as it was.",
+             plist);
+      break;
+  }
+}
+
 static void LoadExplicitSettings() {
   // Load display settings.
   oo::Defaults& prefs = oo::Defaults::standard();

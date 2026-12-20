@@ -60,6 +60,15 @@ const char* const kProbeInput =
     "= <*I7>; t13 = <*R2.5>;"
     " t14 = \"00001\"; t15 = \"Tq\"; t16 = \"0 0 9\"; }";
 
+// kProbeInput as the store writes it out: what was a string stays one.
+const char* const kProbeJSON =
+    "{\n  \"setInteger\": \"123456789012\",\n  \"t1\": \"YES\",\n"
+    "  \"t10\": \"NO\",\n  \"t11\": true,\n  \"t12\": 7,\n  \"t13\": 2.5,\n"
+    "  \"t14\": \"00001\",\n  \"t15\": \"Tq\",\n  \"t16\": \"0 0 9\",\n"
+    "  \"t2\": \"yes\",\n  \"t3\": \" 12\",\n  \"t4\": \"0x10\",\n"
+    "  \"t5\": \"12abc\",\n  \"t6\": \"true\",\n  \"t7\": \"+5\",\n"
+    "  \"t8\": \"-0\",\n  \"t9\": \"  -3.5e1x\"\n}\n";
+
 }  // namespace
 
 // --- NSString coercions (NSUserDefaults -boolForKey: / -integerForKey: /
@@ -474,24 +483,21 @@ OO_TEST(synchronizeWritesTheProbedBytes) {
   put(dir / "oolite.plist", kProbeInput);
   oo::Defaults d(dir, "oolite");
   OO_CHECK(d.synchronize());  // nothing changed: the file is left as it is
-  OO_CHECK(contents(dir / "oolite.plist") ==
-           std::optional<std::string>(kProbeInput));
+  OO_CHECK(contents(dir / "oolite.json") ==
+           std::optional<std::string>(kProbeJSON));
   d.setObject("t1", "YES");  // the same value: still nothing to write
   OO_CHECK(d.synchronize());
-  OO_CHECK(contents(dir / "oolite.plist") ==
-           std::optional<std::string>(kProbeInput));
+  OO_CHECK(contents(dir / "oolite.json") ==
+           std::optional<std::string>(kProbeJSON));
 
   d.setObject("only", "v");
   OO_CHECK(d.synchronize());
+  OO_CHECK(contents(dir / "oolite.json") ==
+           std::optional<std::string>("{\n  \"only\": \"v\"," +
+                                      std::string(kProbeJSON).substr(1)));
+  // The property list the settings came from is never written.
   OO_CHECK(contents(dir / "oolite.plist") ==
-           std::optional<std::string>(
-               "{\n    only = v;\n    setInteger = 123456789012;\n    t1 = "
-               "YES;\n    t10 = NO;\n    t11 = 1;\n"
-               "    t12 = 7;\n    t13 = \"2.5\";\n    t14 = 00001;\n    t15 = "
-               "Tq;\n    t16 = \"0 0 9\";\n    t2 = yes;\n"
-               "    t3 = \" 12\";\n    t4 = 0x10;\n    t5 = 12abc;\n    t6 = "
-               "true;\n    t7 = \"+5\";\n    t8 = \"-0\";\n"
-               "    t9 = \"  -3.5e1x\";\n}"));
+           std::optional<std::string>(kProbeInput));
 }
 
 OO_TEST(synchronizeCreatesTheDirectoryAndKeepsFloatsSinglePrecision) {
@@ -505,38 +511,39 @@ OO_TEST(synchronizeCreatesTheDirectoryAndKeepsFloatsSinglePrecision) {
   d.setDouble("gamma", 0.55f);
   d.setBool("yes", true);
   OO_CHECK(d.synchronize());
-  OO_CHECK(contents(dir / "oolite.plist") ==
+  OO_CHECK(contents(dir / "oolite.json") ==
            std::optional<std::string>(
-               "{\n    CustomEquipActivation = (\n    );\n    "
-               "\"Jameson-humbletrash\" = \"-29624\";\n"
-               "    \"debug-settings-override\" = {\n    };\n    gamma = "
-               "\"0.550000011920929\";\n"
-               "    \"save-directory\" = \"Resources/Scenarios\";\n    "
-               "\"volume_control\" = \"0.55\";\n    yes = 1;\n}"));
+               "{\n  \"CustomEquipActivation\": [],\n"
+               "  \"Jameson-humbletrash\": -29624,\n"
+               "  \"debug-settings-override\": {},\n"
+               "  \"gamma\": 0.550000011920929,\n"
+               "  \"save-directory\": \"Resources/Scenarios\",\n"
+               "  \"volume_control\": 0.55,\n  \"yes\": true\n}\n"));
   // Until the next run the values keep their types, as NSNumbers did.
   OO_CHECK_EQ(d.floatForKey("volume_control"), 0.55f);
   OO_CHECK(d.object("yes") == PList(true));
-  // ...and the next run reads strings.
+  // ...and the next run reads them back as numbers.
   oo::Defaults next(dir, "oolite");
-  OO_CHECK(next.object("volume_control") == PList("0.55"));
+  OO_CHECK(next.object("volume_control") == PList(0.55));
   OO_CHECK_EQ(next.floatForKey("volume_control"), 0.55f);
   OO_CHECK_EQ(next.integerForKey("Jameson-humbletrash"), -29624);
 }
 
 OO_TEST(synchronizeMergesOntoAnotherWritersFile) {
   const fs::Path dir = scratch("merge");
-  put(dir / "oolite.plist", "{ nums = (1); only = v; }");
+  put(dir / "oolite.json", "{ \"nums\": [\"1\"], \"only\": \"v\" }");
   oo::Defaults d(dir, "oolite");
   d.setObject("local", "mine");
-  put(dir / "oolite.plist",
-      "{ext = fromdisk; nums = 1;}");  // someone else synchronized meanwhile
+  put(dir / "oolite.json",  // someone else synchronized meanwhile
+      "{\"ext\": \"fromdisk\", \"nums\": \"1\"}");
   OO_CHECK(!d.stringForKey("ext"));    // not seen before synchronize
   OO_CHECK(d.synchronize());
   OO_CHECK(d.stringForKey("ext") == std::optional<std::string>("fromdisk"));
   OO_CHECK(!d.stringForKey("only"));
-  OO_CHECK(contents(dir / "oolite.plist") ==
+  OO_CHECK(contents(dir / "oolite.json") ==
            std::optional<std::string>(
-               "{\n    ext = fromdisk;\n    local = mine;\n    nums = 1;\n}"));
+               "{\n  \"ext\": \"fromdisk\",\n  \"local\": \"mine\",\n"
+               "  \"nums\": \"1\"\n}\n"));
 }
 
 OO_TEST(synchronizeOfAnEmptyDomainDeletesTheFile) {
@@ -545,31 +552,39 @@ OO_TEST(synchronizeOfAnEmptyDomainDeletesTheFile) {
   oo::Defaults d(dir, "oolite");
   d.removeObject("a");
   d.removeObject("b");
+  OO_CHECK(fs::fileExists(dir / "oolite.json"));
   OO_CHECK(d.synchronize());
-  OO_CHECK(!fs::fileExists(dir / "oolite.plist"));
+  OO_CHECK(!fs::fileExists(dir / "oolite.json"));
+  OO_CHECK(contents(dir / "oolite.plist") ==
+           std::optional<std::string>("{ a = 1; b = 2; }"));
 }
 
 OO_TEST(otherFormatsAndGarbageOnDisk) {
   const fs::Path dir = scratch("formats");
-  put(dir / "oolite.plist",
+  const std::string xml =
       "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist "
       "version=\"1.0\"><dict><key>b</key><true/><key>r</key><real>2.5</real></"
-      "dict></plist>");
+      "dict></plist>";
+  put(dir / "oolite.plist", xml);
   oo::Defaults x(dir, "oolite");
   OO_CHECK(x.boolForKey("b"));
   x.setObject("only", "v");
   OO_CHECK(x.synchronize());
-  OO_CHECK(contents(dir / "oolite.plist") ==
+  OO_CHECK(contents(dir / "oolite.json") ==
            std::optional<std::string>(
-               "{\n    b = 1;\n    only = v;\n    r = \"2.5\";\n}"));
+               "{\n  \"b\": true,\n  \"only\": \"v\",\n  \"r\": 2.5\n}\n"));
+  OO_CHECK(contents(dir / "oolite.plist") == std::optional<std::string>(xml));
 
+  OO_CHECK(fs::removeItem(dir / "oolite.json"));
   put(dir / "oolite.plist", "{a = ;");
   oo::Defaults g(dir, "oolite");
   OO_CHECK(!g.object("a"));
   g.setObject("only", "v");
   OO_CHECK(g.synchronize());
+  OO_CHECK(contents(dir / "oolite.json") ==
+           std::optional<std::string>("{\n  \"only\": \"v\"\n}\n"));
   OO_CHECK(contents(dir / "oolite.plist") ==
-           std::optional<std::string>("{\n    only = v;\n}"));
+           std::optional<std::string>("{a = ;"));
 }
 
 OO_TEST_MAIN()

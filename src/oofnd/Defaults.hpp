@@ -14,19 +14,26 @@
         -setObject:forKey: -setBool: -setInteger: -setFloat:     setObject() setBool() setInteger()
           -setDouble: -removeObjectForKey:                         setFloat() setDouble() removeObject()
         -registerDefaults: / -synchronize                        registerDefaults() / synchronize()
-        NSUserDefaults+Override -writeDictionary:toFile:         writeOpenStepPList() + synchronize()
+        NSUserDefaults+Override -writeDictionary:toFile:         writeJSONPList() + synchronize()
         NSBundle+Override -infoDictionary (for the domain name)  applicationDomainName()
 
         Everything below was probed against gnustep-base 1.31 on this toolchain:
 
-          * FILE. <home>/GNUstep/Defaults/<domain>.plist, home as
+          * FILE. <home>/GNUstep/Defaults/<domain>.json, home as
    ResourcePaths::homeDirectory() (next to oolite.exe; GNUstep.conf's
    GNUSTEP_USER_DEFAULTS_DIR, not the environment). <domain> is
    CFBundleIdentifier from <builtInResources>/Info-gnustep.plist ("oolite"),
    which is what NSBundle+Override makes -infoDictionary read, else the process
-   name. NSGlobalDomain is read from NSGlobalDomain.plist beside it. On POSIX,
+   name. NSGlobalDomain is read from NSGlobalDomain.json beside it. On POSIX,
    OO_GNUSTEPDEFAULTSDIR (what run_oolite.sh writes into GNUstep.conf) overrides
    the directory.
+          * THE PROPERTY LIST BEFORE IT. Where a domain has no .json, its
+   <domain>.plist (what GNUstep and earlier builds wrote, in any property list
+   format) is read instead. For the application domain, one that holds
+   settings is written out as <domain>.json when the store is made, before any
+   setting is read; migration() says what happened, for the game to log. The
+   property list is never written or removed, so an earlier build still finds
+   its settings as they were. NSGlobalDomain is only ever read.
           * SEARCH LIST. arguments, application domain, NSGlobalDomain,
    registration. (GNUstep's GSPrimaryDomain, GSConfigDomain and language domains
    hold nothing the game reads.)
@@ -38,16 +45,19 @@
           * WRITING. Only synchronize() writes, never at exit. It re-reads the
    file, applies this process's changes since the last synchronize on top
    (another writer's keys survive), and writes only if the result differs from
-   what is on disk; an empty domain deletes the file. The format is
-   NSUserDefaults+Override's: GNUstep's NSPropertyListOpenStepFormat
-            (writeOpenStepPList below), written atomically. An unreadable file
-   reads as empty.
+   what is on disk; an empty domain deletes the .json. The format is JSON
+   (oo::writeJSONPList: two-space indent, an infinite or NaN real as a
+   string), written atomically. An unreadable file reads as empty.
+   writeOpenStepPList below is the format NSUserDefaults+Override wrote,
+   GNUstep's NSPropertyListOpenStepFormat.
           * GETTERS. NSUserDefaults' own coercions: strings through GNUstep's
    -boolValue / -integerValue / -doubleValue (defaults_detail), numbers through
-   NSNumber's, anything else 0/NO; stringForKey only strings. Numbers written
-   come back as strings next run.
+   NSNumber's, anything else 0/NO; stringForKey only strings. A number or
+   boolean written comes back as one next run (from a property list every
+   scalar is a string, and stays one when it is written out as JSON).
 
-        Header-only, C++23, no exceptions. Thread-safe as NSUserDefaults is (one
+        C++23, no exceptions; the JSON reader and writer are in the oofnd
+   library. Thread-safe as NSUserDefaults is (one
    mutex).
 */
 // clang-format on
@@ -75,6 +85,7 @@
 
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/PList.hpp"
+#include "oofnd/PListJSON5.hpp"
 #include "oofnd/PListParsing.hpp"
 #include "oofnd/PListWriting.hpp"
 #include "oofnd/ResourcePaths.hpp"
@@ -431,13 +442,38 @@ inline fs::Path userDefaultsDirectory(const ResourcePaths& paths) {
 
 class Defaults {
  public:
+  // What making the store did about a property list settings file.
+  struct Migration {
+    enum class Outcome {
+      kNone,        // there was a .json, or no property list holding settings
+      kWritten,     // the property list's settings were written as .json
+      kNotWritten,  // ...but the .json could not be written; the settings
+                    // were read all the same
+      kUnreadable,  // the property list could not be read; no settings
+    };
+    Outcome outcome = Outcome::kNone;
+    fs::Path propertyList;
+    fs::Path json;
+  };
+
   Defaults(fs::Path directory, std::string applicationDomain,
            PList::Dict arguments = {})
       : directory_(std::move(directory)),
         domainName_(std::move(applicationDomain)),
         arguments_(std::move(arguments)) {
-    application_ = load(domainPath(domainName_));
-    global_ = load(domainPath("NSGlobalDomain"));
+    migration_.propertyList = propertyListPath(domainName_);
+    migration_.json = domainPath(domainName_);
+    const Domain application = loadDomain(domainName_);
+    application_ = application.values;
+    if (application.source == Domain::Source::kUnreadablePropertyList) {
+      migration_.outcome = Migration::Outcome::kUnreadable;
+    } else if (application.source == Domain::Source::kPropertyList &&
+               !application_.empty()) {
+      migration_.outcome = write(application_)
+                               ? Migration::Outcome::kWritten
+                               : Migration::Outcome::kNotWritten;
+    }
+    global_ = loadDomain("NSGlobalDomain").values;
   }
 
   // The process's defaults, built on first use from the real environment and
@@ -455,16 +491,23 @@ class Defaults {
         argv.empty() ? std::string()
                      : fs::utf8String(fs::pathFromUTF8(argv[0]).stem());
     const PList info =
-        load(paths.builtInResourcesDirectory() / "Info-gnustep.plist");
+        PList(load(paths.builtInResourcesDirectory() / "Info-gnustep.plist")
+                  .value_or(PList::Dict{}));
     return Defaults(userDefaultsDirectory(paths),
                     applicationDomainName(info, processName),
                     parseDefaultsArguments(argv));
   }
 
   const std::string& domainName() const noexcept { return domainName_; }
+  // The file a domain is kept in.
   fs::Path domainPath(std::string_view domain) const {
+    return directory_ / fs::pathFromUTF8(std::string(domain) + ".json");
+  }
+  // The file it was kept in before, read where there is no .json.
+  fs::Path propertyListPath(std::string_view domain) const {
     return directory_ / fs::pathFromUTF8(std::string(domain) + ".plist");
   }
+  const Migration& migration() const noexcept { return migration_; }
 
   // --- reading (the search list)
   // --------------------------------------------------------
@@ -562,7 +605,8 @@ class Defaults {
   bool synchronize() {
     std::lock_guard<std::mutex> lock(mutex_);
     const fs::Path path = domainPath(domainName_);
-    const PList::Dict onDisk = load(path);
+    const Domain domain = loadDomain(domainName_);
+    const PList::Dict& onDisk = domain.values;
     PList::Dict merged = onDisk;
     for (auto& c : changes_) {
       if (c.second)
@@ -570,40 +614,79 @@ class Defaults {
       else
         merged.erase(c.first);
     }
+    // Settings that came from the property list are not yet in a .json.
+    const bool inJSON = domain.source == Domain::Source::kJSON;
     bool ok = true;
-    if (merged.empty() && !onDisk.empty()) {
-      ok = static_cast<bool>(fs::removeItem(path));
-    } else if (merged != onDisk) {
-      const PList root(merged);
-      const PList::Dict& written = *root.getIf<PList::Dict>();
-      auto single = [&](const PList& real) {
-        for (const std::string& k : floatKeys_) {
-          auto it = written.find(k);
-          if (it != written.end() && &it->second == &real) return true;
-        }
-        return false;
-      };
-      ok = fs::createDirectories(directory_) &&
-           fs::writeFile(path, writeOpenStepPList(root, single));
+    if (merged.empty()) {
+      if (inJSON) ok = static_cast<bool>(fs::removeItem(path));
+    } else if (merged != onDisk || !inJSON) {
+      ok = write(merged);
     }
     for (auto it = floatKeys_.begin(); it != floatKeys_.end();)
       it = changes_.count(*it) ? std::next(it) : floatKeys_.erase(it);
     application_ = std::move(merged);
     changes_.clear();
-    global_ = load(domainPath("NSGlobalDomain"));
+    global_ = loadDomain("NSGlobalDomain").values;
     return ok;
   }
 
  private:
-  // A persistent domain file: any plist format; missing, unreadable or not a
-  // dictionary is empty.
-  static PList::Dict load(const fs::Path& path) {
+  struct Domain {
+    enum class Source { kNone, kJSON, kPropertyList, kUnreadablePropertyList };
+    PList::Dict values;
+    Source source = Source::kNone;
+  };
+
+  // A property list file's dictionary, in any plist format. nullopt when the
+  // file is unreadable or not a dictionary; missing or empty is no settings.
+  static std::optional<PList::Dict> load(const fs::Path& path) {
     fs::Result<Data> bytes = fs::readFile(path);
-    if (!bytes || bytes->empty()) return {};
+    if (!bytes || bytes->empty()) return PList::Dict{};
     std::expected<PList, PListError> plist =
         parsePropertyList(bytes->stringView());
-    if (!plist || !plist->isDict()) return {};
+    if (!plist || !plist->isDict()) return std::nullopt;
     return std::move(*plist->getIf<PList::Dict>());
+  }
+
+  // A persistent domain: its .json when there is one (unreadable or not a
+  // dictionary is empty), else its property list.
+  Domain loadDomain(std::string_view name) const {
+    Domain domain;
+    const fs::Path json = domainPath(name);
+    if (fs::fileExists(json)) {
+      domain.source = Domain::Source::kJSON;
+      fs::Result<Data> bytes = fs::readFile(json);
+      if (!bytes) return domain;
+      std::expected<PList, PListError> parsed =
+          parseJSON5PList(bytes->stringView());
+      if (parsed && parsed->isDict())
+        domain.values = std::move(*parsed->getIf<PList::Dict>());
+      return domain;
+    }
+    const fs::Path plist = propertyListPath(name);
+    if (!fs::fileExists(plist)) return domain;
+    if (std::optional<PList::Dict> values = load(plist)) {
+      domain.source = Domain::Source::kPropertyList;
+      domain.values = std::move(*values);
+    } else {
+      domain.source = Domain::Source::kUnreadablePropertyList;
+    }
+    return domain;
+  }
+
+  // Writes the application domain's .json. A real set with setFloat is
+  // written as the float it is.
+  bool write(const PList::Dict& values) const {
+    PList::Dict out = values;
+    for (const std::string& k : floatKeys_) {
+      auto it = out.find(k);
+      if (it == out.end()) continue;
+      if (const double* d = it->second.getIf<double>())
+        it->second = PList::singleReal(static_cast<float>(*d));
+    }
+    const std::expected<Data, PListError> json = writeJSONPList(PList(out));
+    return json && fs::createDirectories(directory_) &&
+           fs::writeFile(domainPath(domainName_), *json);
   }
 
   // -[NSProcessInfo arguments] as UTF-8.
@@ -639,6 +722,7 @@ class Defaults {
   PList::Dict application_;
   PList::Dict global_;
   PList::Dict registration_;
+  Migration migration_;
   std::map<std::string, std::optional<PList>, std::less<>>
       changes_;                                   // since the last synchronize
   std::set<std::string, std::less<>> floatKeys_;  // set with setFloat

@@ -19,6 +19,7 @@ oofnd_tests = [
     'test_process',
     'test_thread',
     'test_defaults',
+    'test_defaults_json',
     'test_foundation_types',
     'test_string',
     'test_string_compare',
