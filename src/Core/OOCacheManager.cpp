@@ -25,8 +25,8 @@ MA 02110-1301, USA.
 #include "OOCacheManager.h"
 
 #include "oofnd/FileSystem.hpp"
+#include "oofnd/PListJSON5.hpp"
 #include "oofnd/PListParsing.hpp"
-#include "oofnd/PListWriting.hpp"
 #include "oofnd/ResourcePaths.hpp"
 #include "oofnd/String.hpp"
 
@@ -432,7 +432,7 @@ oo::PList OOCacheManager::loadDict() {
   const auto data = oo::fs::readFile(oo::fs::pathFromUTF8(*path));
   if (!data.has_value()) return oo::PList();
 
-  auto contents = oo::parsePropertyListData(std::string_view(
+  auto contents = oo::parseJSON5PList(std::string_view(
       reinterpret_cast<const char*>(data->bytes()), data->length()));
   if (!contents.has_value()) {
     OO_LOG("dataCache.badData", "Could not read data cache: {}",
@@ -453,11 +453,12 @@ bool OOCacheManager::writeDict(const oo::PList& inDict) {
       OOProfilingStopwatch::stopwatch();
 #endif
 
-  const auto plist = oo::writeXMLPList(inDict);
+  // JSON, with Infinity and NaN as the JSON5 words so that every real reads
+  // back as the real it was.
+  const auto plist = oo::writeJSONPList(inDict, oo::JSONNonFinite::kAsLiteral);
   if (!plist.has_value()) {
     OO_LOG("dataCache.write.serialize.failed",
-           "Could not convert data cache to property list data: {}",
-           plist.error().message);
+           "Could not convert data cache to JSON: {}", plist.error().message);
     return false;
   }
 
@@ -468,6 +469,13 @@ bool OOCacheManager::writeDict(const oo::PList& inDict) {
   bool result = oo::fs::writeFile(oo::fs::pathFromUTF8(*path), *plist,
                                   oo::fs::WriteMode::kDirect)
                     .has_value();
+  // The cache used to be the property list beside it; with the new one written
+  // that file is never read again.
+  if (result) {
+    (void)oo::fs::removeItem(
+        oo::fs::pathFromUTF8(oo::str::appendingPathComponent(
+            oo::str::deletingLastPathComponent(*path), "Oolite-cache.plist")));
+  }
 
 #if PROFILE_WRITES
   OOTimeDelta writeT = stopwatch->reset();
@@ -541,7 +549,7 @@ std::optional<std::string> OOCacheManager::cachePathCreatingIfNecessary(
   const std::optional<std::string> cachePath =
       cacheDirectoryPathCreatingIfNecessary(create);
   if (!cachePath.has_value()) return std::nullopt;
-  return oo::str::appendingPathComponent(*cachePath, "Oolite-cache.plist");
+  return oo::str::appendingPathComponent(*cachePath, "Oolite-cache.json");
 }
 
 std::shared_ptr<OOAsyncCacheWriter> OOAsyncCacheWriter::writerWithCacheContents(

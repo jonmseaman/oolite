@@ -25,6 +25,7 @@
 #include "OOCacheManager.h"
 #include "oo_test.hpp"
 #include "oofnd/FileSystem.hpp"
+#include "oofnd/PListJSON5.hpp"
 
 /*	The asynchronous work manager (OOAsyncWorkManager.mm) starts worker
    threads, so it is not linked. A stand-in answers the three calls the cache
@@ -96,7 +97,7 @@ void SetGameVersion(const std::string& version) {
 
 stdfs::path CacheFile() {
   return sRoot / "GNUstep" / "Library" / "Caches" / "org.aegidian.oolite" /
-         "Oolite-cache.plist";
+         "Oolite-cache.json";
 }
 
 std::string CacheFileText() {
@@ -203,7 +204,7 @@ OO_TEST(flushWritesAndReloadReads) {
     OO_CHECK(gTasksPerformed == 1);
     OO_CHECK(stdfs::exists(CacheFile()));
     const std::string text = CacheFileText();
-    OO_CHECK(text.find("<plist") != std::string::npos);
+    OO_CHECK(oo::parseJSON5PList(text).has_value());
     OO_CHECK(text.find("9.9.9-test") != std::string::npos);
     OO_CHECK(text.find("kept") != std::string::npos);
     // Waiting again, with no write under way, does nothing.

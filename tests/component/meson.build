@@ -74,6 +74,8 @@ component_programs = {
     'test_exit_runs_js_leak_check': {'verbose': true},
     # A save is written as JSON and loads back; the scenario's XML save still loads.
     'test_save_as_json': {},
+    # The data cache is written as JSON; an older property list cache is removed.
+    'test_cache_as_json': {},
     # A paused game stands still, and a wait on game time ends.
     'test_pause': {},
     # A headless step fires every deferred call that is due.
