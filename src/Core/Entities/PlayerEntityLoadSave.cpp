@@ -873,13 +873,15 @@ void PlayerEntity::writePlayerToPath(const std::string& path) {
     return;
   }
 
-  // The save dictionary as a property list, converted once (its float values
-  // stay single reals, written %0.7g as before).
+  // The save dictionary as a property list, converted once and written as JSON
+  // (its float values stay single reals, written as the floats they are). A
+  // save an older build wrote as an XML property list still loads:
+  // OOPropertyListFromFile tells the two apart.
   const oo::PList dict = commanderDataDictionary();
   if (dict.isNull())
     errDesc = "could not construct commander data dictionary.";
   else {
-    didSave = OOWriteXMLPListToFile(dict, path, &errDesc);
+    didSave = OOWriteJSONPListToFile(dict, path, &errDesc);
   }
   if (didSave) {
     if (UNIVERSE != nullptr)

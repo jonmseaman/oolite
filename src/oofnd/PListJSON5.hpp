@@ -221,7 +221,8 @@ enum class JSONNonFinite {
 // A property list as JSON that parseJSON5PList reads back as the same tree:
 // two-space indentation, a newline at the end, keys in the dict's order.
 // Integers and reals are numbers (a real always with a fraction or an
-// exponent, so it reads back as a real), data is {"$data": "<base64>"} and a
+// exponent, so it reads back as a real; a single-precision one as the
+// shortest text that gives its float back), data is {"$data": "<base64>"} and a
 // date {"$date": "YYYY-MM-DDTHH:MM:SSZ"}. A string holding a lone UTF-16
 // surrogate is written empty, as the XML writer writes it.
 //

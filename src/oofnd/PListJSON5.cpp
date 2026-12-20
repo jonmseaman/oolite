@@ -584,8 +584,14 @@ class JSONBuilder {
         return i.isUnsigned ? yyjson_mut_uint(doc_, i.unsignedValue())
                             : yyjson_mut_sint(doc_, i.value);
       }
-      case PList::Type::kReal:
-        return real(*v.getIf<double>());
+      case PList::Type::kReal: {
+        // A single-precision real is written as the float it is ("0.55", not
+        // the double nearest that float).
+        const double d = *v.getIf<double>();
+        if (v.isSinglePrecision() && std::isfinite(d))
+          return yyjson_mut_float(doc_, static_cast<float>(d));
+        return real(d);
+      }
       case PList::Type::kData: {
         std::string base64;
         plist_detail::appendBase64(base64, *v.getIf<Data>());

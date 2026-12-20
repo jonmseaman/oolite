@@ -792,4 +792,65 @@ OO_TEST(jsonWriterWritesALoneSurrogateStringEmpty) {
               "[\n  \"ok\",\n  \"\"\n]\n");
 }
 
+OO_TEST(jsonWriterWritesSinglePrecisionRealsAsFloats) {
+  const oo::PList single = oo::PList::singleReal(0.55f);
+  OO_CHECK(single.isSinglePrecision());
+  OO_CHECK_EQ(writtenJSON(single), "0.55\n");
+  OO_CHECK_EQ(writtenJSON(oo::PList(static_cast<double>(0.55f))),
+              "0.550000011920929\n");
+  // Either way the float reads back.
+  std::expected<oo::PList, oo::PListError> back =
+      oo::parseJSON5PList(writtenJSON(single));
+  OO_CHECK(back.has_value() && back->getIf<double>() != nullptr &&
+           static_cast<float>(*back->getIf<double>()) == 0.55f);
+  OO_CHECK_EQ(writtenJSON(oo::PList::singleReal(1.0f)), "1.0\n");
+}
+
+// --- a file whose name does not say what it holds (a saved game) -------------
+
+OO_TEST(aSaveIsJSONOrAPropertyListByWhatItHolds) {
+  const oo::PList save = dict({{"ship_desc", "cobra3-player"},
+                               {"credits", 1000},
+                               {"fuel", 7.0},
+                               {"missions", oo::PList::Array{"a", "b"}}});
+  const auto read = [](std::string_view text, bool* json) {
+    std::expected<oo::PList, oo::PListError> r =
+        oo::parsePropertyListOrJSON(text, json);
+    return r ? *r : oo::PList();
+  };
+
+  bool asJSON = false;
+  OO_CHECK(read(writtenJSON(save), &asJSON) == save);
+  OO_CHECK(asJSON);
+
+  // What an older build wrote: an XML property list.
+  std::expected<oo::Data, oo::PListError> xml = oo::writeXMLPList(save);
+  OO_CHECK(xml.has_value());
+  if (xml.has_value()) {
+    asJSON = true;
+    OO_CHECK_EQ(oo_test::dump(read(xml->stringView(), &asJSON)),
+                oo_test::dump(save));
+    OO_CHECK(!asJSON);
+  }
+
+  // An OpenStep property list is not JSON, and reads as what it is.
+  asJSON = true;
+  const oo::PList openStep =
+      read("{ credits = 1000; ship_desc = \"cobra3-player\"; }", &asJSON);
+  OO_CHECK(!asJSON);
+  OO_CHECK(openStep.find("ship_desc") != nullptr &&
+           *openStep.find("ship_desc") == oo::PList("cobra3-player"));
+
+  // Neither: the property list parser's error.
+  std::expected<oo::PList, oo::PListError> bad =
+      oo::parsePropertyListOrJSON("{ credits = ");
+  OO_CHECK(!bad.has_value());
+  OO_CHECK(!bad.has_value() &&
+           !bad.error().message.starts_with("JSON5 parse failed"));
+  // A reading that fails still answers which reader it was.
+  asJSON = true;
+  (void)oo::parsePropertyListOrJSON("<plist", &asJSON);
+  OO_CHECK(!asJSON);
+}
+
 OO_TEST_MAIN()

@@ -25,6 +25,9 @@
    which answers the .json5 or .json when that is the one loadPListFile would
    read, so that the path it hands on is a file that exists.
 
+        A file under any other name (a saved game) is told apart by what it
+   holds: parsePropertyListOrJSON.
+
         Code that reads a property list file itself, without the game's logging
    (the built-in files read before the log is set up), asks
 
@@ -165,6 +168,30 @@ PListFileLoad loadPListFile(const std::string& path, Read&& read) {
       plist_file_detail::readJSON5(result, std::move(*json), *data);
   }
   return result;
+}
+
+// The tree in a file whose name does not say what it holds (a saved game,
+// which is JSON when this build wrote it and an XML or OpenStep property list
+// when an older one did). Text that starts as XML is a property list. Anything
+// else is read as JSON, and as a property list if that fails; when both fail
+// the error is the property list parser's. `readAsJSON`, when not null, says
+// which reader gave the tree.
+inline std::expected<PList, PListError> parsePropertyListOrJSON(
+    std::string_view bytes, bool* readAsJSON = nullptr) {
+  if (readAsJSON != nullptr) *readAsJSON = false;
+  std::string_view text = bytes;
+  if (text.starts_with("\xef\xbb\xbf")) text.remove_prefix(3);
+  const std::size_t first = text.find_first_not_of(" \t\r\n");
+  const bool isXML =
+      first != std::string_view::npos && text.substr(first).starts_with("<");
+  if (!isXML) {
+    std::expected<PList, PListError> json = parseJSON5PList(bytes);
+    if (json) {
+      if (readAsJSON != nullptr) *readAsJSON = true;
+      return json;
+    }
+  }
+  return parsePropertyList(bytes);
 }
 
 // The tree of the property list file `path` names, whichever format it is in:

@@ -72,6 +72,8 @@ component_programs = {
     # Script regressions: arrays where a dictionary is read (spec 012), the exit's leak check (#768).
     'test_dictionary_arguments_reject_arrays': {},
     'test_exit_runs_js_leak_check': {'verbose': true},
+    # A save is written as JSON and loads back; the scenario's XML save still loads.
+    'test_save_as_json': {},
     # A paused game stands still, and a wait on game time ends.
     'test_pause': {},
     # A headless step fires every deferred call that is due.

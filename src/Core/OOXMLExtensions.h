@@ -62,3 +62,13 @@ MA 02110-1301, USA.
 */
 bool OOWriteXMLPListToFile(const oo::PList& plist, const std::string& path,
                            std::string* outError);
+
+/*	OOWriteJSONPListToFile()
+        Write a property list to a file as JSON (oo::writeJSONPList),
+   atomically. OOPropertyListFromFile reads the file back as the same property
+   list. On failure answers false and, when outError is not null, a description:
+   "could not convert property list to JSON: <reason>" or "could not write data
+   to <path>."
+*/
+bool OOWriteJSONPListToFile(const oo::PList& plist, const std::string& path,
+                            std::string* outError);
