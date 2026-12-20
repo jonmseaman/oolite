@@ -740,6 +740,7 @@ class Defaults {
   PList::Dict application_;
   PList::Dict global_;
   PList::Dict registration_;
+  Migration migration_;
   // since the last synchronize
   std::map<std::string, std::optional<PList>, std::less<>> changes_;
   std::set<std::string, std::less<>> floatKeys_;  // set with setFloat
