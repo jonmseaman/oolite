@@ -11,8 +11,8 @@ Rules that hold for every component:
 - **No exceptions across oofnd APIs.** Fallible operations return `std::expected<T, E>`. The game
   itself does throw (`OORaiseException`, `oo::Exception`), so nothing is built with
   `-fno-exceptions`.
-- **Header-first.** A component is a header in this directory until it needs a `.cpp`; then
-  `meson.build` here grows an `oofnd` static library (the recipe is in that file).
+- **Header-first.** A component is a header in this directory until it needs a `.cpp`, which goes
+  into the `oofnd` static library in `meson.build` here. `PListJSON5.cpp` is the one so far.
 - **No Foundation, no `JS_*`** (the deny-list); no third-party code without a recorded decision.
 
 ## Layout
@@ -27,8 +27,8 @@ Rules that hold for every component:
 | `src/oofnd/PListXML.hpp` | `oo::parseXMLPList` (GNUstep's GSXMLPListParser over GSSloppyXMLParser) and `oo::changeDTDIfApplicable` (OOPListParsing.m), ported quirk-for-quirk |
 | `src/oofnd/PListWriting.hpp` | `oo::writeOldStylePList` (OldSchoolPropertyListWriting.m) and `oo::writeXMLPList` (GNUstep's XML writer), byte-identical output |
 | `src/oofnd/PListParsing.hpp` | `oo::parsePropertyList`: OOPropertyListFromData's DTD change + format detection + dispatch to the two readers |
-| `src/oofnd/PListJSON5.hpp` | `oo::parseJSON5PList`: a JSON5 1.0.0 document as the same `oo::PList` tree (`{$data: "<base64>"}` and `{$date: "<ISO 8601>"}` for data and dates; `null` is an error); errors carry line and column |
-| `src/oofnd/PListFile.hpp` | where a property list file's data comes from: `oo::loadPListFile` reads `<name>.json5` in place of `<name>.plist` when it is there (the core game's own data files are JSON5), `oo::existingPListPath` finds whichever exists, `oo::parsePListFile` gives the tree from either |
+| `src/oofnd/PListJSON5.hpp`, `PListJSON5.cpp` | `oo::parseJSON5PList`: a JSON5 document as the same `oo::PList` tree (`{$data: "<base64>"}` and `{$date: "<ISO 8601>"}` for data and dates; `null` is an error); errors carry line and column. `oo::writeJSONPList`: a tree as JSON that reads back the same. Both are on [yyjson](https://github.com/ibireme/yyjson) (`subprojects/yyjson.wrap`), which only the `.cpp` includes; `tests/unit/oofnd/test_plist_json5_differences.cpp` lists where the reader differs from JSON5 1.0.0 |
+| `src/oofnd/PListFile.hpp` | where a property list file's data comes from: `oo::loadPListFile` reads `<name>.json5` in place of `<name>.plist` when it is there (the core game's own data files are JSON5), and `<name>.json`, read the same way, where there is neither; `oo::existingPListPath` finds the one that would be read; `oo::parsePListFile` gives the tree from any of them; `oo::parsePropertyListOrJSON` reads a file whose name does not say which it is (a saved game) |
 | `src/oofnd/PListDescription.hpp` | `oo::describe(plist)`: gnustep-base's `-description` of the Foundation form of a `PList` (what `%@` printed for `ObjectFromPList(plist)`), byte for byte; pinned by rows captured from gnustep-base 1.31.1 (`tests/unit/oofnd/plist_description_captured.inc`). Game code calls `oo::DescriptionOf(plist)` |
 | `src/oofnd/PListGet.hpp` | `oo::PList::get<T>(key, fallback)` / `at<T>(index, fallback)`: OOCollectionExtractors' `oo_*ForKey:` / `oo_*AtIndex:` with GNUstep's exact conversions; included by `PList.hpp` |
 | `src/oofnd/Data.hpp` | `oo::Data`: `NSData` / `NSMutableData` as a value type |
