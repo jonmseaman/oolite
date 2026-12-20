@@ -135,11 +135,17 @@ OO_TEST(stringEscapes) {
   OO_CHECK_EQ(parsed(R"('it\'s "quoted"')"), "S\"it's \\\"quoted\\\"\"");
 }
 
-OO_TEST(surrogateEscapesPairOrStayAlone) {
+OO_TEST(surrogateEscapesPairOrAreAnError) {
   OO_CHECK_EQ(parsed(R"("\uD83D\uDE00")"), "S\"\\uD83D\\uDE00\"");
-  OO_CHECK_EQ(parsed(R"("\uD83D")"), "S\"\\uD83D\"");
-  OO_CHECK_EQ(parsed(R"("\uDE00\uD83D")"), "S\"\\uDE00\\uD83D\"");
-  OO_CHECK_EQ(parsed(R"("\uD83Dx")"), "S\"\\uD83Dx\"");
+  OO_CHECK_EQ(parsed(R"("\uD83D")"),
+              "ERROR JSON5 parse failed at line 1, column 2 - a \\u escape for "
+              "half of a surrogate pair needs the other half");
+  OO_CHECK_EQ(parsed(R"("\uDE00\uD83D")"),
+              "ERROR JSON5 parse failed at line 1, column 2 - a \\u escape for "
+              "half of a surrogate pair needs the other half");
+  OO_CHECK_EQ(parsed(R"("\uD83Dx")"),
+              "ERROR JSON5 parse failed at line 1, column 2 - a \\u escape for "
+              "half of a surrogate pair needs the other half");
 }
 
 OO_TEST(lineContinuations) {
@@ -419,7 +425,7 @@ OO_TEST(writerRoundTrips) {
   const oo::PList tree = dict({
       {"strings", oo::PList::Array{"", "plain", "with space", "tab\there",
                                    "caf\xc3\xa9", "\xf0\x9f\x98\x80",
-                                   "\xed\xb8\x80 lone low", "nul\0byte"sv}},
+                                   "nul\0byte"sv}},
       {"numbers", oo::PList::Array{0, -1, oo::PList::signedInteger(INT64_MIN),
                                    oo::PList::unsignedInteger(UINT64_MAX), 0.5,
                                    -2.0, 1e-300, 123456789.125}},

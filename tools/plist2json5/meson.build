@@ -1,5 +1,5 @@
 # tools/plist2json5 converts property lists to JSON5 (Plist2JSON5.hpp has the rules). Plain C++ on
-# the header-only oofnd plist code, so it builds, and its tests run, on every platform:
+# the oofnd plist code, so it builds, and its tests run, on every platform:
 #   meson test -C build/meson_<type> --suite plist2json5
 # To convert files: build/meson_<type>/tools/plist2json5/plist2json5 [--strings|--typed] <path>...
 # To read JSON5 files as the game does: .../plist2json5 --parse <path>...
@@ -7,12 +7,12 @@
 plist2json5_inc = include_directories('.', '../../tests/unit/oofnd')
 
 plist2json5 = executable('plist2json5', 'plist2json5.cpp',
-    include_directories: [oofnd_inc, plist2json5_inc],
+    include_directories: plist2json5_inc, dependencies: oofnd_dep,
     install: false, override_options: oofnd_override_options)
 
 test('test_plist2json5',
     executable('test_plist2json5', 'test_plist2json5.cpp',
-        include_directories: [oofnd_inc, plist2json5_inc],
+        include_directories: plist2json5_inc, dependencies: oofnd_dep,
         install: false, override_options: oofnd_override_options),
     suite: 'plist2json5', timeout: 60)
 

@@ -1,13 +1,8 @@
 # oofnd — the Foundation replacement (docs/architecture.md §3.4).
 #
-# Header-first C++23: every component so far is header-only, so oofnd is an include path and
-# nothing more. Consumers write #include "oofnd/PList.hpp" and depend on oofnd_dep. When a
-# component needs a .cpp, add it here as a static library and fold it into oofnd_dep, e.g.
-#
-#     oofnd_lib = static_library('oofnd', files('PList.cpp'),
-#                                include_directories: oofnd_inc,
-#                                override_options: oofnd_override_options)
-#     oofnd_dep = declare_dependency(include_directories: oofnd_inc, link_with: oofnd_lib)
+# Header-first C++23: nearly every component is header-only. Consumers write
+# #include "oofnd/PList.hpp" and depend on oofnd_dep, which is the include path and the static
+# library below. A component that needs a .cpp adds it to that library.
 #
 # The unit tests are tests/unit/oofnd (meson test --suite oofnd).
 
@@ -27,8 +22,18 @@ oofnd_icu_dep = [dependency('icu-uc', required: true, include_type: 'system'),
 oofnd_curl_dep = dependency('libcurl', required: true, include_type: 'system')
 # yyjson: oofnd/PListJSON5.cpp reads JSON5 and writes JSON with it. Always the bundled release
 # (subprojects/yyjson.wrap), whatever a system has installed.
-oofnd_yyjson_dep = subproject('yyjson').get_variable('yyjson_dep')
-oofnd_dep = declare_dependency(include_directories: oofnd_inc, dependencies: oofnd_icu_dep + [oofnd_curl_dep])
+# No LTO for it or for the library below, as for QuickJS-ng (src/meson/meson.build): GNU ar on
+# the Windows CI image archives LTO objects without a symbol index.
+oofnd_yyjson_dep = subproject('yyjson',
+    default_options: ['default_library=static', 'b_lto=false']).get_variable('yyjson_dep')
+# PListJSON5.cpp is the one unit that includes yyjson.h, so nothing that includes oofnd sees it.
+oofnd_lib = static_library('oofnd', files('PListJSON5.cpp'),
+    include_directories: oofnd_inc,
+    dependencies: [oofnd_yyjson_dep],
+    override_options: oofnd_override_options + ['b_lto=false'],
+    install: false)
+oofnd_dep = declare_dependency(include_directories: oofnd_inc, link_with: oofnd_lib,
+    dependencies: oofnd_icu_dep + [oofnd_curl_dep])
 
 # oofnd/objc's C++ support, OORaiseException (Exception.cpp) and OOCAssert's failure path (no unit is
 # Objective-C). Test consumers: tests/unit/oofnd/test_objc_assert.cpp.
