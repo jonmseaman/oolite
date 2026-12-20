@@ -38,6 +38,7 @@ MA 02110-1301, USA.
 #include "Universe.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/FileSystem.hpp"
+#include "oofnd/PListFile.hpp"
 #include "oofnd/String.hpp"
 
 namespace {
@@ -110,10 +111,14 @@ OOScript::worldScriptsAtPath(const std::string& path) {
     }
   }
 
-  // Third, try to load a plist script.
+  // Third, try to load a plist script (script.json5 or script.json stands in
+  // for script.plist, as for any property list: oofnd/PListFile.hpp).
   if (!result.has_value()) {
     filePath = oo::str::appendingPathComponent(path, "script.plist");
-    if (OOOxzFileExistsAtPath(filePath)) {
+    const std::optional<std::string> found =
+        oo::existingPListPath(filePath, OOOxzFileExistsAtPath);
+    if (found.has_value()) {
+      filePath = *found;
       OOStandardsDeprecated(
           std::format("Legacy script {} is deprecated", filePath));
       if (!OOEnforceStandards()) {

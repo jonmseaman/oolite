@@ -2,7 +2,9 @@
         Where a property list file's data comes from: wherever the game loads
    <name>.plist, a <name>.json5 in the same place (directory or OXZ) stands in
    for it. When both exist the JSON5 one is read and the plist ignored, and the
-   result says so for the caller to log.
+   result says so for the caller to log. With neither, a <name>.json there is
+   read: so the order is .json5, .plist, .json. A .json file is read exactly as
+   a .json5 one is, comments and trailing commas included.
 
             oo::PListFileLoad r = oo::loadPListFile(path, read);
 
@@ -12,16 +14,16 @@
 
         The reader is a callable std::optional<oo::Data>(const std::string&):
    nullopt means "no such file" (the game passes OODataFromOXZFile, which also
-   reads inside .oxz archives). A path ending in ".json5" is read as JSON5. Any
-   other path not ending in ".plist" (any case) is read as it is: saved games
-   and other files keep their own formats.
+   reads inside .oxz archives). A path ending in ".json5" or ".json" is read as
+   JSON5. Any other path not ending in ".plist" (any case) is read as it is:
+   saved games and other files keep their own formats.
 
         Code that has to find a file before it loads it asks
 
             std::optional<std::string> p = oo::existingPListPath(path, exists);
 
-   which answers the .json5 when there is one, so that the path it hands on is
-   a file that exists; loadPListFile reads either.
+   which answers the .json5 or .json when that is the one loadPListFile would
+   read, so that the path it hands on is a file that exists.
 
         Code that reads a property list file itself, without the game's logging
    (the built-in files read before the log is set up), asks
@@ -76,15 +78,24 @@ inline std::optional<std::string> json5PathFor(std::string_view path) {
   return std::string(*stem) + ".json5";
 }
 
-// Whether `path` names a JSON5 file: "dir/name.json5", the extension in any
-// case.
+// "dir/name.plist" -> "dir/name.json", as json5PathFor.
+inline std::optional<std::string> jsonPathFor(std::string_view path) {
+  const std::optional<std::string_view> stem =
+      plist_file_detail::stemOf(path, ".plist");
+  if (!stem) return std::nullopt;
+  return std::string(*stem) + ".json";
+}
+
+// Whether `path` names a file read as JSON5: "dir/name.json5" or
+// "dir/name.json", the extension in any case.
 inline bool isJSON5Path(std::string_view path) {
-  return plist_file_detail::stemOf(path, ".json5").has_value();
+  return plist_file_detail::stemOf(path, ".json5").has_value() ||
+         plist_file_detail::stemOf(path, ".json").has_value();
 }
 
 // Where the property list `path` names is: the .json5 beside it when there is
-// one, else `path` when it exists, else nullopt. `exists` is a callable
-// bool(const std::string&).
+// one, else `path` when it exists, else the .json beside it, else nullopt.
+// `exists` is a callable bool(const std::string&).
 template <class Exists>
 std::optional<std::string> existingPListPath(const std::string& path,
                                              Exists&& exists) {
@@ -92,13 +103,17 @@ std::optional<std::string> existingPListPath(const std::string& path,
     if (exists(*json5)) return json5;
   }
   if (exists(path)) return path;
+  if (std::optional<std::string> json = jsonPathFor(path)) {
+    if (exists(*json)) return json;
+  }
   return std::nullopt;
 }
 
 struct PListFileLoad {
   // The file that was read, or empty when neither exists.
   std::string source;
-  // A .json5 file was read: `plist` holds it, or `error` says why it failed.
+  // A .json5 or .json file was read: `plist` holds it, or `error` says why it
+  // failed.
   bool isJSON5 = false;
   PList plist;
   std::optional<PListError> error;
@@ -143,6 +158,11 @@ PListFileLoad loadPListFile(const std::string& path, Read&& read) {
   if (std::optional<Data> data = read(path)) {
     result.source = path;
     result.plistData = std::move(data);
+    return result;
+  }
+  if (std::optional<std::string> json = jsonPathFor(path)) {
+    if (std::optional<Data> data = read(*json))
+      plist_file_detail::readJSON5(result, std::move(*json), *data);
   }
   return result;
 }

@@ -74,8 +74,9 @@ bool FirstShadowingBy(const std::string& source) {
 
 }  // namespace
 
-// A <name>.json5 beside <name>.plist is read instead of it, and a .json5 path
-// is read as JSON5 (oofnd/PListFile.hpp).
+// A <name>.json5 beside <name>.plist is read instead of it, a <name>.json is
+// read where there is neither, and a .json5 or .json path is read as JSON5
+// (oofnd/PListFile.hpp).
 oo::PList OOPropertyListFromFile(const std::string& path) {
   oo::PList result;
 

@@ -308,6 +308,30 @@ OO_TEST(crossingCxxSubclass) {
   }
 }
 
+// script.json5 or script.json stands in for script.plist.
+OO_TEST(legacyScriptAsJSON) {
+  SetUp();
+  {
+    const std::string json5 = Folder("legacy-json5");
+    CacheLegacyScript(oo::str::appendingPathComponent(json5, "script.json5"),
+                      "fromjson5");
+    const auto fromJSON5 = OOScript::worldScriptsAtPath(json5);
+    OO_CHECK(fromJSON5.has_value() && fromJSON5->size() == 1);
+    if (fromJSON5.has_value() && fromJSON5->size() == 1) {
+      OO_CHECK((Names(*fromJSON5) == std::vector<std::string>{"fromjson5"}));
+    }
+
+    const std::string json = Folder("legacy-json");
+    CacheLegacyScript(oo::str::appendingPathComponent(json, "script.json"),
+                      "fromjson");
+    const auto fromJSON = OOScript::worldScriptsAtPath(json);
+    OO_CHECK(fromJSON.has_value() && fromJSON->size() == 1);
+    if (fromJSON.has_value() && fromJSON->size() == 1) {
+      OO_CHECK((Names(*fromJSON) == std::vector<std::string>{"fromjson"}));
+    }
+  }
+}
+
 OO_TEST(cleanUp) {
   stdfs::current_path(stdfs::temp_directory_path());
   std::error_code ignored;

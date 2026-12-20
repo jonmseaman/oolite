@@ -10,6 +10,7 @@
 
 #include "oofnd/PListJSON5.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <expected>
@@ -582,6 +583,92 @@ OO_TEST(parsePListFileReadsEitherFormat) {
   OO_CHECK(none.has_value() && none->isNull());
   OO_CHECK(!parse("c/bad.plist").has_value());
   OO_CHECK(!parse("c/bad.json5").has_value());
+}
+
+// --- <name>.json where <name>.plist is asked for -----------------------------
+
+OO_TEST(aJSONFileStandsInWhereThereIsNoPlist) {
+  FakeFiles fs{{{"c/e.json", "[1]"}}, {}};
+  oo::PListFileLoad r = load(fs, "c/e.plist");
+  OO_CHECK(r.isJSON5);
+  OO_CHECK(!r.shadowedPlist);
+  OO_CHECK_EQ(r.source, "c/e.json");
+  OO_CHECK_EQ(oo_test::dump(r.plist), "[I1]");
+  OO_CHECK(!r.plistData.has_value());
+  OO_CHECK(fs.reads ==
+           (std::vector<std::string>{"c/e.json5", "c/e.plist", "c/e.json"}));
+}
+
+OO_TEST(aPlistIsReadBeforeAJSONFile) {
+  FakeFiles fs{{{"c/e.json", "[1]"}, {"c/e.plist", "( 2 )"}}, {}};
+  oo::PListFileLoad r = load(fs, "c/e.plist");
+  OO_CHECK(!r.isJSON5);
+  OO_CHECK_EQ(r.source, "c/e.plist");
+  OO_CHECK(r.plistData.has_value());
+}
+
+OO_TEST(withAllThreeTheJSON5FileIsRead) {
+  FakeFiles fs{
+      {{"c/e.json5", "[5]"}, {"c/e.json", "[1]"}, {"c/e.plist", "( 2 )"}}, {}};
+  oo::PListFileLoad r = load(fs, "c/e.plist");
+  OO_CHECK(r.isJSON5);
+  OO_CHECK(r.shadowedPlist);
+  OO_CHECK_EQ(r.source, "c/e.json5");
+  OO_CHECK_EQ(oo_test::dump(r.plist), "[I5]");
+}
+
+OO_TEST(aJSONFileIsReadAsJSON5) {
+  OO_CHECK(oo::isJSON5Path("Config/shipdata.json"));
+  OO_CHECK(oo::isJSON5Path("AIs/X.JSON"));
+  OO_CHECK(!oo::isJSON5Path(".json"));
+  OO_CHECK(!oo::isJSON5Path("dir/.json"));
+  OO_CHECK(oo::jsonPathFor("Config/shipdata.plist") ==
+           std::optional<std::string>("Config/shipdata.json"));
+  OO_CHECK(!oo::jsonPathFor("shipdata.json").has_value());
+
+  // Comments, a trailing comma, an unquoted key and a single-quoted string:
+  // the same text reads the same under either name.
+  const std::string text =
+      "// a comment\n{ key: 'value', /* another */ list: [1, 0x10,], }\n";
+  FakeFiles fs{{{"c/a.json", text}, {"c/b.json5", text}, {"c/bad.json", "{"}},
+               {}};
+  oo::PListFileLoad json = load(fs, "c/a.json");
+  oo::PListFileLoad json5 = load(fs, "c/b.json5");
+  OO_CHECK(json.isJSON5);
+  OO_CHECK(!json.error.has_value());
+  OO_CHECK_EQ(json.source, "c/a.json");
+  OO_CHECK_EQ(oo_test::dump(json.plist),
+              "{\"key\"=S\"value\";\"list\"=[I1,I16];}");
+  OO_CHECK(json.plist == json5.plist);
+  OO_CHECK(fs.reads == (std::vector<std::string>{"c/a.json", "c/b.json5"}));
+
+  // The same through the .plist name.
+  oo::PListFileLoad byPlistName = load(fs, "c/a.plist");
+  OO_CHECK(byPlistName.isJSON5);
+  OO_CHECK(byPlistName.plist == json.plist);
+
+  oo::PListFileLoad bad = load(fs, "c/bad.plist");
+  OO_CHECK(bad.isJSON5);
+  OO_CHECK(bad.plist.isNull());
+  OO_CHECK(bad.error.has_value());
+}
+
+OO_TEST(existingPathFollowsTheSameOrder) {
+  const auto in = [](std::vector<std::string> present) {
+    return [present = std::move(present)](const std::string& p) {
+      return std::find(present.begin(), present.end(), p) != present.end();
+    };
+  };
+  OO_CHECK(oo::existingPListPath("c/e.plist", in({"c/e.json"})) ==
+           std::optional<std::string>("c/e.json"));
+  OO_CHECK(oo::existingPListPath("c/e.plist", in({"c/e.json", "c/e.plist"})) ==
+           std::optional<std::string>("c/e.plist"));
+  OO_CHECK(oo::existingPListPath(
+               "c/e.plist", in({"c/e.json", "c/e.plist", "c/e.json5"})) ==
+           std::optional<std::string>("c/e.json5"));
+  OO_CHECK(!oo::existingPListPath("c/e.plist", in({"c/other.json"})));
+  // A file with another extension has no stand-in.
+  OO_CHECK(!oo::existingPListPath("c/e.oolite-save", in({"c/e.json"})));
 }
 
 OO_TEST_MAIN()

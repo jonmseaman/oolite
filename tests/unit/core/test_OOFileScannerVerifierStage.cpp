@@ -292,4 +292,54 @@ OO_TEST(scannerFacade) {
   }
 }
 
+// Asked for <name>.plist, the scanner answers with the <name>.json5 or
+// <name>.json the game would load under that name.
+OO_TEST(jsonFilesAnswerForPlistNames) {
+  {
+    const std::string base = MakeOXP();
+    WriteFile(std::filesystem::path(base) / "Config" / "equipment.json5",
+              "{ five: 5 }");
+    WriteFile(std::filesystem::path(base) / "Config" / "demoships.json",
+              "// read as JSON5\n{ plain: 1, }");
+    WriteFile(std::filesystem::path(base) / "Config" / "broken.json", "{");
+    OOOXPVerifier* verifier = MakeVerifier(base);
+    OOFileScannerVerifierStage* scanner = ScannerOf(verifier);
+    OO_CHECK(scanner != nullptr);
+    if (scanner != nullptr) {
+      scanner->run();
+
+      OO_CHECK(
+          scanner->fileExists("equipment.plist", "Config", "a test", false));
+      OO_CHECK(
+          scanner->fileExists("demoships.plist", "Config", "a test", false));
+      OO_CHECK(
+          !scanner->fileExists("missing.plist", "Config", "a test", false));
+      OO_CHECK(scanner->pathForPList("equipment.plist", "Config", std::nullopt,
+                                     false) ==
+               std::optional<std::string>(base + "/Config/equipment.json5"));
+      OO_CHECK(scanner->pathForPList("demoships.plist", "Config", std::nullopt,
+                                     false) ==
+               std::optional<std::string>(base + "/Config/demoships.json"));
+      // A property list is found as before, and so is any other file.
+      OO_CHECK(scanner->pathForPList("shipdata.plist", "Config", std::nullopt,
+                                     false) ==
+               std::optional<std::string>(base + "/Config/shipdata.plist"));
+      OO_CHECK(scanner->pathForPList("FOO.png", "Textures", std::nullopt,
+                                     false) ==
+               std::optional<std::string>(base + "/textures/Foo.PNG"));
+
+      OO_CHECK(
+          scanner->plistNamed("equipment.plist", "Config", std::nullopt, false)
+              .find("five") != nullptr);
+      OO_CHECK(
+          scanner->plistNamed("demoships.plist", "Config", std::nullopt, false)
+              .find("plain") != nullptr);
+      OO_CHECK(
+          scanner->plistNamed("broken.plist", "Config", std::nullopt, false)
+              .isNull());  // logs the parse error
+    }
+    std::filesystem::remove_all(base);
+  }
+}
+
 OO_TEST_MAIN()

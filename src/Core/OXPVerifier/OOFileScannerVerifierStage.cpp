@@ -56,6 +56,7 @@ SOFTWARE.
 #include "ResourceManager.h"
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/Log.hpp"
+#include "oofnd/PListFile.hpp"
 #include "oofnd/PListParsing.hpp"
 #include "oofnd/String.hpp"
 
@@ -124,7 +125,30 @@ bool OOFileScannerVerifierStage::fileExists(
     const std::optional<std::string>& file,
     const std::optional<std::string>& folder,
     const std::optional<std::string>& context, bool checkBuiltIn) {
-  return pathForFile(file, folder, context, checkBuiltIn).has_value();
+  return pathForPList(file, folder, context, checkBuiltIn).has_value();
+}
+
+// For "<name>.plist", the file the game would load under that name: the
+// expansion's <name>.json5, else its <name>.plist, else its <name>.json
+// (oofnd/PListFile.hpp), else a built-in one. Any other name is looked up as
+// it is.
+std::optional<std::string> OOFileScannerVerifierStage::pathForPList(
+    const std::optional<std::string>& file,
+    const std::optional<std::string>& folder,
+    const std::optional<std::string>& context, bool checkBuiltIn) {
+  if (file.has_value() && oo::json5PathFor(*file).has_value()) {
+    const std::string lcFolder =
+        folder.has_value() ? oo::str::lowercase(*folder) : std::string();
+    const std::optional<std::string> candidates[] = {
+        oo::json5PathFor(*file), file, oo::jsonPathFor(*file)};
+    for (const std::optional<std::string>& candidate : candidates) {
+      const std::string lcName = oo::str::lowercase(*candidate);
+      if (realNameOf(lcName, lcFolder).has_value() ||
+          realNameOf(lcName, "").has_value())
+        return pathForFile(candidate, folder, context, false);
+    }
+  }
+  return pathForFile(file, folder, context, checkBuiltIn);
 }
 
 std::optional<std::string> OOFileScannerVerifierStage::pathForFile(
@@ -229,7 +253,7 @@ oo::PList OOFileScannerVerifierStage::plistNamed(
   // Not -dataForFile:, whose empty result also stands for "no file": an empty
   // file is parsed (and reported), as it was.
   const std::optional<std::string> path =
-      pathForFile(file, folder, context, checkBuiltIn);
+      pathForPList(file, folder, context, checkBuiltIn);
   if (!path.has_value()) return oo::PList();
   oo::fs::Result<oo::Data> data = oo::fs::readFile(oo::fs::pathFromUTF8(*path));
   if (!data) return oo::PList();
@@ -237,16 +261,19 @@ oo::PList OOFileScannerVerifierStage::plistNamed(
   {
     // +[NSPropertyListSerialization propertyListFromData:...errorDescription:];
     // the error string it gave is PListError::description().
+    const bool isJSON5 = oo::isJSON5Path(*path);
     std::expected<oo::PList, oo::PListError> parsed =
-        oo::parsePropertyListData(data->stringView(), &format);
+        isJSON5 ? oo::parseJSON5PList(data->stringView())
+                : oo::parsePropertyListData(data->stringView(), &format);
     if (parsed)
       plist = std::move(*parsed);
     else
       errorString = parsed.error().description();
 
     if (!plist.isNull()) {
-      // PList is readable; check that it's in an official Oolite format.
-      checkPListFormat(format, file, folder);
+      // PList is readable; check that it's in an official Oolite format (a
+      // JSON5 file has only the one).
+      if (!isJSON5) checkPListFormat(format, file, folder);
     } else {
       /*	Couldn't parse plist; report problem.
               This is complicated somewhat by the need to present a possibly

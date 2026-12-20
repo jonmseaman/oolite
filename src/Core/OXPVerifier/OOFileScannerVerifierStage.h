@@ -99,6 +99,13 @@ class OOFileScannerVerifierStage : public OOOXPVerifierStage {
       const std::optional<std::string>& folder,
       const std::optional<std::string>& context, bool checkBuiltIn);
 
+  //	As pathForFile; for a "<name>.plist" it answers the <name>.json5 or
+  // <name>.json in the expansion when that is the one the game would load.
+  std::optional<std::string> pathForPList(
+      const std::optional<std::string>& file,
+      const std::optional<std::string>& folder,
+      const std::optional<std::string>& context, bool checkBuiltIn);
+
   //	Data getters based on above method. An empty oo::Data: no such file (or
   // an empty one).
   oo::Data dataForFile(const std::optional<std::string>& file,
