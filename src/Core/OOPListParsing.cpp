@@ -91,7 +91,7 @@ oo::PList OOPropertyListFromFile(const std::string& path) {
     // (once for each file: an AI's state machine is loaded again and again)
     if (load.shadowedPlist && FirstShadowingBy(load.source)) {
       OO_LOG("plist.json5.shadowed",
-             "Both {} and {} exist; reading the JSON5 file and ignoring the "
+             "Both {} and {} exist; reading the first and ignoring the "
              "property list.",
              load.source, path);
     }

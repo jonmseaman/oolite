@@ -46,12 +46,12 @@
    oofnd/PListJSON5.hpp): tab indentation, one entry per line, a comma after
    every entry; keys in the dict's own (byte) order, bare when they are ASCII
    identifiers ([A-Za-z$_][A-Za-z0-9$_]*), otherwise double-quoted; strings
-   double-quoted, escaping " \ and the C0 controls, and writing a lone
-   surrogate as \uXXXX; integers in decimal; reals in the shortest form that
+   double-quoted, escaping " \ and the C0 controls; integers in decimal; reals in the shortest form that
    reads back the same, always with a '.' or an exponent (Infinity, -Infinity,
    NaN); data as {$data: "<base64>"} and dates as {$date:
    "YYYY-MM-DDTHH:MM:SSZ"} (whole seconds, as the XML writer). It fails on a
-   null, on a foreign object, and on a dict whose only entry is a string under
+   null, on a foreign object, on a string or key holding a lone surrogate (the
+   reader refuses its \uXXXX escape), and on a dict whose only entry is a string under
    "$data" or "$date", which would read back as data or a date.
 */
 // clang-format on
@@ -592,6 +592,21 @@ inline void appendJSON5String(std::string& out, const std::string& s) {
   out += '"';
 }
 
+// Whether a PList string holds a surrogate that is not half of a pair.
+inline bool holdsLoneSurrogate(const std::string& s) {
+  const std::u16string units = utf8ToUtf16(s);
+  for (std::size_t i = 0; i < units.size(); ++i) {
+    const char16_t u = units[i];
+    if (u >= 0xD800 && u <= 0xDBFF && i + 1 < units.size() &&
+        units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF) {
+      ++i;
+    } else if (u >= 0xD800 && u <= 0xDFFF) {
+      return true;
+    }
+  }
+  return false;
+}
+
 inline void appendJSON5Key(std::string& out, const std::string& key) {
   if (isJSON5BareKey(key))
     out += key;
@@ -620,9 +635,17 @@ class JSON5Writer {
  public:
   std::string error;
 
+  // False, with `error` set, for a string the reader would refuse.
+  bool withoutLoneSurrogate(const std::string& s) {
+    if (!holdsLoneSurrogate(s)) return true;
+    error = "a string with a lone UTF-16 surrogate cannot be written as JSON5";
+    return false;
+  }
+
   bool format(const PList& v, unsigned level, std::string& out) {
     switch (v.type()) {
       case PList::Type::kString:
+        if (!withoutLoneSurrogate(*v.getIf<std::string>())) return false;
         appendJSON5String(out, *v.getIf<std::string>());
         return true;
       case PList::Type::kBool:
@@ -685,6 +708,7 @@ class JSON5Writer {
         out += "{\n";
         for (const auto& [key, value] : dict) {
           out.append(level + 1, '\t');
+          if (!withoutLoneSurrogate(key)) return false;
           appendJSON5Key(out, key);
           out += ": ";
           if (!format(value, level + 1, out)) return false;

@@ -1,10 +1,10 @@
 /*	oofnd/PListFile.hpp
         Where a property list file's data comes from: wherever the game loads
    <name>.plist, a <name>.json5 in the same place (directory or OXZ) stands in
-   for it. When both exist the JSON5 one is read and the plist ignored, and the
-   result says so for the caller to log. With neither, a <name>.json there is
-   read: so the order is .json5, .plist, .json. A .json file is read exactly as
-   a .json5 one is, comments and trailing commas included.
+   for it, and where there is none a <name>.json does: the order is .json5,
+   .json, .plist. A .json file is read exactly as a .json5 one is, comments and
+   trailing commas included. When a plist is there too it is ignored, and the
+   result says so for the caller to log.
 
             oo::PListFileLoad r = oo::loadPListFile(path, read);
 
@@ -97,7 +97,7 @@ inline bool isJSON5Path(std::string_view path) {
 }
 
 // Where the property list `path` names is: the .json5 beside it when there is
-// one, else `path` when it exists, else the .json beside it, else nullopt.
+// one, else the .json beside it, else `path` when it exists, else nullopt.
 // `exists` is a callable bool(const std::string&).
 template <class Exists>
 std::optional<std::string> existingPListPath(const std::string& path,
@@ -105,10 +105,10 @@ std::optional<std::string> existingPListPath(const std::string& path,
   if (std::optional<std::string> json5 = json5PathFor(path)) {
     if (exists(*json5)) return json5;
   }
-  if (exists(path)) return path;
   if (std::optional<std::string> json = jsonPathFor(path)) {
     if (exists(*json)) return json;
   }
+  if (exists(path)) return path;
   return std::nullopt;
 }
 
@@ -120,9 +120,9 @@ struct PListFileLoad {
   bool isJSON5 = false;
   PList plist;
   std::optional<PListError> error;
-  // A .plist beside the .json5 that was read, and ignored.
+  // A .plist beside the .json5 or .json that was read, and ignored.
   bool shadowedPlist = false;
-  // No .json5: the .plist's bytes, for the caller's plist parser.
+  // No .json5 or .json: the .plist's bytes, for the caller's plist parser.
   std::optional<Data> plistData;
 };
 
@@ -158,14 +158,16 @@ PListFileLoad loadPListFile(const std::string& path, Read&& read) {
       plist_file_detail::readJSON5(result, path, *data);
     return result;
   }
+  if (std::optional<std::string> json = jsonPathFor(path)) {
+    if (std::optional<Data> data = read(*json)) {
+      plist_file_detail::readJSON5(result, std::move(*json), *data);
+      result.shadowedPlist = read(path).has_value();
+      return result;
+    }
+  }
   if (std::optional<Data> data = read(path)) {
     result.source = path;
     result.plistData = std::move(data);
-    return result;
-  }
-  if (std::optional<std::string> json = jsonPathFor(path)) {
-    if (std::optional<Data> data = read(*json))
-      plist_file_detail::readJSON5(result, std::move(*json), *data);
   }
   return result;
 }

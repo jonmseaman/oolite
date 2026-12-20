@@ -402,7 +402,6 @@ OO_TEST(writerScalars) {
               "18446744073709551615\n");
   OO_CHECK_EQ(written(oo::PList(std::string("q\"\\\n\x01\xc3\xa9"))),
               "\"q\\\"\\\\\\n\\x01\xc3\xa9\"\n");
-  OO_CHECK_EQ(written(oo::PList(std::string("\xed\xa0\xbd"))), "\"\\uD83D\"\n");
   const std::uint8_t bytes[] = {0, 1, 2};
   OO_CHECK_EQ(written(oo::PList(oo::Data(bytes, 3))), "{$data: \"AAEC\"}\n");
   OO_CHECK_EQ(written(oo::PList(oo::PList::Date{86401.0})),
@@ -419,6 +418,14 @@ OO_TEST(writerRefusesWhatCannotReadBack) {
               "cannot be written as JSON5 (it would read back as a date)");
   OO_CHECK(roundTrips(dict({{"$data", 1}})));
   OO_CHECK(roundTrips(dict({{"$data", "AA=="}, {"b", 1}})));
+  // The reader refuses the escape for half of a surrogate pair.
+  OO_CHECK_EQ(written(oo::PList(std::string("\xed\xa0\xbd"))),
+              "ERROR a string with a lone UTF-16 surrogate cannot be written "
+              "as JSON5");
+  OO_CHECK_EQ(written(dict({{"\xed\xb8\x80 lone low", 1}})),
+              "ERROR a string with a lone UTF-16 surrogate cannot be written "
+              "as JSON5");
+  OO_CHECK(roundTrips(oo::PList(std::string("\xf0\x9f\x98\x80"))));
 }
 
 OO_TEST(writerRoundTrips) {
@@ -478,7 +485,8 @@ OO_TEST(aPlistAloneIsReadAsBefore) {
   OO_CHECK(!r.isJSON5);
   OO_CHECK_EQ(r.source, "c/e.plist");
   OO_CHECK(r.plistData.has_value() && r.plistData->length() == 5);
-  OO_CHECK(fs.reads == (std::vector<std::string>{"c/e.json5", "c/e.plist"}));
+  OO_CHECK(fs.reads ==
+           (std::vector<std::string>{"c/e.json5", "c/e.json", "c/e.plist"}));
 }
 
 OO_TEST(aJSON5FileStandsInForItsPlist) {
@@ -596,15 +604,17 @@ OO_TEST(aJSONFileStandsInWhereThereIsNoPlist) {
   OO_CHECK_EQ(oo_test::dump(r.plist), "[I1]");
   OO_CHECK(!r.plistData.has_value());
   OO_CHECK(fs.reads ==
-           (std::vector<std::string>{"c/e.json5", "c/e.plist", "c/e.json"}));
+           (std::vector<std::string>{"c/e.json5", "c/e.json", "c/e.plist"}));
 }
 
-OO_TEST(aPlistIsReadBeforeAJSONFile) {
+OO_TEST(aJSONFileIsReadBeforeAPlist) {
   FakeFiles fs{{{"c/e.json", "[1]"}, {"c/e.plist", "( 2 )"}}, {}};
   oo::PListFileLoad r = load(fs, "c/e.plist");
-  OO_CHECK(!r.isJSON5);
-  OO_CHECK_EQ(r.source, "c/e.plist");
-  OO_CHECK(r.plistData.has_value());
+  OO_CHECK(r.isJSON5);
+  OO_CHECK(r.shadowedPlist);
+  OO_CHECK_EQ(r.source, "c/e.json");
+  OO_CHECK_EQ(oo_test::dump(r.plist), "[I1]");
+  OO_CHECK(!r.plistData.has_value());
 }
 
 OO_TEST(withAllThreeTheJSON5FileIsRead) {
@@ -662,6 +672,8 @@ OO_TEST(existingPathFollowsTheSameOrder) {
   OO_CHECK(oo::existingPListPath("c/e.plist", in({"c/e.json"})) ==
            std::optional<std::string>("c/e.json"));
   OO_CHECK(oo::existingPListPath("c/e.plist", in({"c/e.json", "c/e.plist"})) ==
+           std::optional<std::string>("c/e.json"));
+  OO_CHECK(oo::existingPListPath("c/e.plist", in({"c/e.plist"})) ==
            std::optional<std::string>("c/e.plist"));
   OO_CHECK(oo::existingPListPath(
                "c/e.plist", in({"c/e.json", "c/e.plist", "c/e.json5"})) ==
