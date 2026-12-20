@@ -207,4 +207,27 @@ inline std::optional<double> parseJSON5Date(std::string_view s) {
 // Defined in PListJSON5.cpp.
 std::expected<PList, PListError> parseJSON5PList(std::string_view bytes);
 
+// How writeJSONPList writes a real that is infinite or NaN, for which JSON has
+// no number.
+enum class JSONNonFinite {
+  // The string "Infinity", "-Infinity" or "NaN": the file is strict JSON, and
+  // the value reads back as a string.
+  kAsString,
+  // The bare word, as JSON5 has it: the value reads back as the same real, and
+  // the file is JSON only to a reader that takes those words (this one does).
+  kAsLiteral,
+};
+
+// A property list as JSON that parseJSON5PList reads back as the same tree:
+// two-space indentation, a newline at the end, keys in the dict's order.
+// Integers and reals are numbers (a real always with a fraction or an
+// exponent, so it reads back as a real), data is {"$data": "<base64>"} and a
+// date {"$date": "YYYY-MM-DDTHH:MM:SSZ"}. A string holding a lone UTF-16
+// surrogate is written empty, as the XML writer writes it.
+//
+// An error for what has no JSON form that reads back: null, a foreign object,
+// and a dict whose only entry is a string under "$data" or "$date".
+std::expected<Data, PListError> writeJSONPList(
+    const PList& plist, JSONNonFinite nonFinite = JSONNonFinite::kAsString);
+
 }  // namespace oo

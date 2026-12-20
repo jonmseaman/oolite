@@ -25,8 +25,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <expected>
+#include <format>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -35,6 +37,8 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#include "oofnd/PListWriting.hpp"
 
 namespace oo {
 
@@ -554,7 +558,140 @@ class Converter {
   }
 };
 
+struct MutDocFree {
+  void operator()(yyjson_mut_doc* doc) const noexcept {
+    yyjson_mut_doc_free(doc);
+  }
+};
+
+// Builds the yyjson tree writeJSONPList writes. Every string is copied into
+// the document, so the tree does not depend on the PList staying alive.
+class JSONBuilder {
+ public:
+  JSONBuilder(yyjson_mut_doc* doc, JSONNonFinite nonFinite)
+      : doc_(doc), nonFinite_(nonFinite) {}
+
+  std::string error;
+
+  yyjson_mut_val* build(const PList& v) {
+    switch (v.type()) {
+      case PList::Type::kString:
+        return string(*v.getIf<std::string>());
+      case PList::Type::kBool:
+        return yyjson_mut_bool(doc_, *v.getIf<bool>());
+      case PList::Type::kInteger: {
+        const PList::Integer& i = *v.getIf<PList::Integer>();
+        return i.isUnsigned ? yyjson_mut_uint(doc_, i.unsignedValue())
+                            : yyjson_mut_sint(doc_, i.value);
+      }
+      case PList::Type::kReal:
+        return real(*v.getIf<double>());
+      case PList::Type::kData: {
+        std::string base64;
+        plist_detail::appendBase64(base64, *v.getIf<Data>());
+        return tagged("$data", base64);
+      }
+      case PList::Type::kDate: {
+        long y;
+        int mo, d, h, mi, s;
+        plist_detail::breakDate(v.getIf<PList::Date>()->sinceReferenceDate, y,
+                                mo, d, h, mi, s);
+        return tagged("$date",
+                      std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, mo,
+                                  d, h, mi, s));
+      }
+      case PList::Type::kArray: {
+        yyjson_mut_val* array = yyjson_mut_arr(doc_);
+        for (const PList& e : *v.getIf<PList::Array>()) {
+          yyjson_mut_val* item = build(e);
+          if (item == nullptr) return nullptr;
+          yyjson_mut_arr_append(array, item);
+        }
+        return array;
+      }
+      case PList::Type::kDict: {
+        const PList::Dict& dict = *v.getIf<PList::Dict>();
+        if (dict.size() == 1) {
+          const std::string& key = dict.begin()->first;
+          if ((key == "$data" || key == "$date") &&
+              dict.begin()->second.isString()) {
+            error = "a dict whose only entry is a string under \"" + key +
+                    "\" cannot be written as JSON (it would read back as " +
+                    (key == "$data" ? "data)" : "a date)");
+            return nullptr;
+          }
+        }
+        yyjson_mut_val* object = yyjson_mut_obj(doc_);
+        for (const auto& [key, value] : dict) {
+          yyjson_mut_val* item = build(value);
+          if (item == nullptr) return nullptr;
+          yyjson_mut_obj_add(object, string(key), item);
+        }
+        return object;
+      }
+      case PList::Type::kNull:
+        error = "null cannot be written as JSON";
+        return nullptr;
+      case PList::Type::kObject:
+        error = "Class " + v.getIf<PList::Object>()->get()->className() +
+                " does not support JSON writing";
+        return nullptr;
+    }
+    return nullptr;
+  }
+
+ private:
+  yyjson_mut_doc* doc_;
+  JSONNonFinite nonFinite_;
+
+  yyjson_mut_val* string(const std::string& s) {
+    if (plist_detail::hasLoneSurrogate(utf8ToUtf16(s)))
+      return yyjson_mut_strn(doc_, "", 0);
+    return yyjson_mut_strncpy(doc_, s.data(), s.size());
+  }
+
+  yyjson_mut_val* real(double d) {
+    if (std::isfinite(d) || nonFinite_ == JSONNonFinite::kAsLiteral)
+      return yyjson_mut_real(doc_, d);
+    return yyjson_mut_str(doc_, std::isnan(d) ? "NaN"
+                                : d < 0       ? "-Infinity"
+                                              : "Infinity");
+  }
+
+  yyjson_mut_val* tagged(const char* key, const std::string& text) {
+    yyjson_mut_val* object = yyjson_mut_obj(doc_);
+    yyjson_mut_obj_add(object, yyjson_mut_str(doc_, key),
+                       yyjson_mut_strncpy(doc_, text.data(), text.size()));
+    return object;
+  }
+};
+
 }  // namespace
+
+std::expected<Data, PListError> writeJSONPList(const PList& plist,
+                                               JSONNonFinite nonFinite) {
+  std::unique_ptr<yyjson_mut_doc, MutDocFree> doc(yyjson_mut_doc_new(nullptr));
+  if (!doc) return std::unexpected(PListError{"out of memory"});
+  JSONBuilder builder(doc.get(), nonFinite);
+  yyjson_mut_val* root = builder.build(plist);
+  if (root == nullptr) return std::unexpected(PListError{builder.error});
+  yyjson_mut_doc_set_root(doc.get(), root);
+
+  yyjson_write_flag flags =
+      YYJSON_WRITE_PRETTY_TWO_SPACES | YYJSON_WRITE_NEWLINE_AT_END;
+  if (nonFinite == JSONNonFinite::kAsLiteral)
+    flags |= YYJSON_WRITE_ALLOW_INF_AND_NAN;
+  yyjson_write_err err{};
+  std::size_t length = 0;
+  char* text = yyjson_mut_write_opts(doc.get(), flags, nullptr, &length, &err);
+  if (text == nullptr) {
+    return std::unexpected(PListError{std::string("JSON write failed - ") +
+                                      (err.msg ? err.msg : "")});
+  }
+  Data data(text, length);
+  std::free(text);
+  return data;
+}
 
 std::expected<PList, PListError> parseJSON5PList(std::string_view bytes) {
   // yyjson reads in place, in a writable, padded copy. That keeps each string

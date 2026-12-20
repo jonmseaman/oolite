@@ -671,4 +671,125 @@ OO_TEST(existingPathFollowsTheSameOrder) {
   OO_CHECK(!oo::existingPListPath("c/e.oolite-save", in({"c/e.json"})));
 }
 
+// --- oo::writeJSONPList ------------------------------------------------------
+
+namespace {
+
+std::string writtenJSON(
+    const oo::PList& plist,
+    oo::JSONNonFinite nonFinite = oo::JSONNonFinite::kAsString) {
+  std::expected<oo::Data, oo::PListError> r =
+      oo::writeJSONPList(plist, nonFinite);
+  if (!r) return "ERROR " + r.error().message;
+  return std::string(reinterpret_cast<const char*>(r->bytes()), r->length());
+}
+
+// Written as JSON, then read back: equal to the original.
+bool roundTripsAsJSON(
+    const oo::PList& plist,
+    oo::JSONNonFinite nonFinite = oo::JSONNonFinite::kAsString) {
+  std::expected<oo::Data, oo::PListError> text =
+      oo::writeJSONPList(plist, nonFinite);
+  if (!text) return false;
+  std::expected<oo::PList, oo::PListError> back =
+      oo::parseJSON5PList(text->stringView());
+  return back && *back == plist;
+}
+
+}  // namespace
+
+OO_TEST(jsonWriterLayout) {
+  OO_CHECK_EQ(writtenJSON(dict({{"b", oo::PList::Array{true, 2.5, "x"}},
+                                {"a", 1},
+                                {"empty", oo::PList::Dict{}}})),
+              "{\n"
+              "  \"a\": 1,\n"
+              "  \"b\": [\n"
+              "    true,\n"
+              "    2.5,\n"
+              "    \"x\"\n"
+              "  ],\n"
+              "  \"empty\": {}\n"
+              "}\n");
+  OO_CHECK_EQ(writtenJSON(oo::PList("s")), "\"s\"\n");
+  // A real keeps a fraction, so that it reads back as a real.
+  OO_CHECK_EQ(writtenJSON(oo::PList(1.0)), "1.0\n");
+  OO_CHECK_EQ(writtenJSON(oo::PList(-0.0)), "-0.0\n");
+  OO_CHECK_EQ(writtenJSON(oo::PList::unsignedInteger(18446744073709551615ULL)),
+              "18446744073709551615\n");
+  const unsigned char bytes[] = {0x00, 0xff, 0x10};
+  OO_CHECK_EQ(writtenJSON(oo::PList(oo::Data(bytes, 3))),
+              "{\n  \"$data\": \"AP8Q\"\n}\n");
+  OO_CHECK_EQ(writtenJSON(oo::PList(oo::PList::Date{0.0})),
+              "{\n  \"$date\": \"2001-01-01T00:00:00Z\"\n}\n");
+}
+
+OO_TEST(jsonWriterRoundTripsEveryType) {
+  const unsigned char bytes[] = {1, 2, 3, 4, 5};
+  const oo::PList tree = dict({
+      {"strings",
+       oo::PList::Array{"", "plain", "tab\there", "quote\"back\\slash",
+                        "line\nbreak", "caf\xc3\xa9", "\xf0\x9f\x98\x80",
+                        "nul\0byte"sv, "\x01\x1f\x7f"}},
+      {"numbers",
+       oo::PList::Array{0, -1, 1.0, -0.0, 2.5, 1e300, 5e-324, 0.1,
+                        oo::PList::signedInteger(INT64_MIN),
+                        oo::PList::signedInteger(INT64_MAX),
+                        oo::PList::unsignedInteger(UINT64_MAX)}},
+      {"flags", oo::PList::Array{true, false}},
+      {"data", oo::PList(oo::Data(bytes, 5))},
+      {"noData", oo::PList(oo::Data())},
+      {"date", oo::PList(oo::PList::Date{725846400.0})},
+      {"nested", dict({{"a b", oo::PList::Array{oo::PList::Array{}}},
+                       {"", 1},
+                       {"$data", 2},
+                       {"$date", oo::PList::Dict{}}})},
+  });
+  OO_CHECK(roundTripsAsJSON(tree));
+  OO_CHECK(roundTripsAsJSON(tree, oo::JSONNonFinite::kAsLiteral));
+  OO_CHECK(roundTripsAsJSON(oo::PList::Array{}));
+  OO_CHECK(roundTripsAsJSON(oo::PList("just a string")));
+  OO_CHECK(roundTripsAsJSON(dict({{"$data", "AA=="}, {"b", 1}})));
+}
+
+OO_TEST(jsonWriterNonFiniteReals) {
+  const oo::PList reals =
+      oo::PList::Array{std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()};
+  // Strict JSON has no number for them: strings.
+  OO_CHECK_EQ(writtenJSON(reals),
+              "[\n  \"Infinity\",\n  \"-Infinity\",\n  \"NaN\"\n]\n");
+  // Or the JSON5 words, which read back as the reals.
+  OO_CHECK_EQ(writtenJSON(reals, oo::JSONNonFinite::kAsLiteral),
+              "[\n  Infinity,\n  -Infinity,\n  NaN\n]\n");
+  std::expected<oo::PList, oo::PListError> back = oo::parseJSON5PList(
+      writtenJSON(reals, oo::JSONNonFinite::kAsLiteral));
+  OO_CHECK(back.has_value() && back->isArray() && back->count() == 3);
+  if (back.has_value() && back->isArray() && back->count() == 3) {
+    const oo::PList::Array& a = *back->getIf<oo::PList::Array>();
+    OO_CHECK(a[0] == oo::PList(std::numeric_limits<double>::infinity()));
+    OO_CHECK(a[1] == oo::PList(-std::numeric_limits<double>::infinity()));
+    OO_CHECK(a[2].getIf<double>() != nullptr &&
+             std::isnan(*a[2].getIf<double>()));
+  }
+}
+
+OO_TEST(jsonWriterRefusesWhatCannotReadBack) {
+  OO_CHECK_EQ(writtenJSON(oo::PList()), "ERROR null cannot be written as JSON");
+  OO_CHECK_EQ(writtenJSON(dict({{"$data", "AA=="}})),
+              "ERROR a dict whose only entry is a string under \"$data\" "
+              "cannot be written as JSON (it would read back as data)");
+  OO_CHECK_EQ(writtenJSON(oo::PList::Array{dict({{"$date", "x"}})}),
+              "ERROR a dict whose only entry is a string under \"$date\" "
+              "cannot be written as JSON (it would read back as a date)");
+}
+
+OO_TEST(jsonWriterWritesALoneSurrogateStringEmpty) {
+  // As the XML writer does: the string has no UTF-8 form.
+  OO_CHECK_EQ(writtenJSON(oo::PList(std::string("\xed\xa0\xbd"))), "\"\"\n");
+  OO_CHECK_EQ(writtenJSON(oo::PList::Array{"ok", "\xed\xb8\x80 lone low"}),
+              "[\n  \"ok\",\n  \"\"\n]\n");
+}
+
 OO_TEST_MAIN()
