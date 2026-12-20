@@ -471,7 +471,19 @@ class Converter {
       for (const char c : digits)
         value = value * 16 + plist_detail::json5HexValue(c);
     } else {
-      std::from_chars(raw.data(), raw.data() + raw.size(), value);
+      // yyjson's own number reader, without the flag that handed the text
+      // over: past double's range it answers infinity. (std::from_chars
+      // leaves the value alone there in some standard libraries.)
+      const std::string text(digits);
+      yyjson_val number{};
+      if (yyjson_read_number(text.c_str(), &number,
+                             YYJSON_READ_JSON5 & ~YYJSON_READ_BIGNUM_AS_RAW,
+                             nullptr, nullptr) != nullptr &&
+          yyjson_is_num(&number)) {
+        value = yyjson_get_num(&number);
+      } else {
+        value = std::numeric_limits<double>::infinity();
+      }
     }
     return PList(negative ? -value : value);
   }
@@ -556,6 +568,10 @@ class Converter {
     }
     return PList(std::move(dict));
   }
+};
+
+struct AlcFree {
+  void operator()(yyjson_alc* alc) const noexcept { yyjson_alc_dyn_free(alc); }
 };
 
 struct MutDocFree {
@@ -687,16 +703,18 @@ std::expected<Data, PListError> writeJSONPList(const PList& plist,
       YYJSON_WRITE_PRETTY_TWO_SPACES | YYJSON_WRITE_NEWLINE_AT_END;
   if (nonFinite == JSONNonFinite::kAsLiteral)
     flags |= YYJSON_WRITE_ALLOW_INF_AND_NAN;
+  // The text is the allocator's, and goes when it does.
+  const std::unique_ptr<yyjson_alc, AlcFree> allocator(yyjson_alc_dyn_new());
+  if (!allocator) return std::unexpected(PListError{"out of memory"});
   yyjson_write_err err{};
   std::size_t length = 0;
-  char* text = yyjson_mut_write_opts(doc.get(), flags, nullptr, &length, &err);
+  const char* text =
+      yyjson_mut_write_opts(doc.get(), flags, allocator.get(), &length, &err);
   if (text == nullptr) {
     return std::unexpected(PListError{std::string("JSON write failed - ") +
                                       (err.msg ? err.msg : "")});
   }
-  Data data(text, length);
-  std::free(text);
-  return data;
+  return Data(text, length);
 }
 
 std::expected<PList, PListError> parseJSON5PList(std::string_view bytes) {

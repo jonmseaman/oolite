@@ -11,8 +11,8 @@ Rules that hold for every component:
 - **No exceptions across oofnd APIs.** Fallible operations return `std::expected<T, E>`. The game
   itself does throw (`OORaiseException`, `oo::Exception`), so nothing is built with
   `-fno-exceptions`.
-- **Header-first.** A component is a header in this directory until it needs a `.cpp`, which goes
-  into the `oofnd` static library in `meson.build` here. `PListJSON5.cpp` is the one so far.
+- **Header-first.** A component is a header in this directory until it needs a `.cpp`, which
+  `oofnd_dep` in `meson.build` here compiles into each consumer. `PListJSON5.cpp` is the one so far.
 - **No Foundation, no `JS_*`** (the deny-list); no third-party code without a recorded decision.
 
 ## Layout

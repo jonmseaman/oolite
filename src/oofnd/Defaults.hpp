@@ -56,8 +56,8 @@
    boolean written comes back as one next run (from a property list every
    scalar is a string, and stays one when it is written out as JSON).
 
-        C++23, no exceptions; the JSON reader and writer are in the oofnd
-   library. Thread-safe as NSUserDefaults is (one
+        C++23, no exceptions; the JSON reader and writer are in
+   PListJSON5.cpp. Thread-safe as NSUserDefaults is (one
    mutex).
 */
 // clang-format on
