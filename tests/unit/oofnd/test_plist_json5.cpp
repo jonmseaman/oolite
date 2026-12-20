@@ -137,11 +137,17 @@ TEST(plist_json5, stringEscapes) {
   EXPECT_EQ(parsed(R"('it\'s "quoted"')"), "S\"it's \\\"quoted\\\"\"");
 }
 
-TEST(plist_json5, surrogateEscapesPairOrStayAlone) {
+TEST(plist_json5, surrogateEscapesPairOrAreAnError) {
   EXPECT_EQ(parsed(R"("\uD83D\uDE00")"), "S\"\\uD83D\\uDE00\"");
-  EXPECT_EQ(parsed(R"("\uD83D")"), "S\"\\uD83D\"");
-  EXPECT_EQ(parsed(R"("\uDE00\uD83D")"), "S\"\\uDE00\\uD83D\"");
-  EXPECT_EQ(parsed(R"("\uD83Dx")"), "S\"\\uD83Dx\"");
+  EXPECT_EQ(parsed(R"("\uD83D")"),
+              "ERROR JSON5 parse failed at line 1, column 2 - a \\u escape for "
+              "half of a surrogate pair needs the other half");
+  EXPECT_EQ(parsed(R"("\uDE00\uD83D")"),
+              "ERROR JSON5 parse failed at line 1, column 2 - a \\u escape for "
+              "half of a surrogate pair needs the other half");
+  EXPECT_EQ(parsed(R"("\uD83Dx")"),
+              "ERROR JSON5 parse failed at line 1, column 2 - a \\u escape for "
+              "half of a surrogate pair needs the other half");
 }
 
 TEST(plist_json5, lineContinuations) {
@@ -397,7 +403,6 @@ TEST(plist_json5, writerScalars) {
               "18446744073709551615\n");
   EXPECT_EQ(written(oo::PList(std::string("q\"\\\n\x01\xc3\xa9"))),
               "\"q\\\"\\\\\\n\\x01\xc3\xa9\"\n");
-  EXPECT_EQ(written(oo::PList(std::string("\xed\xa0\xbd"))), "\"\\uD83D\"\n");
   const std::uint8_t bytes[] = {0, 1, 2};
   EXPECT_EQ(written(oo::PList(oo::Data(bytes, 3))), "{$data: \"AAEC\"}\n");
   EXPECT_EQ(written(oo::PList(oo::PList::Date{86401.0})),
@@ -414,6 +419,14 @@ TEST(plist_json5, writerRefusesWhatCannotReadBack) {
               "cannot be written as JSON5 (it would read back as a date)");
   EXPECT_TRUE(roundTrips(dict({{"$data", 1}})));
   EXPECT_TRUE(roundTrips(dict({{"$data", "AA=="}, {"b", 1}})));
+  // The reader refuses the escape for half of a surrogate pair.
+  EXPECT_EQ(written(oo::PList(std::string("\xed\xa0\xbd"))),
+              "ERROR a string with a lone UTF-16 surrogate cannot be written "
+              "as JSON5");
+  EXPECT_EQ(written(dict({{"\xed\xb8\x80 lone low", 1}})),
+              "ERROR a string with a lone UTF-16 surrogate cannot be written "
+              "as JSON5");
+  EXPECT_TRUE(roundTrips(oo::PList(std::string("\xf0\x9f\x98\x80"))));
 }
 
 TEST(plist_json5, writerRoundTrips) {
@@ -473,7 +486,8 @@ TEST(plist_json5, aPlistAloneIsReadAsBefore) {
   EXPECT_TRUE(!r.isJSON5);
   EXPECT_EQ(r.source, "c/e.plist");
   EXPECT_TRUE(r.plistData.has_value() && r.plistData->length() == 5);
-  EXPECT_TRUE(fs.reads == (std::vector<std::string>{"c/e.json5", "c/e.plist"}));
+  EXPECT_TRUE(fs.reads ==
+           (std::vector<std::string>{"c/e.json5", "c/e.json", "c/e.plist"}));
 }
 
 TEST(plist_json5, aJSON5FileStandsInForItsPlist) {
@@ -578,4 +592,276 @@ TEST(plist_json5, parsePListFileReadsEitherFormat) {
   EXPECT_TRUE(none.has_value() && none->isNull());
   EXPECT_TRUE(!parse("c/bad.plist").has_value());
   EXPECT_TRUE(!parse("c/bad.json5").has_value());
+}
+
+// --- <name>.json where <name>.plist is asked for -----------------------------
+
+TEST(plist_json5, aJSONFileStandsInWhereThereIsNoPlist) {
+  FakeFiles fs{{{"c/e.json", "[1]"}}, {}};
+  oo::PListFileLoad r = load(fs, "c/e.plist");
+  EXPECT_TRUE(r.isJSON5);
+  EXPECT_TRUE(!r.shadowedPlist);
+  EXPECT_EQ(r.source, "c/e.json");
+  EXPECT_EQ(plist_dump::dump(r.plist), "[I1]");
+  EXPECT_TRUE(!r.plistData.has_value());
+  EXPECT_TRUE(fs.reads ==
+           (std::vector<std::string>{"c/e.json5", "c/e.json", "c/e.plist"}));
+}
+
+TEST(plist_json5, aJSONFileIsReadBeforeAPlist) {
+  FakeFiles fs{{{"c/e.json", "[1]"}, {"c/e.plist", "( 2 )"}}, {}};
+  oo::PListFileLoad r = load(fs, "c/e.plist");
+  EXPECT_TRUE(r.isJSON5);
+  EXPECT_TRUE(r.shadowedPlist);
+  EXPECT_EQ(r.source, "c/e.json");
+  EXPECT_EQ(plist_dump::dump(r.plist), "[I1]");
+  EXPECT_TRUE(!r.plistData.has_value());
+}
+
+TEST(plist_json5, withAllThreeTheJSON5FileIsRead) {
+  FakeFiles fs{
+      {{"c/e.json5", "[5]"}, {"c/e.json", "[1]"}, {"c/e.plist", "( 2 )"}}, {}};
+  oo::PListFileLoad r = load(fs, "c/e.plist");
+  EXPECT_TRUE(r.isJSON5);
+  EXPECT_TRUE(r.shadowedPlist);
+  EXPECT_EQ(r.source, "c/e.json5");
+  EXPECT_EQ(plist_dump::dump(r.plist), "[I5]");
+}
+
+TEST(plist_json5, aJSONFileIsReadAsJSON5) {
+  EXPECT_TRUE(oo::isJSON5Path("Config/shipdata.json"));
+  EXPECT_TRUE(oo::isJSON5Path("AIs/X.JSON"));
+  EXPECT_TRUE(!oo::isJSON5Path(".json"));
+  EXPECT_TRUE(!oo::isJSON5Path("dir/.json"));
+  EXPECT_TRUE(oo::jsonPathFor("Config/shipdata.plist") ==
+           std::optional<std::string>("Config/shipdata.json"));
+  EXPECT_TRUE(!oo::jsonPathFor("shipdata.json").has_value());
+
+  // Comments, a trailing comma, an unquoted key and a single-quoted string:
+  // the same text reads the same under either name.
+  const std::string text =
+      "// a comment\n{ key: 'value', /* another */ list: [1, 0x10,], }\n";
+  FakeFiles fs{{{"c/a.json", text}, {"c/b.json5", text}, {"c/bad.json", "{"}},
+               {}};
+  oo::PListFileLoad json = load(fs, "c/a.json");
+  oo::PListFileLoad json5 = load(fs, "c/b.json5");
+  EXPECT_TRUE(json.isJSON5);
+  EXPECT_TRUE(!json.error.has_value());
+  EXPECT_EQ(json.source, "c/a.json");
+  EXPECT_EQ(plist_dump::dump(json.plist),
+              "{\"key\"=S\"value\";\"list\"=[I1,I16];}");
+  EXPECT_TRUE(json.plist == json5.plist);
+  EXPECT_TRUE(fs.reads == (std::vector<std::string>{"c/a.json", "c/b.json5"}));
+
+  // The same through the .plist name.
+  oo::PListFileLoad byPlistName = load(fs, "c/a.plist");
+  EXPECT_TRUE(byPlistName.isJSON5);
+  EXPECT_TRUE(byPlistName.plist == json.plist);
+
+  oo::PListFileLoad bad = load(fs, "c/bad.plist");
+  EXPECT_TRUE(bad.isJSON5);
+  EXPECT_TRUE(bad.plist.isNull());
+  EXPECT_TRUE(bad.error.has_value());
+}
+
+TEST(plist_json5, existingPathFollowsTheSameOrder) {
+  const auto in = [](std::vector<std::string> present) {
+    return [present = std::move(present)](const std::string& p) {
+      return std::find(present.begin(), present.end(), p) != present.end();
+    };
+  };
+  EXPECT_TRUE(oo::existingPListPath("c/e.plist", in({"c/e.json"})) ==
+           std::optional<std::string>("c/e.json"));
+  EXPECT_TRUE(oo::existingPListPath("c/e.plist", in({"c/e.json", "c/e.plist"})) ==
+           std::optional<std::string>("c/e.json"));
+  EXPECT_TRUE(oo::existingPListPath("c/e.plist", in({"c/e.plist"})) ==
+           std::optional<std::string>("c/e.plist"));
+  EXPECT_TRUE(oo::existingPListPath(
+               "c/e.plist", in({"c/e.json", "c/e.plist", "c/e.json5"})) ==
+           std::optional<std::string>("c/e.json5"));
+  EXPECT_TRUE(!oo::existingPListPath("c/e.plist", in({"c/other.json"})));
+  // A file with another extension has no stand-in.
+  EXPECT_TRUE(!oo::existingPListPath("c/e.oolite-save", in({"c/e.json"})));
+}
+
+// --- oo::writeJSONPList ------------------------------------------------------
+
+namespace {
+
+std::string writtenJSON(
+    const oo::PList& plist,
+    oo::JSONNonFinite nonFinite = oo::JSONNonFinite::kAsString) {
+  std::expected<oo::Data, oo::PListError> r =
+      oo::writeJSONPList(plist, nonFinite);
+  if (!r) return "ERROR " + r.error().message;
+  return std::string(reinterpret_cast<const char*>(r->bytes()), r->length());
+}
+
+// Written as JSON, then read back: equal to the original.
+bool roundTripsAsJSON(
+    const oo::PList& plist,
+    oo::JSONNonFinite nonFinite = oo::JSONNonFinite::kAsString) {
+  std::expected<oo::Data, oo::PListError> text =
+      oo::writeJSONPList(plist, nonFinite);
+  if (!text) return false;
+  std::expected<oo::PList, oo::PListError> back =
+      oo::parseJSON5PList(text->stringView());
+  return back && *back == plist;
+}
+
+}  // namespace
+
+TEST(plist_json5, jsonWriterLayout) {
+  EXPECT_EQ(writtenJSON(dict({{"b", oo::PList::Array{true, 2.5, "x"}},
+                                {"a", 1},
+                                {"empty", oo::PList::Dict{}}})),
+              "{\n"
+              "  \"a\": 1,\n"
+              "  \"b\": [\n"
+              "    true,\n"
+              "    2.5,\n"
+              "    \"x\"\n"
+              "  ],\n"
+              "  \"empty\": {}\n"
+              "}\n");
+  EXPECT_EQ(writtenJSON(oo::PList("s")), "\"s\"\n");
+  // A real keeps a fraction, so that it reads back as a real.
+  EXPECT_EQ(writtenJSON(oo::PList(1.0)), "1.0\n");
+  EXPECT_EQ(writtenJSON(oo::PList(-0.0)), "-0.0\n");
+  EXPECT_EQ(writtenJSON(oo::PList::unsignedInteger(18446744073709551615ULL)),
+              "18446744073709551615\n");
+  const unsigned char bytes[] = {0x00, 0xff, 0x10};
+  EXPECT_EQ(writtenJSON(oo::PList(oo::Data(bytes, 3))),
+              "{\n  \"$data\": \"AP8Q\"\n}\n");
+  EXPECT_EQ(writtenJSON(oo::PList(oo::PList::Date{0.0})),
+              "{\n  \"$date\": \"2001-01-01T00:00:00Z\"\n}\n");
+}
+
+TEST(plist_json5, jsonWriterRoundTripsEveryType) {
+  const unsigned char bytes[] = {1, 2, 3, 4, 5};
+  const oo::PList tree = dict({
+      {"strings",
+       oo::PList::Array{"", "plain", "tab\there", "quote\"back\\slash",
+                        "line\nbreak", "caf\xc3\xa9", "\xf0\x9f\x98\x80",
+                        "nul\0byte"sv, "\x01\x1f\x7f"}},
+      {"numbers",
+       oo::PList::Array{0, -1, 1.0, -0.0, 2.5, 1e300, 5e-324, 0.1,
+                        oo::PList::signedInteger(INT64_MIN),
+                        oo::PList::signedInteger(INT64_MAX),
+                        oo::PList::unsignedInteger(UINT64_MAX)}},
+      {"flags", oo::PList::Array{true, false}},
+      {"data", oo::PList(oo::Data(bytes, 5))},
+      {"noData", oo::PList(oo::Data())},
+      {"date", oo::PList(oo::PList::Date{725846400.0})},
+      {"nested", dict({{"a b", oo::PList::Array{oo::PList::Array{}}},
+                       {"", 1},
+                       {"$data", 2},
+                       {"$date", oo::PList::Dict{}}})},
+  });
+  EXPECT_TRUE(roundTripsAsJSON(tree));
+  EXPECT_TRUE(roundTripsAsJSON(tree, oo::JSONNonFinite::kAsLiteral));
+  EXPECT_TRUE(roundTripsAsJSON(oo::PList::Array{}));
+  EXPECT_TRUE(roundTripsAsJSON(oo::PList("just a string")));
+  EXPECT_TRUE(roundTripsAsJSON(dict({{"$data", "AA=="}, {"b", 1}})));
+}
+
+TEST(plist_json5, jsonWriterNonFiniteReals) {
+  const oo::PList reals =
+      oo::PList::Array{std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()};
+  // Strict JSON has no number for them: strings.
+  EXPECT_EQ(writtenJSON(reals),
+              "[\n  \"Infinity\",\n  \"-Infinity\",\n  \"NaN\"\n]\n");
+  // Or the JSON5 words, which read back as the reals.
+  EXPECT_EQ(writtenJSON(reals, oo::JSONNonFinite::kAsLiteral),
+              "[\n  Infinity,\n  -Infinity,\n  NaN\n]\n");
+  std::expected<oo::PList, oo::PListError> back = oo::parseJSON5PList(
+      writtenJSON(reals, oo::JSONNonFinite::kAsLiteral));
+  EXPECT_TRUE(back.has_value() && back->isArray() && back->count() == 3);
+  if (back.has_value() && back->isArray() && back->count() == 3) {
+    const oo::PList::Array& a = *back->getIf<oo::PList::Array>();
+    EXPECT_TRUE(a[0] == oo::PList(std::numeric_limits<double>::infinity()));
+    EXPECT_TRUE(a[1] == oo::PList(-std::numeric_limits<double>::infinity()));
+    EXPECT_TRUE(a[2].getIf<double>() != nullptr &&
+             std::isnan(*a[2].getIf<double>()));
+  }
+}
+
+TEST(plist_json5, jsonWriterRefusesWhatCannotReadBack) {
+  EXPECT_EQ(writtenJSON(oo::PList()), "ERROR null cannot be written as JSON");
+  EXPECT_EQ(writtenJSON(dict({{"$data", "AA=="}})),
+              "ERROR a dict whose only entry is a string under \"$data\" "
+              "cannot be written as JSON (it would read back as data)");
+  EXPECT_EQ(writtenJSON(oo::PList::Array{dict({{"$date", "x"}})}),
+              "ERROR a dict whose only entry is a string under \"$date\" "
+              "cannot be written as JSON (it would read back as a date)");
+}
+
+TEST(plist_json5, jsonWriterWritesALoneSurrogateStringEmpty) {
+  // As the XML writer does: the string has no UTF-8 form.
+  EXPECT_EQ(writtenJSON(oo::PList(std::string("\xed\xa0\xbd"))), "\"\"\n");
+  EXPECT_EQ(writtenJSON(oo::PList::Array{"ok", "\xed\xb8\x80 lone low"}),
+              "[\n  \"ok\",\n  \"\"\n]\n");
+}
+
+TEST(plist_json5, jsonWriterWritesSinglePrecisionRealsAsFloats) {
+  const oo::PList single = oo::PList::singleReal(0.55f);
+  EXPECT_TRUE(single.isSinglePrecision());
+  EXPECT_EQ(writtenJSON(single), "0.55\n");
+  EXPECT_EQ(writtenJSON(oo::PList(static_cast<double>(0.55f))),
+              "0.550000011920929\n");
+  // Either way the float reads back.
+  std::expected<oo::PList, oo::PListError> back =
+      oo::parseJSON5PList(writtenJSON(single));
+  EXPECT_TRUE(back.has_value() && back->getIf<double>() != nullptr &&
+           static_cast<float>(*back->getIf<double>()) == 0.55f);
+  EXPECT_EQ(writtenJSON(oo::PList::singleReal(1.0f)), "1.0\n");
+}
+
+// --- a file whose name does not say what it holds (a saved game) -------------
+
+TEST(plist_json5, aSaveIsJSONOrAPropertyListByWhatItHolds) {
+  const oo::PList save = dict({{"ship_desc", "cobra3-player"},
+                               {"credits", 1000},
+                               {"fuel", 7.0},
+                               {"missions", oo::PList::Array{"a", "b"}}});
+  const auto read = [](std::string_view text, bool* json) {
+    std::expected<oo::PList, oo::PListError> r =
+        oo::parsePropertyListOrJSON(text, json);
+    return r ? *r : oo::PList();
+  };
+
+  bool asJSON = false;
+  EXPECT_TRUE(read(writtenJSON(save), &asJSON) == save);
+  EXPECT_TRUE(asJSON);
+
+  // What an older build wrote: an XML property list.
+  std::expected<oo::Data, oo::PListError> xml = oo::writeXMLPList(save);
+  EXPECT_TRUE(xml.has_value());
+  if (xml.has_value()) {
+    asJSON = true;
+    EXPECT_EQ(plist_dump::dump(read(xml->stringView(), &asJSON)),
+                plist_dump::dump(save));
+    EXPECT_TRUE(!asJSON);
+  }
+
+  // An OpenStep property list is not JSON, and reads as what it is.
+  asJSON = true;
+  const oo::PList openStep =
+      read("{ credits = 1000; ship_desc = \"cobra3-player\"; }", &asJSON);
+  EXPECT_TRUE(!asJSON);
+  EXPECT_TRUE(openStep.find("ship_desc") != nullptr &&
+           *openStep.find("ship_desc") == oo::PList("cobra3-player"));
+
+  // Neither: the property list parser's error.
+  std::expected<oo::PList, oo::PListError> bad =
+      oo::parsePropertyListOrJSON("{ credits = ");
+  EXPECT_TRUE(!bad.has_value());
+  EXPECT_TRUE(!bad.has_value() &&
+           !bad.error().message.starts_with("JSON5 parse failed"));
+  // A reading that fails still answers which reader it was.
+  asJSON = true;
+  (void)oo::parsePropertyListOrJSON("<plist", &asJSON);
+  EXPECT_TRUE(!asJSON);
 }

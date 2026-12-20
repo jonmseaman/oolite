@@ -6,27 +6,25 @@
 #include <cstring>
 #include <string>
 
-#include "oo_test.hpp"
+#include <gtest/gtest.h>
 
-OO_TEST(bundledReleaseIsTheOneTheWrapNames) {
-  OO_CHECK_EQ(yyjson_version(), static_cast<uint32_t>(0x000D00));
+TEST(yyjson_available, bundledReleaseIsTheOneTheWrapNames) {
+  EXPECT_EQ(yyjson_version(), static_cast<uint32_t>(0x000D00));
 }
 
-OO_TEST(json5ReaderAndWriterAreCompiledIn) {
+TEST(yyjson_available, json5ReaderAndWriterAreCompiledIn) {
   char text[] = "{a: 1, /* comment */ 'b': [0x10,],}";
   yyjson_doc* doc =
       yyjson_read(text, std::strlen(text), YYJSON_READ_JSON5);
-  OO_CHECK(doc != nullptr);
+  EXPECT_TRUE(doc != nullptr);
   if (doc == nullptr) return;
   yyjson_val* root = yyjson_doc_get_root(doc);
-  OO_CHECK_EQ(yyjson_get_int(yyjson_obj_get(root, "a")), 1);
+  EXPECT_EQ(yyjson_get_int(yyjson_obj_get(root, "a")), 1);
   char* written = yyjson_write(doc, 0, nullptr);
-  OO_CHECK(written != nullptr);
+  EXPECT_TRUE(written != nullptr);
   if (written != nullptr) {
-    OO_CHECK_EQ(std::string(written), std::string("{\"a\":1,\"b\":[16]}"));
+    EXPECT_EQ(std::string(written), std::string("{\"a\":1,\"b\":[16]}"));
     std::free(written);
   }
   yyjson_doc_free(doc);
 }
-
-OO_TEST_MAIN()

@@ -15,9 +15,11 @@ project(
         'debug=true',
         'b_ndebug=true',
         # Always use the bundled, patched QuickJS-ng (see third_party/quickjs-ng.wrap):
-        # an unpatched system build breaks OXPs that rely on SpiderMonkey behaviour. Google Test
-        # (third_party/gtest.wrap) is always the pinned one too, never a system package.
-        'force_fallback_for=quickjs-ng,gtest,gtest_main',
+        # an unpatched system build breaks OXPs that rely on SpiderMonkey behaviour.
+        # yyjson is bundled too (third_party/yyjson.wrap), so every platform reads JSON5
+        # with the same release. Google Test (third_party/gtest.wrap) is always the pinned
+        # one too, never a system package.
+        'force_fallback_for=quickjs-ng,yyjson,gtest,gtest_main',
     ],
 )
 

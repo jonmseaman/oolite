@@ -676,3 +676,46 @@ TEST(ResourceManager, json5FilesStandInForPlists) {
                                              std::string("AIs"),
                                              false) == std::nullopt);
 }
+
+// --- expansions that ship no property list --- A manifest and a data file as
+// .json (read as JSON5, comments and all) or .json5, with no .plist beside
+// them.
+
+TEST(ResourceManager, expansionsWithNoPropertyListLoad) {
+  namespace stdfs = std::filesystem;
+  const stdfs::path addOns = stdfs::current_path() / "AddOns";
+  WriteText(addOns / "j.oxp" / "manifest.json",
+            "{\n"
+            "  // read as JSON5\n"
+            "  identifier: 'org.test.j', \"version\": \"1.0\",\n"
+            "  required_oolite_version: '1.0', title: 'J',\n"
+            "}\n");
+  WriteText(addOns / "j.oxp" / "Config" / "oo-test-jsononly.json",
+            "{ fromJ: 1, }");
+  WriteText(addOns / "k.oxp" / "manifest.json5",
+            "{ identifier: 'org.test.k', version: '2.0', "
+            "required_oolite_version: '1.0', title: 'K' }");
+  ResourceManager::reset();
+  bool sawJ = false, sawK = false;
+  for (const std::string& path : ResourceManager::paths()) {
+    if (EndsWith(path, "j.oxp")) sawJ = true;
+    if (EndsWith(path, "k.oxp")) sawK = true;
+  }
+  EXPECT_TRUE(sawJ);
+  EXPECT_TRUE(sawK);
+
+  const oo::PList j = ResourceManager::manifestForIdentifier("org.test.j");
+  EXPECT_TRUE(j.isDict() && EndsWith(j.get<std::string>("file_path"), "j.oxp"));
+  EXPECT_TRUE(j.get<std::string>("version") == "1.0");
+  const oo::PList k = ResourceManager::manifestForIdentifier("org.test.k");
+  EXPECT_TRUE(k.isDict() && k.get<std::string>("version") == "2.0");
+
+  const oo::PList merged = ResourceManager::dictionaryFromFilesNamed(
+      "oo-test-jsononly.plist", std::string("Config"),
+      oo::ResourceMergeMode::kSmart, false);
+  EXPECT_TRUE(merged.find("fromJ") != nullptr);
+  const std::optional<std::string> found = ResourceManager::pathForFileNamed(
+      "oo-test-jsononly.plist", std::string("Config"), false);
+  EXPECT_TRUE(found.has_value() &&
+           EndsWith(*found, "j.oxp/Config/oo-test-jsononly.json"));
+}

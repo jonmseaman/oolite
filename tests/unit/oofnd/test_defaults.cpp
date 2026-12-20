@@ -484,24 +484,21 @@ TEST(defaults, synchronizeWritesTheProbedBytes) {
   put(dir / "oolite.plist", kProbeInput);
   oo::Defaults d(dir, "oolite");
   EXPECT_TRUE(d.synchronize());  // nothing changed: the file is left as it is
-  EXPECT_TRUE(contents(dir / "oolite.plist") ==
-           std::optional<std::string>(kProbeInput));
+  EXPECT_TRUE(contents(dir / "oolite.json") ==
+           std::optional<std::string>(kProbeJSON));
   d.setObject("t1", "YES");  // the same value: still nothing to write
   EXPECT_TRUE(d.synchronize());
-  EXPECT_TRUE(contents(dir / "oolite.plist") ==
-           std::optional<std::string>(kProbeInput));
+  EXPECT_TRUE(contents(dir / "oolite.json") ==
+           std::optional<std::string>(kProbeJSON));
 
   d.setObject("only", "v");
   EXPECT_TRUE(d.synchronize());
+  EXPECT_TRUE(contents(dir / "oolite.json") ==
+           std::optional<std::string>("{\n  \"only\": \"v\"," +
+                                      std::string(kProbeJSON).substr(1)));
+  // The property list the settings came from is never written.
   EXPECT_TRUE(contents(dir / "oolite.plist") ==
-           std::optional<std::string>(
-               "{\n    only = v;\n    setInteger = 123456789012;\n    t1 = "
-               "YES;\n    t10 = NO;\n    t11 = 1;\n"
-               "    t12 = 7;\n    t13 = \"2.5\";\n    t14 = 00001;\n    t15 = "
-               "Tq;\n    t16 = \"0 0 9\";\n    t2 = yes;\n"
-               "    t3 = \" 12\";\n    t4 = 0x10;\n    t5 = 12abc;\n    t6 = "
-               "true;\n    t7 = \"+5\";\n    t8 = \"-0\";\n"
-               "    t9 = \"  -3.5e1x\";\n}"));
+           std::optional<std::string>(kProbeInput));
 }
 
 TEST(defaults, synchronizeCreatesTheDirectoryAndKeepsFloatsSinglePrecision) {
@@ -515,7 +512,7 @@ TEST(defaults, synchronizeCreatesTheDirectoryAndKeepsFloatsSinglePrecision) {
   d.setDouble("gamma", 0.55f);
   d.setBool("yes", true);
   EXPECT_TRUE(d.synchronize());
-  EXPECT_TRUE(contents(dir / "oolite.plist") ==
+  EXPECT_TRUE(contents(dir / "oolite.json") ==
            std::optional<std::string>(
                "{\n  \"CustomEquipActivation\": [],\n"
                "  \"Jameson-humbletrash\": -29624,\n"
@@ -526,9 +523,9 @@ TEST(defaults, synchronizeCreatesTheDirectoryAndKeepsFloatsSinglePrecision) {
   // Until the next run the values keep their types, as NSNumbers did.
   EXPECT_EQ(d.floatForKey("volume_control"), 0.55f);
   EXPECT_TRUE(d.object("yes") == PList(true));
-  // ...and the next run reads strings.
+  // ...and the next run reads them back as numbers.
   oo::Defaults next(dir, "oolite");
-  EXPECT_TRUE(next.object("volume_control") == PList("0.55"));
+  EXPECT_TRUE(next.object("volume_control") == PList(0.55));
   EXPECT_EQ(next.floatForKey("volume_control"), 0.55f);
   EXPECT_EQ(next.integerForKey("Jameson-humbletrash"), -29624);
 }
@@ -538,13 +535,13 @@ TEST(defaults, synchronizeMergesOntoAnotherWritersFile) {
   put(dir / "oolite.json", "{ \"nums\": [\"1\"], \"only\": \"v\" }");
   oo::Defaults d(dir, "oolite");
   d.setObject("local", "mine");
-  put(dir / "oolite.plist",
-      "{ext = fromdisk; nums = 1;}");  // someone else synchronized meanwhile
+  put(dir / "oolite.json",  // someone else synchronized meanwhile
+      "{\"ext\": \"fromdisk\", \"nums\": \"1\"}");
   EXPECT_TRUE(!d.stringForKey("ext"));    // not seen before synchronize
   EXPECT_TRUE(d.synchronize());
   EXPECT_TRUE(d.stringForKey("ext") == std::optional<std::string>("fromdisk"));
   EXPECT_TRUE(!d.stringForKey("only"));
-  EXPECT_TRUE(contents(dir / "oolite.plist") ==
+  EXPECT_TRUE(contents(dir / "oolite.json") ==
            std::optional<std::string>(
                "{\n  \"ext\": \"fromdisk\",\n  \"local\": \"mine\",\n"
                "  \"nums\": \"1\"\n}\n"));
@@ -556,8 +553,11 @@ TEST(defaults, synchronizeOfAnEmptyDomainDeletesTheFile) {
   oo::Defaults d(dir, "oolite");
   d.removeObject("a");
   d.removeObject("b");
+  EXPECT_TRUE(fs::fileExists(dir / "oolite.json"));
   EXPECT_TRUE(d.synchronize());
-  EXPECT_TRUE(!fs::fileExists(dir / "oolite.plist"));
+  EXPECT_TRUE(!fs::fileExists(dir / "oolite.json"));
+  EXPECT_TRUE(contents(dir / "oolite.plist") ==
+           std::optional<std::string>("{ a = 1; b = 2; }"));
 }
 
 TEST(defaults, otherFormatsAndGarbageOnDisk) {
@@ -571,17 +571,19 @@ TEST(defaults, otherFormatsAndGarbageOnDisk) {
   EXPECT_TRUE(x.boolForKey("b"));
   x.setObject("only", "v");
   EXPECT_TRUE(x.synchronize());
-  EXPECT_TRUE(contents(dir / "oolite.plist") ==
+  EXPECT_TRUE(contents(dir / "oolite.json") ==
            std::optional<std::string>(
                "{\n  \"b\": true,\n  \"only\": \"v\",\n  \"r\": 2.5\n}\n"));
-  OO_CHECK(contents(dir / "oolite.plist") == std::optional<std::string>(xml));
+  EXPECT_TRUE(contents(dir / "oolite.plist") == std::optional<std::string>(xml));
 
-  OO_CHECK(fs::removeItem(dir / "oolite.json"));
+  EXPECT_TRUE(fs::removeItem(dir / "oolite.json"));
   put(dir / "oolite.plist", "{a = ;");
   oo::Defaults g(dir, "oolite");
   EXPECT_TRUE(!g.object("a"));
   g.setObject("only", "v");
   EXPECT_TRUE(g.synchronize());
+  EXPECT_TRUE(contents(dir / "oolite.json") ==
+           std::optional<std::string>("{\n  \"only\": \"v\"\n}\n"));
   EXPECT_TRUE(contents(dir / "oolite.plist") ==
-           std::optional<std::string>("{\n    only = v;\n}"));
+           std::optional<std::string>("{a = ;"));
 }

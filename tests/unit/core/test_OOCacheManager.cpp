@@ -210,7 +210,7 @@ TEST(OOCacheManager, flushWritesAndReloadReads) {
     EXPECT_TRUE(gTasksPerformed == 1);
     EXPECT_TRUE(stdfs::exists(CacheFile()));
     const std::string text = CacheFileText();
-    EXPECT_TRUE(text.find("<plist") != std::string::npos);
+    EXPECT_TRUE(oo::parseJSON5PList(text).has_value());
     EXPECT_TRUE(text.find("9.9.9-test") != std::string::npos);
     EXPECT_TRUE(text.find("kept") != std::string::npos);
     // Waiting again, with no write under way, does nothing.

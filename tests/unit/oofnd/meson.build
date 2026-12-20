@@ -97,12 +97,13 @@ test('test_yyjson_available',
     executable(
         'oofnd_test_yyjson_available',
         'test_yyjson_available.cpp',
-        dependencies: [oofnd_dep, oofnd_yyjson_dep],
+        dependencies: [oofnd_dep, oofnd_yyjson_dep, gtest_main_dep],
         override_options: oofnd_override_options,
         install: false,
     ),
     suite: ['oofnd', 'oofnd-plist'],
     timeout: 60,
+    protocol: 'gtest',
 )
 
 # Tests of what is left of the Foundation-free floor (oofnd/objc), linking neither libobjc2 nor

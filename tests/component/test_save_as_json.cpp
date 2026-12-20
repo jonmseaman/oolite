@@ -9,10 +9,11 @@
 #include <optional>
 #include <string>
 
+#include <gtest/gtest.h>
+
 #include "PListParsing.h"
 #include "PlayerEntity.h"
 #include "oo_component.hpp"
-#include "oo_test.hpp"
 #include "oofnd/Data.hpp"
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/PListJSON5.hpp"
@@ -29,11 +30,11 @@ std::optional<std::string> Contents(const std::filesystem::path& file) {
 
 }  // namespace
 
-OO_TEST(a_saved_game_is_json_and_loads_back) {
+TEST(save_as_json, a_saved_game_is_json_and_loads_back) {
   // Given a new commander, docked (loaded from the scenario's XML save)
   Game game = Game::docked(20260910);
   PlayerEntity* player = game.player();
-  OO_CHECK(player != nullptr && player->isDocked());
+  EXPECT_TRUE(player != nullptr && player->isDocked());
   if (player == nullptr) return;
 
   // When the game is saved
@@ -43,19 +44,19 @@ OO_TEST(a_saved_game_is_json_and_loads_back) {
 
   // Then the file is JSON holding the commander
   const std::optional<std::string> text = Contents(first);
-  OO_CHECK(text.has_value() && text->starts_with("{\n  \""));
+  EXPECT_TRUE(text.has_value() && text->starts_with("{\n  \""));
   if (!text.has_value()) return;
   const std::expected<oo::PList, oo::PListError> json =
       oo::parseJSON5PList(*text);
-  OO_CHECK(json.has_value() && json->isDict() &&
+  EXPECT_TRUE(json.has_value() && json->isDict() &&
            json->find("ship_desc") != nullptr);
   // And the game's own loader reads it as the same tree
   const oo::PList loaded = oo::PropertyListFromFile(first.generic_string());
-  OO_CHECK(json.has_value() && loaded == *json);
+  EXPECT_TRUE(json.has_value() && loaded == *json);
 
   // When that save is loaded
-  OO_CHECK(player->loadPlayerFromFile(first.generic_string(), false));
-  OO_CHECK(player->isDocked());
+  EXPECT_TRUE(player->loadPlayerFromFile(first.generic_string(), false));
+  EXPECT_TRUE(player->isDocked());
   // And saved again
   const std::filesystem::path second =
       Game::scratchDirectory() / "second.oolite-save";
@@ -63,8 +64,8 @@ OO_TEST(a_saved_game_is_json_and_loads_back) {
 
   // Then nothing was lost on the way: the two files are the same
   const std::optional<std::string> again = Contents(second);
-  OO_CHECK(again.has_value());
-  OO_CHECK(again == text);
+  EXPECT_TRUE(again.has_value());
+  EXPECT_TRUE(again == text);
 
   OO_COMPONENT_CHECK_NO_ERRORS(game);
 }

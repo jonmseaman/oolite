@@ -297,3 +297,56 @@ TEST(OOFileScannerVerifierStage, scannerFacade) {
     std::filesystem::remove_all(base);
   }
 }
+
+// Asked for <name>.plist, the scanner answers with the <name>.json5 or
+// <name>.json the game would load under that name.
+TEST(OOFileScannerVerifierStage, jsonFilesAnswerForPlistNames) {
+  {
+    const std::string base = MakeOXP();
+    WriteFile(std::filesystem::path(base) / "Config" / "equipment.json5",
+              "{ five: 5 }");
+    WriteFile(std::filesystem::path(base) / "Config" / "demoships.json",
+              "// read as JSON5\n{ plain: 1, }");
+    WriteFile(std::filesystem::path(base) / "Config" / "broken.json", "{");
+    oo::OXPVerifier* verifier = MakeVerifier(base);
+    // Asking for the scanner by name is what registers it.
+    EXPECT_TRUE(oo::FileScannerVerifierStage::nameForDependencyForVerifier(
+                 verifier) == std::optional<std::string>("Scanning files"));
+    oo::FileScannerVerifierStage* scanner = ScannerOf(verifier);
+    EXPECT_TRUE(scanner != nullptr);
+    if (scanner != nullptr) {
+      scanner->run();
+
+      EXPECT_TRUE(
+          scanner->fileExists("equipment.plist", "Config", "a test", false));
+      EXPECT_TRUE(
+          scanner->fileExists("demoships.plist", "Config", "a test", false));
+      EXPECT_TRUE(
+          !scanner->fileExists("missing.plist", "Config", "a test", false));
+      EXPECT_TRUE(scanner->pathForPList("equipment.plist", "Config", std::nullopt,
+                                     false) ==
+               std::optional<std::string>(base + "/Config/equipment.json5"));
+      EXPECT_TRUE(scanner->pathForPList("demoships.plist", "Config", std::nullopt,
+                                     false) ==
+               std::optional<std::string>(base + "/Config/demoships.json"));
+      // A property list is found as before, and so is any other file.
+      EXPECT_TRUE(scanner->pathForPList("shipdata.plist", "Config", std::nullopt,
+                                     false) ==
+               std::optional<std::string>(base + "/Config/shipdata.plist"));
+      EXPECT_TRUE(scanner->pathForPList("FOO.png", "Textures", std::nullopt,
+                                     false) ==
+               std::optional<std::string>(base + "/textures/Foo.PNG"));
+
+      EXPECT_TRUE(
+          scanner->plistNamed("equipment.plist", "Config", std::nullopt, false)
+              .find("five") != nullptr);
+      EXPECT_TRUE(
+          scanner->plistNamed("demoships.plist", "Config", std::nullopt, false)
+              .find("plain") != nullptr);
+      EXPECT_TRUE(
+          scanner->plistNamed("broken.plist", "Config", std::nullopt, false)
+              .isNull());  // logs the parse error
+    }
+    std::filesystem::remove_all(base);
+  }
+}

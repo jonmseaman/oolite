@@ -81,6 +81,12 @@ modules:
         sha256: 28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
         dest: third_party/packagecache
         dest-filename: quickjs-ng-0.18.0.tar.gz
+      # yyjson, the JSON reader (third_party/yyjson.wrap), the same way.
+      - type: file
+        url: https://github.com/ibireme/yyjson/archive/refs/tags/0.13.0.tar.gz
+        sha256: 34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae
+        dest: third_party/packagecache
+        dest-filename: yyjson-0.13.0.tar.gz
       # Google Test (third_party/gtest.wrap), for the C++ component tests the build runs in the
       # sandbox: its tarball and WrapDB's meson overlay, both read from the packagecache.
       - type: file
