@@ -89,6 +89,19 @@ foreach t : oofnd_plist_tests
     test(t, exe, suite: ['oofnd', 'oofnd-plist'], timeout: 60)
 endforeach
 
+# The bundled yyjson (subprojects/yyjson.wrap) is the release the wrap names.
+test('test_yyjson_available',
+    executable(
+        'oofnd_test_yyjson_available',
+        'test_yyjson_available.cpp',
+        dependencies: [oofnd_dep, oofnd_yyjson_dep],
+        override_options: oofnd_override_options,
+        install: false,
+    ),
+    suite: ['oofnd', 'oofnd-plist'],
+    timeout: 60,
+)
+
 # Tests of what is left of the Foundation-free floor (oofnd/objc), linking neither libobjc2 nor
 # gnustep-base, which the executables' import tables show.
 oofnd_objc_tests = [

@@ -14,7 +14,9 @@ project(
         'b_ndebug=true',
         # Always use the bundled, patched QuickJS-ng (see subprojects/quickjs-ng.wrap):
         # an unpatched system build breaks OXPs that rely on SpiderMonkey behaviour.
-        'force_fallback_for=quickjs-ng',
+        # yyjson is bundled too (subprojects/yyjson.wrap), so every platform reads JSON5
+        # with the same release.
+        'force_fallback_for=quickjs-ng,yyjson',
     ],
 )
 

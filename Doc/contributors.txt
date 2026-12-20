@@ -78,6 +78,7 @@ libpng: Glenn Randers-Pehrson, Andreas Dilger, Guy Eric Schalnat
 SDL - Simple DirectMedia Layer: Sam Lantinga and contributors.
 SpiderMonkey: Brendan Eich et al, Mozilla Foundation.
 QuickJS-ng: Fabrice Bellard, Charlie Gordon, Ben Noordhuis, Saúl Ibarra Corretgé, and contributors
+yyjson: YaoYuan and contributors
 LibOgg/LibVorbis: Xiph.Org Foundation.
 MiniZip: Gilles Vollant, Mathias Svensson and others
 

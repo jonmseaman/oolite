@@ -25,6 +25,9 @@ oofnd_icu_dep = [dependency('icu-uc', required: true, include_type: 'system'),
                  dependency('icu-i18n', required: true, include_type: 'system')]
 # libcurl: oofnd/Http.hpp fetches http(s) with it on every platform.
 oofnd_curl_dep = dependency('libcurl', required: true, include_type: 'system')
+# yyjson: oofnd/PListJSON5.cpp reads JSON5 and writes JSON with it. Always the bundled release
+# (subprojects/yyjson.wrap), whatever a system has installed.
+oofnd_yyjson_dep = subproject('yyjson').get_variable('yyjson_dep')
 oofnd_dep = declare_dependency(include_directories: oofnd_inc, dependencies: oofnd_icu_dep + [oofnd_curl_dep])
 
 # oofnd/objc's C++ support, OORaiseException (Exception.cpp) and OOCAssert's failure path (no unit is
