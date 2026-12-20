@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <string>
 
-#include "OOCacheManager.h"
+#include "CacheManager.h"
 #include "oo_component.hpp"
 #include "oo_test.hpp"
 #include "oofnd/Data.hpp"
@@ -21,7 +21,7 @@ using oo::component::Game;
 OO_TEST(the_data_cache_is_written_as_json) {
   // Given a running game, whose start filled the cache
   Game game = Game::scenario(20260910);
-  OOCacheManager* cache = OOCacheManager::sharedCache();
+  oo::CacheManager* cache = oo::CacheManager::sharedCache();
   OO_CHECK(cache != nullptr);
   if (cache == nullptr) return;
   const std::filesystem::path directory =

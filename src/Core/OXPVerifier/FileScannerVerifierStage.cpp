@@ -140,7 +140,7 @@ bool oo::FileScannerVerifierStage::fileExists(
 // expansion's <name>.json5, else its <name>.plist, else its <name>.json
 // (oofnd/PListFile.hpp), else a built-in one. Any other name is looked up as
 // it is.
-std::optional<std::string> OOFileScannerVerifierStage::pathForPList(
+std::optional<std::string> oo::FileScannerVerifierStage::pathForPList(
     const std::optional<std::string>& file,
     const std::optional<std::string>& folder,
     const std::optional<std::string>& context, bool checkBuiltIn) {

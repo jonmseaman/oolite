@@ -290,7 +290,9 @@ class Prepared {
   }
 
   char* data() noexcept { return buffer_.data(); }
+
   const char* data() const noexcept { return buffer_.data(); }
+
   std::size_t length() const noexcept { return length_; }
 
   // Where in the source the byte at `offset` of this text came from.
@@ -415,6 +417,7 @@ class Converter {
     }
     return std::nullopt;
   }
+
   // In-situ strings point into the buffer, one past their opening quote.
   std::nullopt_t failAtString(yyjson_val* str, std::string_view reason) {
     if (!failed_) {
@@ -450,6 +453,7 @@ class Converter {
   static std::string_view rawOf(yyjson_val* v) {
     return {yyjson_get_raw(v), yyjson_get_len(v)};
   }
+
   // An integer that fits 64 bits stays an integer (hex with leading zeros
   // comes this way); anything larger is a real.
   static PList bigNumber(std::string_view raw) {
@@ -614,7 +618,7 @@ class JSONBuilder {
         return tagged("$data", base64);
       }
       case PList::Type::kDate: {
-        long y;
+        std::int64_t y;
         int mo, d, h, mi, s;
         plist_detail::breakDate(v.getIf<PList::Date>()->sinceReferenceDate, y,
                                 mo, d, h, mi, s);

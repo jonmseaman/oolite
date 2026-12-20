@@ -80,8 +80,10 @@ bool FirstShadowingBy(const std::string& source) {
 
 }  // namespace
 
-// A <name>.json5 beside <name>.plist is read instead of it, and a .json5 path
-// is read as JSON5 (oofnd/PListFile.hpp).
+// A <name>.json5 beside <name>.plist is read instead of it, a <name>.json is
+// read where there is neither, and a .json5 or .json path is read as JSON5
+// (oofnd/PListFile.hpp). A file under any other name is JSON or a property
+// list, told apart by what it holds.
 namespace oo {
 
 oo::PList PropertyListFromFile(const std::string& path) {
@@ -108,7 +110,25 @@ oo::PList PropertyListFromFile(const std::string& path) {
     result = std::move(load.plist);
   } else if (load.plistData.has_value()) {
     // ...and parse it
-    result = PropertyListFromData(load.plistData, path);
+    if (oo::json5PathFor(path).has_value()) {
+      result = PropertyListFromData(load.plistData, path);
+    } else {
+      // Not a .plist by name (a saved game): JSON, or the property list an
+      // older build wrote. Only when neither reads does the property list
+      // parser report, through PropertyListFromData.
+      bool readAsJSON = false;
+      std::expected<oo::PList, oo::PListError> parsed =
+          oo::parsePropertyListOrJSON(load.plistData->stringView(),
+                                      &readAsJSON);
+      if (parsed && readAsJSON) {
+        if (UNIVERSE != nullptr) {
+          OO_LOG("plist.information", "Parsing {} as JSON.", path);
+        }
+        result = std::move(*parsed);
+      } else {
+        result = PropertyListFromData(load.plistData, path);
+      }
+    }
   }
   // Non-existent file is not an error.
 

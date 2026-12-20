@@ -711,7 +711,7 @@ OO_TEST(expansionsWithNoPropertyListLoad) {
 
   const oo::PList merged = ResourceManager::dictionaryFromFilesNamed(
       "oo-test-jsononly.plist", std::string("Config"),
-      OOResourceMergeMode::kSmart, false);
+      oo::ResourceMergeMode::kSmart, false);
   OO_CHECK(merged.find("fromJ") != nullptr);
   const std::optional<std::string> found = ResourceManager::pathForFileNamed(
       "oo-test-jsononly.plist", std::string("Config"), false);

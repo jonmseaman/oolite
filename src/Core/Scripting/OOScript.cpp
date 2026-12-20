@@ -120,7 +120,10 @@ OOScript::worldScriptsAtPath(const std::string& path) {
   // for script.plist, as for any property list: oofnd/PListFile.hpp).
   if (!result.has_value()) {
     filePath = oo::str::appendingPathComponent(path, "script.plist");
-    if (oo::OxzFileExistsAtPath(filePath)) {
+    const std::optional<std::string> found =
+        oo::existingPListPath(filePath, oo::OxzFileExistsAtPath);
+    if (found.has_value()) {
+      filePath = *found;
       oo::StandardsDeprecated(
           std::format("Legacy script {} is deprecated", filePath));
       if (!oo::EnforceStandards()) {

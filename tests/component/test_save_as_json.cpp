@@ -9,7 +9,7 @@
 #include <optional>
 #include <string>
 
-#include "OOPListParsing.h"
+#include "PListParsing.h"
 #include "PlayerEntity.h"
 #include "oo_component.hpp"
 #include "oo_test.hpp"
@@ -50,7 +50,7 @@ OO_TEST(a_saved_game_is_json_and_loads_back) {
   OO_CHECK(json.has_value() && json->isDict() &&
            json->find("ship_desc") != nullptr);
   // And the game's own loader reads it as the same tree
-  const oo::PList loaded = OOPropertyListFromFile(first.generic_string());
+  const oo::PList loaded = oo::PropertyListFromFile(first.generic_string());
   OO_CHECK(json.has_value() && loaded == *json);
 
   // When that save is loaded

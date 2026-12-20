@@ -502,13 +502,16 @@ class Defaults {
 
   const std::string& domainName() const noexcept { return domainName_; }
 
+  // The file a domain is kept in.
   fs::Path domainPath(std::string_view domain) const {
     return directory_ / fs::pathFromUTF8(std::string(domain) + ".json");
   }
+
   // The file it was kept in before, read where there is no .json.
   fs::Path propertyListPath(std::string_view domain) const {
     return directory_ / fs::pathFromUTF8(std::string(domain) + ".plist");
   }
+
   const Migration& migration() const noexcept { return migration_; }
 
   // --- reading (the search list)

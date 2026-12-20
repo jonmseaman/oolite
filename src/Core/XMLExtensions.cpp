@@ -31,7 +31,33 @@ MA 02110-1301, USA.
 #include "oofnd/PListJSON5.hpp"
 #include "oofnd/PListWriting.hpp"
 
+namespace {
+
+std::expected<void, std::string> WriteDataToFile(const oo::Data& data,
+                                                 const std::string& path) {
+  if (!oo::fs::writeFile(oo::fs::pathFromUTF8(path), data,
+                         oo::fs::WriteMode::kAtomic)) {
+    return std::unexpected("could not write data to " + path + ".");
+  }
+  return {};
+}
+
+}  // namespace
+
 namespace oo {
+
+std::expected<void, std::string> WriteJSONPListToFile(const oo::PList& plist,
+                                                      const std::string& path) {
+  // Infinity and NaN as the JSON5 words, so that every real reads back as the
+  // real it was.
+  const std::expected<oo::Data, oo::PListError> data =
+      oo::writeJSONPList(plist, oo::JSONNonFinite::kAsLiteral);
+  if (!data) {
+    return std::unexpected("could not convert property list to JSON: " +
+                           data.error().description());
+  }
+  return WriteDataToFile(*data, path);
+}
 
 std::expected<void, std::string> WriteXMLPListToFile(const oo::PList& plist,
                                                      const std::string& path) {
@@ -41,12 +67,7 @@ std::expected<void, std::string> WriteXMLPListToFile(const oo::PList& plist,
                            data.error().description());
   }
 
-  if (!oo::fs::writeFile(oo::fs::pathFromUTF8(path), *data,
-                         oo::fs::WriteMode::kAtomic)) {
-    return std::unexpected("could not write data to " + path + ".");
-  }
-
-  return {};
+  return WriteDataToFile(*data, path);
 }
 
 }  // namespace oo

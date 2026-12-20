@@ -49,4 +49,11 @@ namespace oo {
 std::expected<void, std::string> WriteXMLPListToFile(const oo::PList& plist,
                                                      const std::string& path);
 
+// Writes a property list to a file as JSON (oo::writeJSONPList), atomically.
+// oo::PropertyListFromFile reads the file back as the same property list. On
+// failure the error is "could not convert property list to JSON: <reason>" or
+// "could not write data to <path>."
+std::expected<void, std::string> WriteJSONPListToFile(const oo::PList& plist,
+                                                      const std::string& path);
+
 }  // namespace oo

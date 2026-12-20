@@ -307,11 +307,11 @@ OO_TEST(jsonFilesAnswerForPlistNames) {
     WriteFile(std::filesystem::path(base) / "Config" / "demoships.json",
               "// read as JSON5\n{ plain: 1, }");
     WriteFile(std::filesystem::path(base) / "Config" / "broken.json", "{");
-    OOOXPVerifier* verifier = MakeVerifier(base);
+    oo::OXPVerifier* verifier = MakeVerifier(base);
     // Asking for the scanner by name is what registers it.
-    OO_CHECK(OOFileScannerVerifierStage::nameForDependencyForVerifier(
+    OO_CHECK(oo::FileScannerVerifierStage::nameForDependencyForVerifier(
                  verifier) == std::optional<std::string>("Scanning files"));
-    OOFileScannerVerifierStage* scanner = ScannerOf(verifier);
+    oo::FileScannerVerifierStage* scanner = ScannerOf(verifier);
     OO_CHECK(scanner != nullptr);
     if (scanner != nullptr) {
       scanner->run();

@@ -892,7 +892,7 @@ void PlayerEntity::writePlayerToPath(const std::string& path) {
     errDesc = "could not construct commander data dictionary.";
   } else {
     const std::expected<void, std::string> written =
-        oo::WriteXMLPListToFile(dict, path);
+        oo::WriteJSONPListToFile(dict, path);
     didSave = written.has_value();
     if (!didSave) errDesc = written.error();
   }
