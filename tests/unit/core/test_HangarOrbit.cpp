@@ -9,9 +9,15 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <numbers>
 
 #include "HangarOrbit.h"
 #include "Maths.h"
+
+// The test links the whole game but main, which defines the debug flags.
+#ifndef NDEBUG
+uint32_t gDebugFlags = 0;
+#endif
 
 namespace {
 
@@ -77,7 +83,7 @@ TEST(HangarOrbit, positiveYawSwingsTheCameraTowardHangarPlusX) {
 
 TEST(HangarOrbit, halfTurnOfYawLooksFromTheOtherSide) {
   oo::HangarOrbit orbit = Level(10.0f);
-  orbit.yaw = static_cast<float>(M_PI);
+  orbit.yaw = static_cast<float>(std::numbers::pi);
   ExpectNear(orbit.ToView(make_vector(0.0f, 0.0f, 1.0f)),
              make_vector(0.0f, 0.0f, 9.0f));
   ExpectNear(orbit.ToView(make_vector(1.0f, 0.0f, 0.0f)),
@@ -88,9 +94,9 @@ TEST(HangarOrbit, dragAcrossTheWholeScreenIsOneTurn) {
   // The virtual joystick spans about -0.5..0.5, so a full-width drag is 1.0.
   oo::HangarOrbit orbit = Level(10.0f);
   orbit.ApplyDrag(1.0f, 0.0f);
-  EXPECT_NEAR(orbit.yaw, 2.0f * static_cast<float>(M_PI), kTolerance);
+  EXPECT_NEAR(orbit.yaw, 2.0f * static_cast<float>(std::numbers::pi), kTolerance);
   orbit.ApplyDrag(-0.25f, 0.0f);
-  EXPECT_NEAR(orbit.yaw, 1.5f * static_cast<float>(M_PI), kTolerance);
+  EXPECT_NEAR(orbit.yaw, 1.5f * static_cast<float>(std::numbers::pi), kTolerance);
 }
 
 TEST(HangarOrbit, pitchStopsAtBothLimits) {
@@ -101,7 +107,7 @@ TEST(HangarOrbit, pitchStopsAtBothLimits) {
   EXPECT_EQ(orbit.pitch, oo::HangarOrbit::kMinPitch);
   EXPECT_LT(oo::HangarOrbit::kMinPitch, 0.0f);
   EXPECT_GT(oo::HangarOrbit::kMaxPitch, 0.0f);
-  EXPECT_LT(oo::HangarOrbit::kMaxPitch, static_cast<float>(M_PI_2));
+  EXPECT_LT(oo::HangarOrbit::kMaxPitch, static_cast<float>(std::numbers::pi / 2));
 }
 
 TEST(HangarOrbit, zoomStopsAtBothLimits) {
