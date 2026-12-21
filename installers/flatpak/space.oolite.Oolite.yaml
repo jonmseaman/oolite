@@ -73,11 +73,23 @@ modules:
         url: https://github.com/OoliteProject/oolite.git
         tag: "1.92.1.0"
         commit: dd117d31c2f0e756d478e64584120d3d5cbf64d8
-      # QuickJS-ng, the JS engine, is a meson subproject (subprojects/quickjs-ng.wrap) linked
+      # QuickJS-ng, the JS engine, is a meson subproject (third_party/quickjs-ng.wrap) linked
       # statically into oolite. The flatpak build is offline, so its wrap tarball is fetched here
       # and placed where meson's subproject packagecache looks for it.
       - type: file
         url: https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz
         sha256: 28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
-        dest: subprojects/packagecache
+        dest: third_party/packagecache
         dest-filename: quickjs-ng-0.18.0.tar.gz
+      # Google Test (third_party/gtest.wrap), for the C++ component tests the build runs in the
+      # sandbox: its tarball and WrapDB's meson overlay, both read from the packagecache.
+      - type: file
+        url: https://github.com/google/googletest/archive/refs/tags/v1.18.0.tar.gz
+        sha256: 6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5
+        dest: third_party/packagecache
+        dest-filename: googletest-1.18.0.tar.gz
+      - type: file
+        url: https://wrapdb.mesonbuild.com/v2/gtest_1.18.0-1/get_patch
+        sha256: a51d48aa7a48fc666026f247f72c03d1629a145a89ae8a518825f189a52ace5d
+        dest: third_party/packagecache
+        dest-filename: gtest_1.18.0-1_patch.zip

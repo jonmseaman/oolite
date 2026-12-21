@@ -14,13 +14,15 @@
 	category answers the engine. Run: tests/run.sh unit
 */
 
+#include <gtest/gtest.h>
+
 #include "EntityManualRefs.h"  // the tests' manual references
-#include "OOColor.h"
+#include "Color.h"
 #include "OOJSEngineCore.h"
-#include "OOStellarBody.h"
+#include "StellarBody.h"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 
 
 // MARK: The classes, as far as the binding sees them ----------------------------------------------
@@ -46,17 +48,19 @@ public:
 /*	A planet whose radius is 99 raises from radius(), one whose radius is 98 throws a C++ exception,
 	so the test sees what an exception under a native becomes.
 */
-class OOPlanetEntity : public Entity
+namespace oo {
+
+class PlanetEntity : public Entity
 {
 public:
-	OOStellarBodyType planetType();
+	StellarBodyType planetType();
 	double radius();
 	std::optional<std::string> name();
 	void setName(const std::optional<std::string> &name);
-	OOColor *airColor();
-	void setAirColor(OOColor *newColor);
-	OOColor *illuminationColor();
-	void setIlluminationColor(OOColor *newColor);
+	oo::Color *airColor();
+	void setAirColor(oo::Color *newColor);
+	oo::Color *illuminationColor();
+	void setIlluminationColor(oo::Color *newColor);
 	float airColorMixRatio();
 	void setAirColorMixRatio(float newRatio);
 	float airDensity();
@@ -74,11 +78,11 @@ public:
 	std::optional<std::string> jsClassName() override;
 	bool isVisibleToScripts() override;
 
-	OOStellarBodyType _type = (OOStellarBodyType)0;
+	StellarBodyType _type = (StellarBodyType)0;
 	double _radius = 0;
 	std::optional<std::string> _name;
-	std::shared_ptr<OOColor> _airColor;
-	std::shared_ptr<OOColor> _illuminationColor;
+	std::shared_ptr<oo::Color> _airColor;
+	std::shared_ptr<oo::Color> _illuminationColor;
 	float _airColorMixRatio = 0;
 	float _airDensity = 0;
 	bool _hasAtmosphere = false;
@@ -87,6 +91,9 @@ public:
 	Vector _terminatorThresholdVector = {};
 	int _textureLoads = 0;
 };
+
+}  // namespace oo
+
 
 
 // The root's facade: the planet's object (the C++ part first, where oo::ToCxx
@@ -120,7 +127,7 @@ class Universe : public oo::Object
 public:
 	OO_UNIVERSE_STAND_IN_VIRTUAL_MEMBERS
 
-	OOPlanetEntity *_planet;
+	oo::PlanetEntity *_planet;
 
 
 };
@@ -128,12 +135,11 @@ public:
 class FakeUniverse : public Universe
 {
 public:
-	::OOPlanetEntity *planet() override	{ return _planet; }
+	::oo::PlanetEntity *planet() override	{ return _planet; }
 };
 
 #include "OOJSPlanet.h"
 
-#include "oo_test.hpp"
 
 #include <cstdarg>
 #include <cstdint>
@@ -163,28 +169,28 @@ std::optional<std::string> Entity::jsClassName()  { return std::string("Entity")
 bool Entity::isVisibleToScripts()  { return false; }
 // The orientation the object's -normalOrientation and -setOrientation: answered and set.
 Quaternion Entity::normalOrientation()  { return TestObjectOf(this)->_orientation; }
-void OOPlanetEntity::setOrientation(Quaternion quat)  { TestObjectOf(this)->_orientation = quat; }
+void oo::PlanetEntity::setOrientation(Quaternion quat)  { TestObjectOf(this)->_orientation = quat; }
 
 
-OOStellarBodyType OOPlanetEntity::planetType()  { return _type; }
-std::optional<std::string> OOPlanetEntity::name()  { return _name; }
-void OOPlanetEntity::setName(const std::optional<std::string> &name)  { _name = name; }
-OOColor *OOPlanetEntity::airColor()  { return _airColor.get(); }
-void OOPlanetEntity::setAirColor(OOColor *newColor)  { _airColor = oo::share(newColor); }
-OOColor *OOPlanetEntity::illuminationColor()  { return _illuminationColor.get(); }
-void OOPlanetEntity::setIlluminationColor(OOColor *newColor)  { _illuminationColor = oo::share(newColor); }
-float OOPlanetEntity::airColorMixRatio()  { return _airColorMixRatio; }
-void OOPlanetEntity::setAirColorMixRatio(float newRatio)  { _airColorMixRatio = newRatio; }
-float OOPlanetEntity::airDensity()  { return _airDensity; }
-void OOPlanetEntity::setAirDensity(float newDensity)  { _airDensity = newDensity; }
-bool OOPlanetEntity::hasAtmosphere()  { return _hasAtmosphere; }
-std::optional<std::string> OOPlanetEntity::textureFileName()  { return _texture; }
-double OOPlanetEntity::rotationalVelocity()  { return _rotationalVelocity; }
-void OOPlanetEntity::setRotationalVelocity(double v)  { _rotationalVelocity = v; }
-Vector OOPlanetEntity::terminatorThresholdVector()  { return _terminatorThresholdVector; }
-void OOPlanetEntity::setTerminatorThresholdVector(Vector v)  { _terminatorThresholdVector = v; }
+oo::StellarBodyType oo::PlanetEntity::planetType()  { return _type; }
+std::optional<std::string> oo::PlanetEntity::name()  { return _name; }
+void oo::PlanetEntity::setName(const std::optional<std::string> &name)  { _name = name; }
+oo::Color *oo::PlanetEntity::airColor()  { return _airColor.get(); }
+void oo::PlanetEntity::setAirColor(oo::Color *newColor)  { _airColor = oo::share(newColor); }
+oo::Color *oo::PlanetEntity::illuminationColor()  { return _illuminationColor.get(); }
+void oo::PlanetEntity::setIlluminationColor(oo::Color *newColor)  { _illuminationColor = oo::share(newColor); }
+float oo::PlanetEntity::airColorMixRatio()  { return _airColorMixRatio; }
+void oo::PlanetEntity::setAirColorMixRatio(float newRatio)  { _airColorMixRatio = newRatio; }
+float oo::PlanetEntity::airDensity()  { return _airDensity; }
+void oo::PlanetEntity::setAirDensity(float newDensity)  { _airDensity = newDensity; }
+bool oo::PlanetEntity::hasAtmosphere()  { return _hasAtmosphere; }
+std::optional<std::string> oo::PlanetEntity::textureFileName()  { return _texture; }
+double oo::PlanetEntity::rotationalVelocity()  { return _rotationalVelocity; }
+void oo::PlanetEntity::setRotationalVelocity(double v)  { _rotationalVelocity = v; }
+Vector oo::PlanetEntity::terminatorThresholdVector()  { return _terminatorThresholdVector; }
+void oo::PlanetEntity::setTerminatorThresholdVector(Vector v)  { _terminatorThresholdVector = v; }
 
-bool OOPlanetEntity::setUpPlanetFromTexture(const std::optional<std::string> &fileName)
+bool oo::PlanetEntity::setUpPlanetFromTexture(const std::optional<std::string> &fileName)
 {
 	_textureLoads++;
 	if (!fileName.has_value() || *fileName == "missing.png")  return false;
@@ -192,24 +198,24 @@ bool OOPlanetEntity::setUpPlanetFromTexture(const std::optional<std::string> &fi
 	return true;
 }
 
-double OOPlanetEntity::radius()
+double oo::PlanetEntity::radius()
 {
-	if (_radius == 99)  OORaiseException(OOInvalidArgumentException, "radius %s", "boom");
+	if (_radius == 99)  oo::RaiseException(oo::InvalidArgumentException, "radius %s", "boom");
 	if (_radius == 98)  throw std::runtime_error("cxx boom");
 	return _radius;
 }
 
 
 // The binding's category, as the C++ class's overrides answer it.
-JSClassID OOPlanetEntity::jsClassID()  { return ::JSPlanetClassID(); }
-std::optional<std::string> OOPlanetEntity::jsClassName()  { return ::OOJSPlanetJSClassName(this); }
-bool OOPlanetEntity::isVisibleToScripts()  { return ::OOJSPlanetIsVisibleToScripts(this); }
+JSClassID oo::PlanetEntity::jsClassID()  { return ::JSPlanetClassID(); }
+std::optional<std::string> oo::PlanetEntity::jsClassName()  { return ::OOJSPlanetJSClassName(this); }
+bool oo::PlanetEntity::isVisibleToScripts()  { return ::OOJSPlanetIsVisibleToScripts(this); }
 
 
 // A new C++ planet and its object (as in the game); the object owns it.
-OOPlanetEntity *NewPlanet()
+oo::PlanetEntity *NewPlanet()
 {
-	std::shared_ptr<OOPlanetEntity> planet = oo::makeShared<OOPlanetEntity>();
+	std::shared_ptr<oo::PlanetEntity> planet = oo::makeShared<oo::PlanetEntity>();
 	TestEntityObject *object = oo::test::NewRetained<TestEntityObject>();
 	object->_cxxEntity = planet;
 	planet->_object = object;
@@ -383,12 +389,11 @@ bool VectorToJSValue(JSContext *context, Vector vector, JSValue *outValue)
 }
 
 
-bool JSValueToVector(JSContext *context, JSValueConst value, Vector *outVector)
+std::optional<Vector> JSValueToVector(JSContext *context, JSValueConst value)
 {
 	double v[3] = {};
-	if (!JSValueToNumbers(context, value, v, 3))  return false;
-	*outVector = make_vector(v[0], v[1], v[2]);
-	return true;
+	if (!JSValueToNumbers(context, value, v, 3))  return std::nullopt;
+	return make_vector(v[0], v[1], v[2]);
 }
 
 
@@ -440,12 +445,11 @@ bool QuaternionToJSValue(JSContext *context, Quaternion quaternion, JSValue *out
 }
 
 
-bool JSValueToQuaternion(JSContext *context, JSValueConst value, Quaternion *outQuaternion)
+std::optional<Quaternion> JSValueToQuaternion(JSContext *context, JSValueConst value)
 {
 	double q[4] = {};
-	if (!JSValueToNumbers(context, value, q, 4))  return false;
-	*outQuaternion = make_quaternion(q[0], q[1], q[2], q[3]);
-	return true;
+	if (!JSValueToNumbers(context, value, q, 4))  return std::nullopt;
+	return make_quaternion(q[0], q[1], q[2], q[3]);
 }
 
 
@@ -480,8 +484,8 @@ namespace {
 JSRuntime *sRuntime;
 JSContext *sContext;
 JSValue sGlobal = JS_UNDEFINED;	// owned for the life of the test
-OOPlanetEntity *sPlanet = nullptr;
-OOPlanetEntity *sMoon = nullptr;
+oo::PlanetEntity *sPlanet = nullptr;
+oo::PlanetEntity *sMoon = nullptr;
 FakeUniverse *sUniverse = nullptr;
 
 
@@ -529,10 +533,10 @@ void SetUpContext()
 	InitOOJSPlanet(sContext, sGlobal);
 
 	sPlanet = NewPlanet();	// its object is kept for the life of the test
-	sPlanet->_type = OOStellarBodyType::kNormalPlanet;
+	sPlanet->_type = oo::StellarBodyType::kNormalPlanet;
 	sPlanet->_radius = 5000;
 	sPlanet->_name = "Lave";
-	sPlanet->_airColor = OOColor::colorWithRed(0.5f, 0.25f, 1, 1);
+	sPlanet->_airColor = oo::Color::colorWithRed(0.5f, 0.25f, 1, 1);
 	sPlanet->_airColorMixRatio = 0.5f;
 	sPlanet->_airDensity = 0.75f;
 	sPlanet->_hasAtmosphere = true;
@@ -541,7 +545,7 @@ void SetUpContext()
 	sPlanet->_terminatorThresholdVector = make_vector(0.25, 1, 2);
 	TestObjectOf(sPlanet)->_orientation = make_quaternion(1, 0, 0, 0);
 	sMoon = NewPlanet();
-	sMoon->_type = OOStellarBodyType::kMoon;
+	sMoon->_type = oo::StellarBodyType::kMoon;
 	sMoon->_radius = 1000;
 	sUniverse = new FakeUniverse();
 	sUniverse->_planet = sPlanet;
@@ -576,23 +580,23 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSPlanet, registration)
 {
 	SetUpContext();
 	const JSClassID planetClass = TestObjectOf(sPlanet)->oo_jsClassID();
-	OO_CHECK(planetClass != 0 && OOJSClassName(planetClass) != nullptr && std::strcmp(OOJSClassName(planetClass), "Planet") == 0);
+	EXPECT_TRUE(planetClass != 0 && OOJSClassName(planetClass) != nullptr && std::strcmp(OOJSClassName(planetClass), "Planet") == 0);
 	JSValue prototype = JS_GetClassProto(sContext, planetClass);
-	OO_CHECK(JS_IsObject(prototype));
+	EXPECT_TRUE(JS_IsObject(prototype));
 	JS_FreeValue(sContext, prototype);
-	OO_CHECK(OOJSIsSubclass(planetClass, sFakeEntityClassID));
-	OO_CHECK_EQ(sConverters[planetClass], 1);
+	EXPECT_TRUE(OOJSIsSubclass(planetClass, sFakeEntityClassID));
+	EXPECT_EQ(sConverters[planetClass], 1);
 	OO_CHECK_EVAL("typeof Planet", "function");
 	OO_CHECK_EVAL("new Planet()", "threw: unconstructable");
 	OO_CHECK_EVAL("Object.getPrototypeOf(Planet.prototype) === Entity.prototype", "true");
@@ -600,25 +604,25 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(category)
+TEST(OOJSPlanet, category)
 {
 	SetUpContext();
 	// A planet or a moon is visible to scripts and says which it is; any other stellar body is not.
-	OO_CHECK(TestObjectOf(sPlanet)->oo_jsClassName() == std::optional<std::string>("Planet"));
-	OO_CHECK(TestObjectOf(sPlanet)->isVisibleToScripts());
-	OO_CHECK(TestObjectOf(sMoon)->oo_jsClassName() == std::optional<std::string>("Moon"));
-	OO_CHECK(TestObjectOf(sMoon)->isVisibleToScripts());
-	OOPlanetEntity *mini = NewPlanet();
+	EXPECT_TRUE(TestObjectOf(sPlanet)->oo_jsClassName() == std::optional<std::string>("Planet"));
+	EXPECT_TRUE(TestObjectOf(sPlanet)->isVisibleToScripts());
+	EXPECT_TRUE(TestObjectOf(sMoon)->oo_jsClassName() == std::optional<std::string>("Moon"));
+	EXPECT_TRUE(TestObjectOf(sMoon)->isVisibleToScripts());
+	oo::PlanetEntity *mini = NewPlanet();
 	oo::test::Autorelease(TestObjectOf(mini));
-	mini->_type = OOStellarBodyType::kMiniature;
-	OO_CHECK(TestObjectOf(mini)->oo_jsClassName() == std::optional<std::string>("Unknown"));
-	OO_CHECK(!TestObjectOf(mini)->isVisibleToScripts());
-	mini->_type = OOStellarBodyType::kSun;
-	OO_CHECK(!TestObjectOf(mini)->isVisibleToScripts());
+	mini->_type = oo::StellarBodyType::kMiniature;
+	EXPECT_TRUE(TestObjectOf(mini)->oo_jsClassName() == std::optional<std::string>("Unknown"));
+	EXPECT_TRUE(!TestObjectOf(mini)->isVisibleToScripts());
+	mini->_type = oo::StellarBodyType::kSun;
+	EXPECT_TRUE(!TestObjectOf(mini)->isVisibleToScripts());
 }
 
 
-OO_TEST(properties)
+TEST(OOJSPlanet, properties)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("planet.airColor", "0.5,0.25,1,1");
@@ -644,7 +648,7 @@ OO_TEST(properties)
 }
 
 
-OO_TEST(setters)
+TEST(OOJSPlanet, setters)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("(function () { planet.airColorMixRatio = 0.25; return planet.airColorMixRatio; })()", "0.25");
@@ -665,7 +669,7 @@ OO_TEST(setters)
 }
 
 
-OO_TEST(colors)
+TEST(OOJSPlanet, colors)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("(function () { planet.airColor = [0, 1, 0]; return planet.airColor; })()", "0,1,0,1");
@@ -678,28 +682,28 @@ OO_TEST(colors)
 }
 
 
-OO_TEST(texture)
+TEST(OOJSPlanet, texture)
 {
 	SetUpContext();
 	sPlanet->_textureLoads = 0;
 	sLastWarning.clear();
 	OO_CHECK_EVAL("(function () { planet.texture = 'diso.png'; return planet.texture; })()", "diso.png");
-	OO_CHECK_EQ(sPlanet->_textureLoads, 1);
-	OO_CHECK_EQ(sLastWarning, std::string());
+	EXPECT_EQ(sPlanet->_textureLoads, 1);
+	EXPECT_EQ(sLastWarning, std::string());
 	// A texture that is not found keeps the old one, with a warning; no exception.
 	OO_CHECK_EVAL("(function () { planet.texture = 'missing.png'; return planet.texture; })()", "diso.png");
-	OO_CHECK_EQ(sPlanet->_textureLoads, 2);
-	OO_CHECK_EQ(sLastWarning, std::string("Cannot find texture \"missing.png\". Value not set."));
+	EXPECT_EQ(sPlanet->_textureLoads, 2);
+	EXPECT_EQ(sLastWarning, std::string("Cannot find texture \"missing.png\". Value not set."));
 	// No texture name: nothing is loaded.
 	OO_CHECK_EVAL("(function () { planet.texture = null; return planet.texture; })()", "diso.png");
-	OO_CHECK_EQ(sPlanet->_textureLoads, 2);
-	OO_CHECK_EQ(sLastWarning, std::string("Expected texture string. Value not set."));
-	OO_CHECK_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sPlanet->_textureLoads, 2);
+	EXPECT_EQ(sLastWarning, std::string("Expected texture string. Value not set."));
+	EXPECT_EQ(sLimiterPauses, 0);
 	sPlanet->_texture = "lave.png";
 }
 
 
-OO_TEST(otherObjects)
+TEST(OOJSPlanet, otherObjects)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("Object.getOwnPropertyDescriptor(Planet.prototype, 'radius').get.call(plainEntity)", "threw: Native method expected Planet, got [object Object].");
@@ -712,7 +716,7 @@ OO_TEST(otherObjects)
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSPlanet, nativeExceptions)
 {
 	SetUpContext();
 	// The property getter is a native (OOJS_NATIVE_ENTER): a raise from the entity is a JS error,
@@ -723,9 +727,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("planet.radius", "threw: Native exception: cxx boom");
 	sPlanet->_radius = 5000;
 	OO_CHECK_EVAL("planet.radius", "5000");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

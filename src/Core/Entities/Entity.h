@@ -32,39 +32,36 @@ MA 02110-1301, USA.
 
 #include <quickjs.h>
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
+#include "CacheManager.h"
 #include "CollisionRegion.h"
+#include "Color.h"
+#include "EntityHold.h"            // the owning entity lists
 #include "EntityVirtualMembers.h"  // the virtual members
-#include "OOCacheManager.h"
-#include "OOColor.h"
-#include "OOEntityHold.h"  // the owning entity lists
-#include "OOFoundation.h"
+#include "Foundation.h"
+#include "Maths.h"
 #include "OOJSPrivateObject.h"
-#include "OOMaths.h"
-#include "OOTypes.h"
+#include "Types.h"
 #include "oofnd/Object.hpp"
 
 class Entity;
 class Universe;
-#include "OOTexture.h"  // allTextures() answers std::shared_ptr<OOTexture>, which needs the class
-class OOVisualEffectEntity;
+#include "Texture.h"  // allTextures() answers std::shared_ptr<OOTexture>, which needs the class
+
+namespace oo {
+
+class VisualEffectEntity;
+
+}  // namespace oo
+
 class ShipEntity;
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
@@ -80,13 +77,13 @@ extern size_t gTotalEntityMemory;
 // ie. the furthest away thing we can draw is at 1280km (a 2.5km wide object
 // would disappear at that range)
 
-#define SCANNER_MAX_RANGE 25600.0
-#define SCANNER_MAX_RANGE2 655360000.0
+inline constexpr double SCANNER_MAX_RANGE = 25600.0;
+inline constexpr double SCANNER_MAX_RANGE2 = 655360000.0;
 
-#define CLOSE_COLLISION_CHECK_MAX_RANGE2 1000000000.0
+inline constexpr double CLOSE_COLLISION_CHECK_MAX_RANGE2 = 1000000000.0;
 
 // OOEntityStatus, OOScanClass and their defaults (a plain header).
-#include "OOEntityEnums.h"
+#include "EntityEnums.h"
 
 /*	The base object for ships, stations, anything actually.
 
@@ -108,6 +105,7 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
      answer as nil (EntityHelpers.h, OOEntityHold.h).
   */
   bool hasObject() const noexcept { return _hasObject && !_disposing; }
+
   void setMadeWithObject() noexcept {
     _hasObject = true;
   }  // the creators' (oo::MadeEntity())
@@ -159,8 +157,8 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
   CollisionRegion* getCollisionRegion();
   void setCollisionRegion(CollisionRegion* region);
 
-  void setUniversalID(OOUniversalID uid);
-  OOUniversalID getUniversalID();
+  void setUniversalID(oo::UniversalID uid);
+  oo::UniversalID getUniversalID();
 
   bool throwingSparks();
   void setThrowSparks(bool value);
@@ -168,19 +166,20 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
   // (EntityVirtualMembers.h)
 
   // setOwner(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS (EntityVirtualMembers.h)
-  Entity* owner();  // the owner while it has its object, null for none or once
-                    // it has gone (what -owner answered the object of, +0)
-  Entity* ownerEntity();     // the owner's C++ entity, null once it has gone
-  Entity* parentEntity();    // owner if self is subentity of owner, otherwise
-                             // null (the C++ entity).
+  // the owner while it has its object, null for none or once it has gone (what
+  // -owner answered the object of, +0)
+  Entity* owner();
+  Entity* ownerEntity();  // the owner's C++ entity, null once it has gone
+  // owner if self is subentity of owner, otherwise null (the C++ entity).
+  Entity* parentEntity();
   Entity* rootShipEntity();  // like parentEntity, but recursive.
-  Entity* superShaderBindingTarget();  // the parent entity, +0 (what
-                                       // -superShaderBindingTarget answered the
-                                       // object of)
+  // the parent entity, +0 (what -superShaderBindingTarget answered the object
+  // of)
+  Entity* superShaderBindingTarget();
 
   // setPosition(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS
   // (EntityVirtualMembers.h)
-  void setPositionX(OOHPScalar x, OOHPScalar y, OOHPScalar z);
+  void setPositionX(oo::HPScalar x, oo::HPScalar y, oo::HPScalar z);
   HPVector getPosition();
   Vector getCameraRelativePosition();
   // cameraRangeFront(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS
@@ -223,9 +222,9 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
   void setDistanceTravelled(GLfloat value);
 
   // setStatus(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS (EntityVirtualMembers.h)
-  OOEntityStatus status();
+  oo::EntityStatus status();
 
-  void setScanClass(OOScanClass sClass);
+  void setScanClass(oo::ScanClass sClass);
   // getScanClass(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS
   // (EntityVirtualMembers.h)
 
@@ -240,10 +239,10 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
   // moveForward(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS
   // (EntityVirtualMembers.h)
 
-  OOMatrix rotationMatrix();
+  oo::Matrix rotationMatrix();
   // drawRotationMatrix(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS
   // (EntityVirtualMembers.h)
-  OOMatrix transformationMatrix();
+  oo::Matrix transformationMatrix();
   // drawTransformationMatrix(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS
   // (EntityVirtualMembers.h)
 
@@ -256,7 +255,7 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
 
   // update(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS (EntityVirtualMembers.h)
 
-  void applyVelocity(OOTimeDelta delta_t);
+  void applyVelocity(oo::TimeDelta delta_t);
   // checkCloseCollisionWith(): virtual, in OO_ENTITY_VIRTUAL_MEMBERS
   // (EntityVirtualMembers.h)
 
@@ -285,8 +284,8 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
   GLfloat universalTime();
   GLfloat getSpawnTime();
   GLfloat timeElapsedSinceSpawn();
-  void setAtmosphereFogging(OOColor* fogging);
-  std::shared_ptr<OOColor> fogUniform();
+  void setAtmosphereFogging(oo::Color* fogging);
+  std::shared_ptr<oo::Color> fogUniform();
 
   // The category ShaderBindings (EntityShaderBindings.cpp): more values the
   // shader uniforms bind to by name, through the entities' shader binding
@@ -344,7 +343,7 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
   // we forego encapsulation for some variables in order to
   // lose the overheads of accessor methods...
   //
-  OOUniversalID universalID = {};  // used to reference the entity
+  oo::UniversalID universalID = {};  // used to reference the entity
 
   unsigned isShip : 1 = 0, isStation : 1 = 0, isPlayer : 1 = 0,
                     isWormhole : 1 = 0, isSubEntity : 1 = 0, hasMoved : 1 = 0,
@@ -353,7 +352,7 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
                     isImmuneToBreakPatternHide : 1 = 0,
                     isExplicitlyNotMainStation : 1 = 0, isVisualEffect : 1 = 0;
 
-  OOScanClass scanClass = {};
+  oo::ScanClass scanClass = {};
 
   GLfloat zero_distance = {};
   GLfloat cam_zero_distance = {};
@@ -362,7 +361,7 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
   HPVector position = {};  // use high-precision vectors for global position
   Vector cameraRelativePosition = {};
   Quaternion orientation = {};
-  std::shared_ptr<OOColor> atmosphereFogging;
+  std::shared_ptr<oo::Color> atmosphereFogging;
 
   int zero_index = {};
 
@@ -374,7 +373,7 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
 
   Entity* collision_chain = {};
 
-  OOUniversalID shadingEntityID = {};
+  oo::UniversalID shadingEntityID = {};
 
   Entity* collider = {};
 
@@ -387,7 +386,7 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
 
   GLfloat distanceTravelled = {};  // set to zero initially
 
-  OOMatrix rotMatrix = {};
+  oo::Matrix rotMatrix = {};
 
   Vector velocity = {};
 
@@ -400,10 +399,10 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
   std::vector<oo::EntityHold>
       collidingEntities;  // filled by CollisionRegion each frame
 
-  OOTimeAbsolute spawnTime = {};
+  oo::TimeAbsolute spawnTime = {};
 
-  JSValue _jsSelf = {};  // Zero-filled (not an object) until created; test with
-                         // JS_IsObject().
+  // Zero-filled (not an object) until created; test with JS_IsObject().
+  JSValue _jsSelf = {};
   std::size_t lastDrawCounter = {};
 
  private:
@@ -415,7 +414,7 @@ class Entity : public oo::Object, public ::OOJSPrivateObject {
   std::size_t _sessionID = {};
 
   std::weak_ptr<Entity> _owner;  // the owner's C++ part
-  OOEntityStatus _status = {};
+  oo::EntityStatus _status = {};
 };
 
 namespace cxx {
@@ -437,11 +436,15 @@ class OOSubEntityInterface {
 // C++ forms, defined in OOConstToString.cpp: std::string results (never nil),
 // const std::string & parameters (nil arrived as "" and matched nothing: the
 // defaults).
-std::string OOStringFromEntityStatus(OOEntityStatus status);
-OOEntityStatus OOEntityStatusFromString(const std::string& string);
+namespace oo {
 
-std::string OOStringFromScanClass(OOScanClass scanClass);
-OOScanClass OOScanClassFromString(const std::string& string);
+std::string StringFromEntityStatus(oo::EntityStatus status);
+oo::EntityStatus EntityStatusFromString(const std::string& string);
+
+std::string StringFromScanClass(oo::ScanClass scanClass);
+oo::ScanClass ScanClassFromString(const std::string& string);
+
+}  // namespace oo
 
 /*	The entities' shader binding member table (EntityShaderBindings.cpp):
    the binding a uniform bound to the property name on this entity makes,
@@ -449,9 +452,16 @@ OOScanClass OOScanClassFromString(const std::string& string);
    apply to this entity, or its type is not bindable (as the selector path
    failed).
 */
-struct OOShaderMemberBinding;  // OOShaderUniformMethodType.h
-bool EntityShaderMemberBindingFor(Entity* entity, const char* property,
-                                  OOShaderMemberBinding* outBinding);
+namespace oo {
+
+struct ShaderMemberBinding;
+
+}  // namespace oo
+
+// OOShaderUniformMethodType.h
+
+bool EntityShaderMemberBindingFor(Entity* entity, std::string_view property,
+                                  oo::ShaderMemberBinding* outBinding);
 
 #include "oofnd/PList.hpp"
 
@@ -467,13 +477,16 @@ class EntityWeakPListForeign final : public PListForeign {
  public:
   explicit EntityWeakPListForeign(Entity* entity)
       : _entity(oo::share(entity)) {}
+
   Entity* entity() const noexcept { return _entity.lock().get(); }
+
   std::string className() const override {
     return "OOWeakReference";
   }  // what the proxy's class was
+
   std::string description()
-      const override;  // the entity's description, or <Dead OOWeakReference
-                       // 0x...> (Entity.cpp)
+      // the entity's description, or <Dead OOWeakReference 0x...> (Entity.cpp)
+      const override;
 
  private:
   std::weak_ptr<Entity> _entity;

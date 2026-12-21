@@ -21,10 +21,12 @@
 	stood in for as the Objective-C glue was (the same class check and error, the same toString()).
 */
 
-#include "OOFoundation.h"
-#include "OOMaths.h"
+#include <gtest/gtest.h>
+
+#include "Foundation.h"
+#include "Maths.h"
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/Object.hpp"
 #include "oofnd/String.hpp"
@@ -52,14 +54,14 @@ public:
                                 // reaches it
   // The non-virtual members the property blocks call; each answers what the
   // entity's object (the Objective-C stand-in below) answered.
-	OOEntityStatus status();
+	oo::EntityStatus status();
 	GLfloat getMass();
 	Entity *ownerEntity();
 	GLfloat getEnergy();
 	void setEnergy(GLfloat amount);
 	GLfloat getMaxEnergy();
 	void setMaxEnergy(GLfloat amount);
-	void setScanClass(OOScanClass sClass);
+	void setScanClass(oo::ScanClass sClass);
 	GLfloat getDistanceTravelled();
 	GLfloat getSpawnTime();
 	bool getIsShip();
@@ -80,7 +82,7 @@ public:
 	void setPosition(HPVector posn) override;
 	Quaternion normalOrientation() override;
 	void setNormalOrientation(Quaternion quat) override;
-	OOScanClass getScanClass() override;
+	oo::ScanClass getScanClass() override;
 	bool isDock() override;
 	bool isPlanet() override;
 	bool isSun() override;
@@ -98,9 +100,9 @@ public:
 	void setPosition(HPVector posn);
 	Quaternion normalOrientation();
 	void setNormalOrientation(Quaternion quat);
-	OOEntityStatus status();
-	OOScanClass scanClass();
-	void setScanClass(OOScanClass sClass);
+	oo::EntityStatus status();
+	oo::ScanClass scanClass();
+	void setScanClass(oo::ScanClass sClass);
 	float mass();
 	::TestEntityObject *owner();
 	float energy();
@@ -126,8 +128,8 @@ public:
 	float _collisionRadius = {};
 	HPVector _position = {};
 	Quaternion _orientation = {};
-	OOEntityStatus _status = {};
-	OOScanClass _scanClass = {};
+	oo::EntityStatus _status = {};
+	oo::ScanClass _scanClass = {};
 	float _mass = {};
 	::TestEntityObject *_owner = nullptr;
 	float _energy = {};
@@ -159,7 +161,6 @@ public:
 #include "OOJSEntityHolder.h"
 
 
-#include "oo_test.hpp"
 
 #include <cstdarg>
 #include <cstring>
@@ -182,13 +183,13 @@ HPVector TestEntityObject::position()  { return _position; }
 void TestEntityObject::setPosition(HPVector posn)  { _position = posn; _positionSets++; }
 Quaternion TestEntityObject::normalOrientation()  { return _orientation; }
 void TestEntityObject::setNormalOrientation(Quaternion quat)  { _orientation = quat; }
-OOEntityStatus TestEntityObject::status()  { return _status; }
-OOScanClass TestEntityObject::scanClass()  { return _scanClass; }
-void TestEntityObject::setScanClass(OOScanClass sClass)  { _scanClass = sClass; }
+oo::EntityStatus TestEntityObject::status()  { return _status; }
+oo::ScanClass TestEntityObject::scanClass()  { return _scanClass; }
+void TestEntityObject::setScanClass(oo::ScanClass sClass)  { _scanClass = sClass; }
 
 float TestEntityObject::mass()
 {
-	if (_mass == 99)  OORaiseException(OOInvalidArgumentException, "mass %s", "boom");
+	if (_mass == 99)  oo::RaiseException(oo::InvalidArgumentException, "mass %s", "boom");
 	if (_mass == 98)  throw std::runtime_error("cxx boom");
 	return _mass;
 }
@@ -301,11 +302,16 @@ std::string OOJSDescribeValue(JSContext *context, JSValueConst value, bool abbre
 }
 
 
-void OOLogGenericParameterErrorForFunction(const char *inFunction)
+namespace oo {
+
+void LogGenericParameterErrorForFunction(const char *inFunction)
 {
 	(void)inFunction;
 	sParameterErrors++;
 }
+
+}  // namespace oo
+
 
 
 namespace {
@@ -401,13 +407,13 @@ Quaternion Entity::getOrientation()  { return TestObjectOf(this)->_orientation; 
 // What the object's selectors answered, which the property blocks call the C++
 // members for: each asks the object, so the stand-in's state, its counters and
 // -mass's raise and throw are what they were.
-OOEntityStatus Entity::status()  { return Send(TestObjectOf(this), &TestEntityObject::status); }
+oo::EntityStatus Entity::status()  { return Send(TestObjectOf(this), &TestEntityObject::status); }
 GLfloat Entity::getMass()  { return Send(TestObjectOf(this), &TestEntityObject::mass); }
 GLfloat Entity::getEnergy()  { return Send(TestObjectOf(this), &TestEntityObject::energy); }
 void Entity::setEnergy(GLfloat amount)  { Send(TestObjectOf(this), &TestEntityObject::setEnergy, amount); }
 GLfloat Entity::getMaxEnergy()  { return Send(TestObjectOf(this), &TestEntityObject::maxEnergy); }
 void Entity::setMaxEnergy(GLfloat amount)  { Send(TestObjectOf(this), &TestEntityObject::setMaxEnergy, amount); }
-void Entity::setScanClass(OOScanClass sClass)  { Send(TestObjectOf(this), &TestEntityObject::setScanClass, sClass); }
+void Entity::setScanClass(oo::ScanClass sClass)  { Send(TestObjectOf(this), &TestEntityObject::setScanClass, sClass); }
 GLfloat Entity::getDistanceTravelled()  { return Send(TestObjectOf(this), &TestEntityObject::distanceTravelled); }
 GLfloat Entity::getSpawnTime()  { return Send(TestObjectOf(this), &TestEntityObject::spawnTime); }
 bool Entity::getIsShip()  { return Send(TestObjectOf(this), &TestEntityObject::isShip); }
@@ -429,7 +435,7 @@ GLfloat TestEntityPart::collisionRadius()  { return Send(TestObjectOf(this), &Te
 void TestEntityPart::setPosition(HPVector posn)  { Send(TestObjectOf(this), &TestEntityObject::setPosition, posn); }
 Quaternion TestEntityPart::normalOrientation()  { return Send(TestObjectOf(this), &TestEntityObject::normalOrientation); }
 void TestEntityPart::setNormalOrientation(Quaternion quat)  { Send(TestObjectOf(this), &TestEntityObject::setNormalOrientation, quat); }
-OOScanClass TestEntityPart::getScanClass()  { return Send(TestObjectOf(this), &TestEntityObject::scanClass); }
+oo::ScanClass TestEntityPart::getScanClass()  { return Send(TestObjectOf(this), &TestEntityObject::scanClass); }
 bool TestEntityPart::isDock()  { return Send(TestObjectOf(this), &TestEntityObject::isDock); }
 bool TestEntityPart::isPlanet()  { return Send(TestObjectOf(this), &TestEntityObject::isPlanet); }
 bool TestEntityPart::isSun()  { return Send(TestObjectOf(this), &TestEntityObject::isSun); }
@@ -451,12 +457,11 @@ bool VectorToJSValue(JSContext *context, Vector vector, JSValue *outValue)
 }
 
 
-bool JSValueToHPVector(JSContext *context, JSValueConst value, HPVector *outVector)
+std::optional<HPVector> JSValueToHPVector(JSContext *context, JSValueConst value)
 {
 	double v[3] = {};
-	if (!JSValueToNumbers(context, value, v, 3))  return false;
-	*outVector = make_HPvector(v[0], v[1], v[2]);
-	return true;
+	if (!JSValueToNumbers(context, value, v, 3))  return std::nullopt;
+	return make_HPvector(v[0], v[1], v[2]);
 }
 
 
@@ -467,12 +472,11 @@ bool QuaternionToJSValue(JSContext *context, Quaternion quaternion, JSValue *out
 }
 
 
-bool JSValueToQuaternion(JSContext *context, JSValueConst value, Quaternion *outQuaternion)
+std::optional<Quaternion> JSValueToQuaternion(JSContext *context, JSValueConst value)
 {
 	double q[4] = {};
-	if (!JSValueToNumbers(context, value, q, 4))  return false;
-	*outQuaternion = make_quaternion(q[0], q[1], q[2], q[3]);
-	return true;
+	if (!JSValueToNumbers(context, value, q, 4))  return std::nullopt;
+	return make_quaternion(q[0], q[1], q[2], q[3]);
 }
 
 
@@ -602,8 +606,8 @@ void SetUpContext()
 	sMother->_cxxEntity = oo::makeShared<ShipEntity>();
 	sMother->_isShip = true;
 	sMother->_isStation = true;
-	sMother->_status = OOEntityStatus::kActive;
-	sMother->_scanClass = OOScanClass::kStation;
+	sMother->_status = oo::EntityStatus::kActive;
+	sMother->_scanClass = oo::ScanClass::kStation;
 
 	sShip = oo::test::NewRetained<TestEntityObject>();
 	sShip->_cxxEntity = oo::makeShared<ShipEntity>();
@@ -611,8 +615,8 @@ void SetUpContext()
 	sShip->_collisionRadius = 40.5f;
 	sShip->_position = make_HPvector(1000, -2000, 3000.5);
 	sShip->_orientation = kIdentityQuaternion;
-	sShip->_status = OOEntityStatus::kInFlight;
-	sShip->_scanClass = OOScanClass::kNeutral;
+	sShip->_status = oo::EntityStatus::kInFlight;
+	sShip->_scanClass = oo::ScanClass::kNeutral;
 	sShip->_mass = 75000;
 	sShip->_owner = sMother;
 	sShip->_energy = 200;
@@ -625,8 +629,8 @@ void SetUpContext()
 	sShip->_isInSpace = true;
 
 	sRock = oo::test::NewRetained<TestEntityObject>();
-	sRock->_status = OOEntityStatus::kActive;
-	sRock->_scanClass = OOScanClass::kRock;
+	sRock->_status = oo::EntityStatus::kActive;
+	sRock->_scanClass = oo::ScanClass::kRock;
 	sRock->_maxEnergy = 10;
 	sRock->_owner = sRock;	// its own owner: answered as null
 
@@ -660,18 +664,18 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSEntity, registration)
 {
 	SetUpContext();
-	OO_CHECK_EQ(sConverters[JSEntityClassID()], 1);
-	OO_CHECK(OOJSClassName(JSEntityClassID()) != nullptr && std::strcmp(OOJSClassName(JSEntityClassID()), "Entity") == 0);
+	EXPECT_EQ(sConverters[JSEntityClassID()], 1);
+	EXPECT_TRUE(OOJSClassName(JSEntityClassID()) != nullptr && std::strcmp(OOJSClassName(JSEntityClassID()), "Entity") == 0);
 	OO_CHECK_EVAL("typeof Entity", "function");
 	OO_CHECK_EVAL("new Entity()", "threw: unconstructable");
 	OO_CHECK_EVAL("ship instanceof Entity && Object.getPrototypeOf(ship) === Entity.prototype", "true");
@@ -681,7 +685,7 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(readProperties)
+TEST(OOJSEntity, readProperties)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("ship.collisionRadius", "40.5");
@@ -703,22 +707,22 @@ OO_TEST(readProperties)
 				  "true,true,false,false,true,true");
 	OO_CHECK_EVAL("[mother.isShip, mother.isStation, rock.isShip, rock.isInSpace].join()", "true,true,false,false");
 	// A dead entity is not valid, and says so.
-	sRock->_status = OOEntityStatus::kDead;
+	sRock->_status = oo::EntityStatus::kDead;
 	OO_CHECK_EVAL("rock.isValid + ':' + rock.status", "false:STATUS_DEAD");
-	sRock->_status = OOEntityStatus::kActive;
+	sRock->_status = oo::EntityStatus::kActive;
 }
 
 
-OO_TEST(writeProperties)
+TEST(OOJSEntity, writeProperties)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("(function () { ship.position = [1, 2, 3]; return JSON.stringify(ship.position); })()", "[1,2,3]");
-	OO_CHECK_EQ(sShipPart->_plumeResets, 1);	// a ship's plumes and aegis follow it
-	OO_CHECK_EQ(sShipPart->_aegisChecks, 1);
+	EXPECT_EQ(sShipPart->_plumeResets, 1);	// a ship's plumes and aegis follow it
+	EXPECT_EQ(sShipPart->_aegisChecks, 1);
 	OO_CHECK_EVAL("(function () { rock.position = [4, 5, 6]; return JSON.stringify(rock.position); })()", "[4,5,6]");
-	OO_CHECK_EQ(sRock->_positionSets, 1);
+	EXPECT_EQ(sRock->_positionSets, 1);
 	OO_CHECK_EVAL("(function () { ship.position = 'here'; return 'set'; })()", "threw: bad property value");
-	OO_CHECK_EQ(sShip->_positionSets, 1);
+	EXPECT_EQ(sShip->_positionSets, 1);
 
 	OO_CHECK_EVAL("(function () { ship.orientation = [0, 1, 0, 0]; return JSON.stringify(ship.orientation); })()", "[0,1,0,0]");
 	OO_CHECK_EVAL("(function () { ship.orientation = 7; return 'set'; })()", "threw: bad property value");
@@ -743,7 +747,7 @@ OO_TEST(writeProperties)
 	OO_CHECK_EVAL("(function () { ship.scanClass = 'CLASS_CARGO'; return 'set'; })()", "threw: entity.scanClass is read-only except on NPC ships.");
 	sShip->_isPlayer = false;
 	OO_CHECK_EVAL("ship.scanClass", "CLASS_POLICE");
-	sShip->_scanClass = OOScanClass::kNeutral;
+	sShip->_scanClass = oo::ScanClass::kNeutral;
 
 	// Read-only properties.
 	OO_CHECK_EVAL("(function () { ship.mass = 1; return ship.mass; })()", "75000");
@@ -751,7 +755,7 @@ OO_TEST(writeProperties)
 }
 
 
-OO_TEST(staleEntities)
+TEST(OOJSEntity, staleEntities)
 {
 	SetUpContext();
 	// The prototype has no entity: nothing but isValid, which is false.
@@ -762,7 +766,7 @@ OO_TEST(staleEntities)
 	gOOJSPlayerIfStale = sShipPart;	// its C++ part
 	OO_CHECK_EVAL("ship.isValid + ':' + ship.mass + ':' + ship.owner", "false:undefined:undefined");
 	OO_CHECK_EVAL("(function () { ship.energy = 5; return 'set'; })()", "set");
-	OO_CHECK(sShip->_energy == 200);
+	EXPECT_TRUE(sShip->_energy == 200);
 	gOOJSPlayerIfStale = nullptr;
 	OO_CHECK_EVAL("ship.isValid", "true");
 	// Not an entity at all.
@@ -770,60 +774,60 @@ OO_TEST(staleEntities)
 }
 
 
-OO_TEST(dumpState)
+TEST(OOJSEntity, dumpState)
 {
 	SetUpContext();
 #ifndef NDEBUG
 	OO_CHECK_EVAL("ship.dumpState()", "undefined");
-	OO_CHECK_EQ(sShip->_dumps, 1);
+	EXPECT_EQ(sShip->_dumps, 1);
 	OO_CHECK_EVAL("Entity.prototype.dumpState()", "undefined");	// no entity: a message to nil
-	OO_CHECK_EQ(sShip->_dumps, 1);
+	EXPECT_EQ(sShip->_dumps, 1);
 #else
 	OO_CHECK_EVAL("typeof ship.dumpState", "undefined");
 #endif
 }
 
 
-OO_TEST(cFunctions)
+TEST(OOJSEntity, cFunctions)
 {
 	SetUpContext();
 	Entity *entity = nullptr;
 	JSValue shipValue = JSValueForEntity(sShip);
-	OO_CHECK(JSValueToEntity(sContext, shipValue, &entity) && TestObjectOf(entity) == sShip);
-	OO_CHECK(!JSValueToEntity(sContext, JS_NewNumber(sContext, 3), &entity));
+	EXPECT_TRUE(JSValueToEntity(sContext, shipValue, &entity) && TestObjectOf(entity) == sShip);
+	EXPECT_TRUE(!JSValueToEntity(sContext, JS_NewNumber(sContext, 3), &entity));
 
 	JSValueConst argv[2] = { shipValue, JS_NewNumber(sContext, 1) };
 	int consumed = 9;
 	entity = nullptr;
-	OO_CHECK(EntityFromArgumentList(sContext, "Ship", "test", 2, argv, &entity, &consumed));
-	OO_CHECK(TestObjectOf(entity) == sShip && consumed == 1);
+	EXPECT_TRUE(EntityFromArgumentList(sContext, "Ship", "test", 2, argv, &entity, &consumed));
+	EXPECT_TRUE(TestObjectOf(entity) == sShip && consumed == 1);
 
 	// Not an entity: a warning when given a class and function, and false either way.
 	JSValueConst bad[1] = { JS_NewNumber(sContext, 3) };
 	sLastWarning.clear();
 	consumed = 9;
-	OO_CHECK(!EntityFromArgumentList(sContext, "Ship", "test", 1, bad, &entity, &consumed));
-	OO_CHECK_EQ(sLastWarning, std::string("Ship.test(): expected entity, got (full:3)."));
-	OO_CHECK_EQ(consumed, 0);
+	EXPECT_TRUE(!EntityFromArgumentList(sContext, "Ship", "test", 1, bad, &entity, &consumed));
+	EXPECT_EQ(sLastWarning, std::string("Ship.test(): expected entity, got (full:3)."));
+	EXPECT_EQ(consumed, 0);
 	sLastWarning.clear();
 	// With no class and function: no warning, and (as before) success with nothing consumed.
-	OO_CHECK(EntityFromArgumentList(sContext, std::nullopt, std::nullopt, 1, bad, &entity, &consumed));
-	OO_CHECK(sLastWarning.empty());
-	OO_CHECK_EQ(consumed, 1);
+	EXPECT_TRUE(EntityFromArgumentList(sContext, std::nullopt, std::nullopt, 1, bad, &entity, &consumed));
+	EXPECT_TRUE(sLastWarning.empty());
+	EXPECT_EQ(consumed, 1);
 
 	// Bad parameters are an internal error.
 	sParameterErrors = 0;
-	OO_CHECK(!EntityFromArgumentList(sContext, "Ship", "test", 0, argv, &entity, &consumed));
-	OO_CHECK(!EntityFromArgumentList(sContext, "Ship", "test", 1, nullptr, &entity, &consumed));
-	OO_CHECK(!EntityFromArgumentList(sContext, "Ship", "test", 1, argv, nullptr, &consumed));
-	OO_CHECK_EQ(sParameterErrors, 3);
-	OO_CHECK(EntityFromArgumentList(sContext, "Ship", "test", 1, argv, &entity, nullptr));
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_TRUE(!EntityFromArgumentList(sContext, "Ship", "test", 0, argv, &entity, &consumed));
+	EXPECT_TRUE(!EntityFromArgumentList(sContext, "Ship", "test", 1, nullptr, &entity, &consumed));
+	EXPECT_TRUE(!EntityFromArgumentList(sContext, "Ship", "test", 1, argv, nullptr, &consumed));
+	EXPECT_EQ(sParameterErrors, 3);
+	EXPECT_TRUE(EntityFromArgumentList(sContext, "Ship", "test", 1, argv, &entity, nullptr));
+	EXPECT_EQ(sProfileDepth, 0);
 	JS_FreeValue(sContext, shipValue);
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSEntity, nativeExceptions)
 {
 	SetUpContext();
 	sShip->_mass = 99;
@@ -832,9 +836,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("ship.mass", "threw: Native exception: cxx boom");
 	sShip->_mass = 75000;
 	OO_CHECK_EVAL("ship.mass", "75000");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

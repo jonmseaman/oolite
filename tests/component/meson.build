@@ -1,11 +1,14 @@
 # The C++ half of the component tier: programs that start the real game in their own process
 # with no window, no GL context and no sound, and step it without waiting on the clock.
-# meson test -C build/meson_<type> --suite component, or tests/run.sh component --cpp.
+# meson test -C build/meson_<type> --suite component, or tests/run.sh component.
 #
 # Every platform builds them (no host guard, unlike tests/unit). Each program links every game
 # object but main's, extracted from the oolite target so it is compiled exactly as the game is,
 # with the game's include directories and dependencies but not its link arguments (-mwindows
-# would hide the program's output). The harness is tests/unit/oofnd/oo_test.hpp.
+# would hide the program's output). The cases are Google Test's, and one case alone
+# is --test-args=--gtest_filter=<Suite>.<case>. Meson runs them by exit status, not its gtest
+# protocol: that protocol has the program write <test>.xml into its working directory, which here
+# is the application bundle, and a file there breaks the bundle's signature on macOS.
 #
 # A program runs in the built application directory, because the game reads Resources from its
 # working directory. OO_COMPONENT_SOURCE_ROOT (layouts, fixtures) and OO_COMPONENT_BUILD_ROOT
@@ -16,8 +19,9 @@
 # it passes, for a program whose output is a record, like the skeleton's probes), 'source' (another
 # program's source), 'needs_trap' (registered only where the GL trap is linked), 'layouts' (one
 # test per keyboard layout, <test>_<layout>, each given --layout <layout>), 'cases' (one test per
-# case, {test name: case name}, each given --case <case>), 'should_fail' (those of its tests that
-# are expected to fail: a recorded finding, checked both ways).
+# case, {test name: case name}, each running that case alone with --gtest_filter=<Suite>.<case>,
+# where <Suite> is the source's name less test_), 'should_fail' (those of its tests that are
+# expected to fail: a recorded finding, checked both ways).
 # Every program links the GL trap where there is one.
 
 # The recorded keyboard layouts the key tests run under (layouts/<name>.tsv); a layout whose table
@@ -40,6 +44,7 @@ component_programs = {
     # (tasks.md, Findings -> Keys), upstream's code too; checked both ways, left to Jon.
     'test_tutorial_keys': {'layouts': component_layouts, 'should_fail': ['test_tutorial_keys_ru']},
     'test_launch_key': {},
+    'test_vector_index': {},
     'test_remapped_key': {},
     # The key-path observations (research H1-H5), one test per case: key_fault_h1 ... h5.
     'test_key_faults': {'cases': {
@@ -62,6 +67,8 @@ component_programs = {
     'test_s6_damaged_ship_flees': {'verbose': true},
     'test_s7_neutral_traffic_is_quiet': {'verbose': true},
     'test_s8_destroyed_ships_leave_allships': {'verbose': true},
+    # A cargo contract: accepted, flown to another system, delivered on time and then late.
+    'test_contract_delivery': {'verbose': true},
     # Runs test_s1_police_kills_pirate twice and compares the digests of every step.
     'test_repeat': {'verbose': true, 'timeout': 120},
     # One ship, one behaviour (spec 011 US6). Each takes --without-weapon, which must make it fail.
@@ -93,7 +100,8 @@ foreach f : oolite_sources
 endforeach
 component_game_objects = oolite_bin.extract_objects(component_game_sources)
 
-# oo_component: what every program but the skeleton is written against.
+# oo_component: what every program but the skeleton is written against. Its runMain is their main;
+# the skeleton, which boots nothing, links Google Test's (gtest_main_dep).
 component_support_sources = files('oo_component.cpp')
 
 # The GL trap (Linux and macOS): every GL function the game's objects import, defined to print its
@@ -144,15 +152,16 @@ foreach name, options : component_programs
         component_trap_sources,
         cpp_args: component_trap_args,
         objects: component_game_objects,
-        include_directories: [oolite_includes, include_directories('../unit/oofnd')],
-        dependencies: oolite_dependencies,
+        include_directories: oolite_includes,
+        dependencies: oolite_dependencies + [name == 'test_skeleton' ? gtest_main_dep : gtest_dep],
         override_options: oolite_override_options,
         install: false,
     )
     if options.has_key('cases')
         foreach test_name, case_name : options.get('cases')
             test(test_name, exe,
-                args: options.get('args', []) + ['--case', case_name],
+                args: options.get('args', []) + [
+                    '--gtest_filter=' + name.substring(5) + '.' + case_name],
                 should_fail: options.get('should_fail', []).contains(test_name),
                 suite: options.get('suite', 'component'),
                 timeout: options.get('timeout', 60),

@@ -66,9 +66,10 @@ undefined"); do = ("set: mission_cloakcounter 0");
         )
 the sanitized form (with rawString values replaced with "..." for simplicity)
 is:
+        // This is a conditonal statement
         (
                 (
-                        true,	// This is a conditonal statement
+                        true,
                         (		// conditions
                                 (OOOperationType::kNumber, "...",
 "galaxy_number", OOComparisonType::kEqual, ((false, "4"))),
@@ -127,25 +128,11 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
-#include "OOFoundation.h"
+#include "Foundation.h"
 #include "oofnd/PList.hpp"
 
 // context is used for error messages.

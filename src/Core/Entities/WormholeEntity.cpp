@@ -28,6 +28,7 @@ MA 02110-1301, USA.
 #include <format>
 #include <functional>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -35,26 +36,27 @@ MA 02110-1301, USA.
 #include <vector>
 
 #include "AI.h"
+#include "Logging.h"
 #include "OOJSWormhole.h"
-#include "OOLogging.h"
-#include "OOPListGameTypes.h"
-#include "OOPlanetEntity.h"
-#include "OOShipGroup.h"
-#include "OOStringParsing.h"
-#include "OOSunEntity.h"
-#include "OOSystemDescriptionManager.h"
+#include "PListGameTypes.h"
+#include "PlanetEntity.h"
 #include "PlayerEntity.h"
 #include "ShipEntity.h"
 #include "ShipEntityLoadRestore.h"
+#include "ShipGroup.h"
 #include "StationEntity.h"
+#include "StringParsing.h"
+#include "SunEntity.h"
+#include "SystemDescriptionManager.h"
 #include "Universe.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/Log.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
 
-#define OO_WORMHOLE_COLOR_BOOST 25.0
-#define OO_WORMHOLE_COLOR_FVEC4 {0.067, 0.067, 1.0, 0.25}
+constexpr double OO_WORMHOLE_COLOR_BOOST = 25.0;
+#define OO_WORMHOLE_COLOR_FVEC4 \
+  {static_cast<GLfloat>(0.067), static_cast<GLfloat>(0.067), 1.0f, 0.25f}
 
 // Static local functions
 static void DrawWormholeCorona(GLfloat inner_radius, GLfloat outer_radius,
@@ -64,8 +66,8 @@ namespace {
 
 // [[UNIVERSE systemManager] getCoordinatesForSystem:inGalaxy:]: the manager is
 // converted (a message to a missing manager answered zeros).
-NSPoint SystemCoordinates(OOSystemID system, OOGalaxyID galaxy) {
-  OOSystemDescriptionManager* manager =
+NSPoint SystemCoordinates(oo::SystemID system, oo::GalaxyID galaxy) {
+  oo::SystemDescriptionManager* manager =
       (UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr);
   return manager != nullptr ? manager->getCoordinatesForSystem(system, galaxy)
                             : NSMakePoint(0, 0);
@@ -79,8 +81,8 @@ void WormholeEntity::init() {
     witch_mass = 0.0;
     shipsInTransit.reserve(4);
     collision_radius = 0.0;
-    setStatus(OOEntityStatus::kEffect);
-    scanClass = OOScanClass::kWormhole;
+    setStatus(oo::EntityStatus::kEffect);
+    scanClass = oo::ScanClass::kWormhole;
     isWormhole = true;
     scan_info = WORMHOLE_SCANINFO::kNone;
     scan_time = 0;
@@ -104,14 +106,15 @@ void WormholeEntity::initWithDict(const oo::PList& dict) {
       oo::AutoreleaseScope pool;  // was @autoreleasepool
       // wormholes from pre-1.80 savegames using "origin_seed" and "dest_seed"
       // currently get defaults set; will probably disappear unnoticed
-      origin = dict.get<int>("origin_id", 0);
-      destination = dict.get<int>("dest_id", 255);
+      origin = static_cast<oo::SystemID>(dict.get<int>("origin_id", 0));
+      destination = static_cast<oo::SystemID>(dict.get<int>("dest_id", 255));
 
       originCoords = SystemCoordinates(
-          origin, (PLAYER != nullptr ? PLAYER->galaxyNumber() : OOGalaxyID{}));
+          origin,
+          (PLAYER != nullptr ? PLAYER->galaxyNumber() : oo::GalaxyID{}));
       destinationCoords = SystemCoordinates(
           destination,
-          (PLAYER != nullptr ? PLAYER->galaxyNumber() : OOGalaxyID{}));
+          (PLAYER != nullptr ? PLAYER->galaxyNumber() : oo::GalaxyID{}));
 
       // We only ever init from dictionary if we're loaded by the player, so
       // by definition we have been scanned
@@ -131,7 +134,7 @@ void WormholeEntity::initWithDict(const oo::PList& dict) {
       estimated_arrival_time =
           dict.get<double>("estimated_arrival_time", arrival_time);
       const oo::PList* positionNode = dict.find("position");
-      position = OOHPVectorFromPList(
+      position = oo::HPVectorFromPList(
           positionNode,
           kZeroHPVector);  // what PListView's get<HPVector> called
       _misjump = dict.get<bool>("misjump", false);
@@ -139,7 +142,7 @@ void WormholeEntity::initWithDict(const oo::PList& dict) {
       // Setup shipsInTransit
       const oo::PList* shipDictsArray = dict.get<oo::PList::Array>("ships");
       shipsInTransit.clear();
-      OOShipSaveContext restoreContext;
+      oo::ShipSaveContext restoreContext;
 
       for (std::size_t i = 0;
            shipDictsArray != nullptr && i < shipDictsArray->count(); i++) {
@@ -152,7 +155,7 @@ void WormholeEntity::initWithDict(const oo::PList& dict) {
           if (ship != nullptr) {
             // time_delta as stored; it was only ever read with
             // -oo_doubleForKey: (0 when absent)
-            shipsInTransit.push_back(OOWormholeTransit{
+            shipsInTransit.push_back(oo::WormholeTransit{
                 oo::Hold(ship), currShipDict.get<double>("time_delta"),
                 std::nullopt});
           } else {
@@ -171,7 +174,7 @@ void WormholeEntity::initWithDict(const oo::PList& dict) {
   }
 }
 
-void WormholeEntity::initWormholeTo(OOSystemID s, ::ShipEntity* ship) {
+void WormholeEntity::initWormholeTo(oo::SystemID s, ::ShipEntity* ship) {
   assert(ship != nullptr);
 
   init();
@@ -179,7 +182,7 @@ void WormholeEntity::initWormholeTo(OOSystemID s, ::ShipEntity* ship) {
   {
     double now = (PLAYER != nullptr ? PLAYER->clockTimeAdjusted() : 0.0);
     double distance;
-    ::OOSunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+    ::oo::SunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
 
     _misjump = false;
     origin = (UNIVERSE != nullptr ? UNIVERSE->currentSystemID() : 0);
@@ -188,32 +191,34 @@ void WormholeEntity::initWormholeTo(OOSystemID s, ::ShipEntity* ship) {
         (PLAYER != nullptr ? PLAYER->getGalaxy_coordinates() : NSPoint{});
     destinationCoords = SystemCoordinates(
         destination,
-        (PLAYER != nullptr ? PLAYER->galaxyNumber() : OOGalaxyID{}));
-    distance = distanceBetweenPlanetPositions(originCoords.x, originCoords.y,
-                                              destinationCoords.x,
-                                              destinationCoords.y);
+        (PLAYER != nullptr ? PLAYER->galaxyNumber() : oo::GalaxyID{}));
+    distance = distanceBetweenPlanetPositions(
+        static_cast<int>(originCoords.x), static_cast<int>(originCoords.y),
+        static_cast<int>(destinationCoords.x),
+        static_cast<int>(destinationCoords.y));
     distance = fmax(distance, 0.1);
-    witch_mass = 200000.0;  // MKW 2010.11.21 - originally the ship's mass was
-                            // added twice - once here and once in suckInShip.
-                            // Instead, we give each wormhole a minimum mass.
+    // MKW 2010.11.21 - originally the ship's mass was added twice - once here
+    // and once in suckInShip. Instead, we give each wormhole a minimum mass.
+    witch_mass = 200000.0;
     if ((ship != nullptr ? ship->getIsPlayer() : false))
       witch_mass +=
-          (ship != nullptr ? ship->getMass()
-                           : 0.0f);  // The player ship never gets sucked in, so
-                                     // add its mass here.
+          (ship != nullptr
+               ? ship->getMass()
+               // The player ship never gets sucked in, so add its mass here.
+               : 0.0f);
 
     if (sun &&
         ((sun != nullptr ? sun->willGoNova() : false) ||
          (sun != nullptr ? sun->goneNova() : false)) &&
         (ship != nullptr ? ship->getMass() : 0.0f) > 240000)
-      shrink_factor =
-          (ship != nullptr ? ship->getMass() : 0.0f) /
-          240000;  // don't allow longstanding wormholes in nova systems. (60
-                   // sec * WORMHOLE_SHRINK_RATE = 240 000)
+      // don't allow longstanding wormholes in nova systems. (60 sec *
+      // WORMHOLE_SHRINK_RATE = 240 000)
+      shrink_factor = (ship != nullptr ? ship->getMass() : 0.0f) / 240000;
     else
       shrink_factor = 1;
 
-    collision_radius = 0.5 * M_PI * pow(witch_mass, 1.0 / 3.0);
+    collision_radius = static_cast<GLfloat>(0.5 * std::numbers::pi *
+                                            pow(witch_mass, 1.0 / 3.0));
     expiry_time = now + (witch_mass / WORMHOLE_SHRINK_RATE / shrink_factor);
     travel_time = (distance * distance * 3600);  // Taken from PlayerEntity.h
     arrival_time = now + travel_time;
@@ -228,8 +233,8 @@ void WormholeEntity::initWormholeTo(OOSystemID s, ::ShipEntity* ship) {
       expiry_time = arrival_time - 1.0;
     }
     position = (ship != nullptr ? ship->getPosition() : HPVector{});
-    zero_distance = HPdistance2(
-        (PLAYER != nullptr ? PLAYER->getPosition() : HPVector{}), position);
+    zero_distance = static_cast<GLfloat>(HPdistance2(
+        (PLAYER != nullptr ? PLAYER->getPosition() : HPVector{}), position));
   }
 }
 
@@ -238,13 +243,12 @@ void WormholeEntity::setMisjump() {
   // has already been marked for misjumping when another ship enters it.
   if (!_misjump) {
     double distance = distanceBetweenPlanetPositions(
-        originCoords.x, originCoords.y, destinationCoords.x,
-        destinationCoords.y);
-    double time_adjust =
-        distance * distance *
-        (3600 -
-         2700);  // NB: Time adjustment is calculated using original distance.
-                 // Formula matches the one in [PlayerEntity witchJumpTo]
+        static_cast<int>(originCoords.x), static_cast<int>(originCoords.y),
+        static_cast<int>(destinationCoords.x),
+        static_cast<int>(destinationCoords.y));
+    // NB: Time adjustment is calculated using original distance. Formula
+    // matches the one in [PlayerEntity witchJumpTo]
+    double time_adjust = distance * distance * (3600 - 2700);
     arrival_time -= time_adjust;
     travel_time -= time_adjust;
     destinationCoords.x = (originCoords.x + destinationCoords.x) / 2;
@@ -262,8 +266,9 @@ void WormholeEntity::setMisjumpWithRange(GLfloat range) {
   // has already been marked for misjumping when another ship enters it.
   if (!_misjump) {
     double distance = distanceBetweenPlanetPositions(
-        originCoords.x, originCoords.y, destinationCoords.x,
-        destinationCoords.y);
+        static_cast<int>(originCoords.x), static_cast<int>(originCoords.y),
+        static_cast<int>(destinationCoords.x),
+        static_cast<int>(destinationCoords.y));
     double time_adjust = (distance * (1 - _misjumpRange)) *
                          (distance * (1 - _misjumpRange)) * 3600.0;
     // time adjustment ensures that misjumps not faster than normal jumps
@@ -285,8 +290,8 @@ bool WormholeEntity::withMisjump() { return _misjump; }
 GLfloat WormholeEntity::misjumpRange() { return _misjumpRange; }
 
 bool WormholeEntity::suckInShip(::ShipEntity* ship) {
-  if (!ship || (ship != nullptr ? ship->status() : OOEntityStatus{}) ==
-                   OOEntityStatus::kEnteringWitchspace) {
+  if (!ship || (ship != nullptr ? ship->status() : oo::EntityStatus{}) ==
+                   oo::EntityStatus::kEnteringWitchspace) {
     return false;
   }
   if (origin != (UNIVERSE != nullptr ? UNIVERSE->currentSystemID() : 0)) {
@@ -313,13 +318,13 @@ bool WormholeEntity::suckInShip(::ShipEntity* ship) {
   // MKW 2010.11.18 - calculate time it takes for ship to reach wormhole
   // This is for AI ships which get told to enter the wormhole even though they
   // may still be some distance from it when the player exits the system
-  float d = HPdistance(position,
-                       (ship != nullptr ? ship->getPosition() : HPVector{}));
+  float d = static_cast<float>(HPdistance(
+      position, (ship != nullptr ? ship->getPosition() : HPVector{})));
   d -= (ship != nullptr ? ship->collisionRadius() : 0.0f) + collisionRadius();
   if (d > 0.0f) {
     float afterburnerFactor =
         (ship != nullptr ? ship->hasFuelInjection() : false) &&
-                (ship != nullptr ? ship->getFuel() : OOFuelQuantity{}) >
+                (ship != nullptr ? ship->getFuel() : oo::FuelQuantity{}) >
                     MIN_FUEL
             ? (ship != nullptr ? ship->afterburnerFactor() : 0.0f)
             : 1.0;
@@ -329,15 +334,15 @@ bool WormholeEntity::suckInShip(::ShipEntity* ship) {
     // try and prevent escorts from entering the wormhole before their mother.
     ::ShipEntity* leader =
         ((ship != nullptr ? ship->group()
-                          : static_cast<OOShipGroup*>(nullptr)) != nullptr
+                          : static_cast<oo::ShipGroup*>(nullptr)) != nullptr
              ? (ship != nullptr ? ship->group()
-                                : static_cast<OOShipGroup*>(nullptr))
+                                : static_cast<oo::ShipGroup*>(nullptr))
                    ->leader()
              : static_cast<::ShipEntity*>(nullptr));
     if (leader && (leader != ship)) {
       afterburnerFactor =
           (leader != nullptr ? leader->hasFuelInjection() : false) &&
-                  (leader != nullptr ? leader->getFuel() : OOFuelQuantity{}) >
+                  (leader != nullptr ? leader->getFuel() : oo::FuelQuantity{}) >
                       MIN_FUEL
               ? (leader != nullptr ? leader->afterburnerFactor() : 0.0f)
               : 1.0;
@@ -353,12 +358,11 @@ bool WormholeEntity::suckInShip(::ShipEntity* ship) {
     }
   }
 
-  shipsInTransit.push_back(OOWormholeTransit{
+  shipsInTransit.push_back(oo::WormholeTransit{
       oo::Hold(ship), now + travel_time - arrival_time,
-      (ship != nullptr
-           ? ship->beaconCode()
-           : std::optional<std::string>())});  // in case a beacon code has been
-                                               // set, nullopt otherwise
+      (ship != nullptr ? ship->beaconCode()
+                       // in case a beacon code has been set, nullopt otherwise
+                       : std::optional<std::string>())});
   witch_mass += (ship != nullptr ? ship->getMass() : 0.0f);
   expiry_time = now + (witch_mass / WORMHOLE_SHRINK_RATE / shrink_factor);
   // and, again, cap to be earlier than arrival time
@@ -366,12 +370,13 @@ bool WormholeEntity::suckInShip(::ShipEntity* ship) {
     expiry_time = arrival_time - 1.0;
   }
 
-  collision_radius = 0.5 * M_PI * pow(witch_mass, 1.0 / 3.0);
+  collision_radius =
+      static_cast<GLfloat>(0.5 * std::numbers::pi * pow(witch_mass, 1.0 / 3.0));
 
   if (UNIVERSE != nullptr) UNIVERSE->addWitchspaceJumpEffectForShip(ship);
 
   // Should probably pass the wormhole, but they have no JS representation
-  if (ship != nullptr) ship->setStatus(OOEntityStatus::kEnteringWitchspace);
+  if (ship != nullptr) ship->setStatus(oo::EntityStatus::kEnteringWitchspace);
   if (ship != nullptr) ship->doScriptEvent(OOJSID("shipWillEnterWormhole"));
   if (ship != nullptr && ship->getAI() != nullptr)
     ship->getAI()->message("ENTERED_WITCHSPACE");
@@ -396,21 +401,21 @@ bool WormholeEntity::suckInShip(::ShipEntity* ship) {
 
 void WormholeEntity::disgorgeShips() {
   double now = (PLAYER != nullptr ? PLAYER->clockTimeAdjusted() : 0.0);
-  std::vector<OOWormholeTransit> shipsStillInTransit;
+  std::vector<oo::WormholeTransit> shipsStillInTransit;
   shipsStillInTransit.reserve(shipsInTransit.size());
   bool hasShiftedExitPosition = false;
   bool useExitXYScatter = false;
 
-  const std::vector<OOWormholeTransit> transits =
-      shipsInTransit;  // (the array was enumerated as it stood)
-  for (const OOWormholeTransit& shipInfo : transits) {
+  // (the array was enumerated as it stood)
+  const std::vector<oo::WormholeTransit> transits = shipsInTransit;
+  for (const oo::WormholeTransit& shipInfo : transits) {
     ::ShipEntity* ship = oo::ToShip(shipInfo.ship.get());
     const std::optional<std::string>& shipBeacon = shipInfo.beacon;
     double ship_arrival_time = arrival_time + shipInfo.time;
     double time_passed = now - ship_arrival_time;
 
-    if ((ship != nullptr ? ship->status() : OOEntityStatus{}) ==
-        OOEntityStatus::kDead)
+    if ((ship != nullptr ? ship->status() : oo::EntityStatus{}) ==
+        oo::EntityStatus::kDead)
       continue;  // skip dead ships.
 
     if (ship_arrival_time > now) {
@@ -431,11 +436,11 @@ void WormholeEntity::disgorgeShips() {
         Vector v1 = vector_forward_from_quaternion(q1);
         if (dot_product(v1, kBasisZVector) < -0.99) {
           // a bit more safe distance if right behind the buoy
-          min_d1 *= 3.0;
+          min_d1 *= static_cast<GLfloat>(3.0);
         }
 
-        if (fabs(d1) < min_d1)  // no closer than 750m to edge of buoy
-        {
+        if (fabs(d1) < min_d1) {
+          // no closer than 750m to edge of buoy
           d1 += ((d1 > 0.0) ? min_d1 : -min_d1);
         }
         position.x += v1.x * d1;  // randomise exit position
@@ -484,7 +489,7 @@ void WormholeEntity::disgorgeShips() {
       if (!_misjump) {
         if (ship != nullptr)
           ship->setBounty((ship != nullptr ? ship->getBounty() : 0) / 2,
-                          OOLegalStatusReason::kNewSystem);
+                          oo::LegalStatusReason::kNewSystem);
       }  // adjust legal status for new system
 
       // now the cargo is defined in advance, this is unnecessary
@@ -497,8 +502,8 @@ void WormholeEntity::disgorgeShips() {
 
       if (time_passed < 2.0) {
         if (ship != nullptr)
-          ship->witchspaceLeavingEffects();  // adds the ship to the universe
-                                             // with effects.
+          // adds the ship to the universe with effects.
+          ship->witchspaceLeavingEffects();
       } else {
         // arrived 2 seconds or more before the player. Rings have faded out.
         if (ship != nullptr)
@@ -512,8 +517,8 @@ void WormholeEntity::disgorgeShips() {
           UNIVERSE->addEntity(ship);  // AI and status get initialised here
       }
       if (ship != nullptr)
-        ship->setSpeed(
-            exitSpeed());  // all ships from this wormhole have same velocity
+        // all ships from this wormhole have same velocity
+        ship->setSpeed(exitSpeed());
 
       // awaken JS-based AIs
       if (ship != nullptr) ship->doScriptEvent(OOJSID("aiStarted"));
@@ -526,21 +531,20 @@ void WormholeEntity::disgorgeShips() {
       // update the ships's position
       if (!hasExitPosition) {
         hasExitPosition = true;
-        hasShiftedExitPosition = true;  // exitPosition is shifted towards the
-                                        // lead ship update position.
+        // exitPosition is shifted towards the lead ship update position.
+        hasShiftedExitPosition = true;
         if (ship != nullptr)
-          ship->update(
-              time_passed);  // do this only for one ship or the next ships
-                             // might appear at very different locations.
+          // do this only for one ship or the next ships might appear at very
+          // different locations.
+          ship->update(time_passed);
         position =
             (ship != nullptr ? ship->getPosition()
-                             : HPVector{});  // e.g. when the player docks first
-                                             // before following, time_passed is
-                                             // already > 10 minutes.
-      } else if (time_passed >
-                 1)  // Only update the ship position if it was some time ago,
-                     // otherwise we're in 'real time'.
-      {
+                             // e.g. when the player docks first before
+                             // following, time_passed is already > 10 minutes.
+                             : HPVector{});
+      } else if (time_passed > 1) {
+        // Only update the ship position if it was some time ago,
+        // otherwise we're in 'real time'.
         if (hasShiftedExitPosition) {
           // only update the time delay to the lead ship. Sign is not correct
           // but updating gives a small spacial distribution.
@@ -576,9 +580,9 @@ void WormholeEntity::setExitPosition(HPVector pos) {
   hasExitPosition = true;
 }
 
-OOSystemID WormholeEntity::getOrigin() { return origin; }
+oo::SystemID WormholeEntity::getOrigin() { return origin; }
 
-OOSystemID WormholeEntity::getDestination() { return destination; }
+oo::SystemID WormholeEntity::getDestination() { return destination; }
 
 NSPoint WormholeEntity::originCoordinates() { return originCoords; }
 
@@ -619,7 +623,7 @@ void WormholeEntity::setScanInfo(WORMHOLE_SCANINFO p_scanInfo) {
 oo::PList WormholeEntity::getShipsInTransit() {
   oo::PList::Array result;
   result.reserve(shipsInTransit.size());
-  for (const OOWormholeTransit& transit : shipsInTransit) {
+  for (const oo::WormholeTransit& transit : shipsInTransit) {
     oo::PList::Dict entry{{"ship", oo::EntityObjectNode(transit.ship.get())},
                           {"time", oo::PList(transit.time)}};
     if (transit.beacon) entry["shipBeacon"] = oo::PList(*transit.beacon);
@@ -654,7 +658,7 @@ std::optional<std::string> WormholeEntity::identFromShip(::ShipEntity* ship) {
       return OO_DESC("wormhole-desc");
     }
   } else {
-    OO_LOG_ERR(kOOLogInconsistentState, "{}",
+    OO_LOG_ERR(oo::kLogInconsistentState, "{}",
                "Wormhole identified when ship has no EQ_WORMHOLE_SCANNER.");
     /*
             This was previously an assertion, but a player reported hitting it.
@@ -689,30 +693,32 @@ bool WormholeEntity::checkCloseCollisionWith(Entity* otherEntity) {
   return otherEntity == nullptr || !otherEntity->isEffect();
 }
 
-void WormholeEntity::update(OOTimeDelta delta_t) {
+void WormholeEntity::update(oo::TimeDelta delta_t) {
   Entity::update(delta_t);
 
   ::PlayerEntity* player = PLAYER;
   assert(player != nullptr);
-  rotMatrix = OOMatrixForBillboard(
+  rotMatrix = oo::MatrixForBillboard(
       position, (player != nullptr ? player->viewpointPosition() : HPVector{}));
   double now = (player != nullptr ? player->clockTimeAdjusted() : 0.0);
 
   if (witch_mass > 0.0) {
     witch_mass -= WORMHOLE_SHRINK_RATE * delta_t * shrink_factor;
     witch_mass = fmax(witch_mass, 0.0);
-    collision_radius = 0.5 * M_PI * pow(witch_mass, 1.0 / 3.0);
-    no_draw_distance = collision_radius * collision_radius *
-                       NO_DRAW_DISTANCE_FACTOR * NO_DRAW_DISTANCE_FACTOR;
+    collision_radius = static_cast<GLfloat>(0.5 * std::numbers::pi *
+                                            pow(witch_mass, 1.0 / 3.0));
+    no_draw_distance =
+        static_cast<GLfloat>(collision_radius * collision_radius *
+                             NO_DRAW_DISTANCE_FACTOR * NO_DRAW_DISTANCE_FACTOR);
   }
 
   scanClass =
-      (witch_mass > 0.0) ? OOScanClass::kWormhole : OOScanClass::kNoDraw;
+      (witch_mass > 0.0) ? oo::ScanClass::kWormhole : oo::ScanClass::kNoDraw;
 
   if (now > expiry_time) {
-    scanClass =
-        OOScanClass::kNoDraw;  // witch_mass not certain to be limiting factor
-                               // on extremely short jumps, so make sure now
+    // witch_mass not certain to be limiting factor on extremely short jumps, so
+    // make sure now
+    scanClass = oo::ScanClass::kNoDraw;
 
     // If we're a saved wormhole waiting to disgorge more ships, it's safe
     // to remove self from UNIVERSE, but we need the current position!
@@ -730,7 +736,7 @@ void WormholeEntity::drawImmediate(bool /*immediate*/, bool translucent) {
 
   if (collision_radius <= 0.0) return;
 
-  if (getScanClass() == OOScanClass::kNoDraw) return;
+  if (getScanClass() == oo::ScanClass::kNoDraw) return;
 
   if (translucent) {
     // for now, a simple copy of the energy bomb draw routine
@@ -738,25 +744,25 @@ void WormholeEntity::drawImmediate(bool /*immediate*/, bool translucent) {
 
     GLfloat color_fv[4] = OO_WORMHOLE_COLOR_FVEC4;
 
-    OOSetOpenGLState(OOOpenGLStateID::kTranslucentPass);
+    OOSetOpenGLState(oo::OpenGLStateID::kTranslucentPass);
     OOGL(glDisable(GL_CULL_FACE));
     OOGL(glEnable(GL_BLEND));
 
     OOGL(glColor4fv(color_fv));
     OOGLBEGIN(GL_TRIANGLE_FAN);
-    GLDrawBallBillboard(0.45 * collision_radius, 4, srzd);
+    GLDrawBallBillboard(static_cast<GLfloat>(0.45 * collision_radius), 4, srzd);
     OOGLEND();
 
-    color_fv[3] = fmin(color_fv[3] * 2.0, 1.0);
-    DrawWormholeCorona(0.45 * collision_radius, collision_radius, 4, srzd,
-                       color_fv);
+    color_fv[3] = static_cast<GLfloat>(fmin(color_fv[3] * 2.0, 1.0));
+    DrawWormholeCorona(static_cast<GLfloat>(0.45 * collision_radius),
+                       collision_radius, 4, srzd, color_fv);
 
     OOGL(glEnable(GL_CULL_FACE));
     OOGL(glDisable(GL_BLEND));
   }
 
   OOVerifyOpenGLState();
-  OOCheckOpenGLErrors([&]() -> std::string {
+  oo::CheckOpenGLErrors([&]() -> std::string {
     return "WormholeEntity after drawing " + oo::EntityDescription(this);
   });
 }
@@ -782,7 +788,7 @@ static void DrawWormholeCorona(GLfloat inner_radius, GLfloat outer_radius,
   r1 = inner_radius * z_distance /
        sqrt(z_distance * z_distance - inner_radius * inner_radius);
 
-  delta = step * M_PI / 180.0f;
+  delta = static_cast<GLfloat>(step * std::numbers::pi / 180.0f);
   halfStep = 0.5f * delta;
   theta = 0.0f;
 
@@ -798,11 +804,12 @@ static void DrawWormholeCorona(GLfloat inner_radius, GLfloat outer_radius,
     glColor4f(col4v1[0] * q, col4v1[1] * q, col4v1[2] * q, col4v1[3] * rv0);
     glVertex3f(s0, c0, 0.0);
 
-    s1 = r1 * sin(theta - halfStep) * 0.5 * (1.0 + rv1);
-    c1 = r1 * cos(theta - halfStep) * 0.5 * (1.0 + rv1);
-    glColor4f(col4v1[0] * OO_WORMHOLE_COLOR_BOOST,
-              col4v1[1] * OO_WORMHOLE_COLOR_BOOST,
-              col4v1[2] * OO_WORMHOLE_COLOR_BOOST, col4v1[3] * rv0);
+    s1 = static_cast<GLfloat>(r1 * sin(theta - halfStep) * 0.5 * (1.0 + rv1));
+    c1 = static_cast<GLfloat>(r1 * cos(theta - halfStep) * 0.5 * (1.0 + rv1));
+    glColor4f(static_cast<GLfloat>(col4v1[0] * OO_WORMHOLE_COLOR_BOOST),
+              static_cast<GLfloat>(col4v1[1] * OO_WORMHOLE_COLOR_BOOST),
+              static_cast<GLfloat>(col4v1[2] * OO_WORMHOLE_COLOR_BOOST),
+              col4v1[3] * rv0);
     glVertex3f(s1, c1, 0.0);
 
     theta += delta;
@@ -818,11 +825,12 @@ static void DrawWormholeCorona(GLfloat inner_radius, GLfloat outer_radius,
   glColor4f(col4v1[0] * q, col4v1[1] * q, col4v1[2] * q, col4v1[3] * rv0);
   glVertex3f(s0, c0, 0.0);
 
-  s1 = r1 * sin(halfStep) * 0.5 * (1.0 + rv1);
-  c1 = r1 * cos(halfStep) * 0.5 * (1.0 + rv1);
-  glColor4f(col4v1[0] * OO_WORMHOLE_COLOR_BOOST,
-            col4v1[1] * OO_WORMHOLE_COLOR_BOOST,
-            col4v1[2] * OO_WORMHOLE_COLOR_BOOST, col4v1[3] * rv0);
+  s1 = static_cast<GLfloat>(r1 * sin(halfStep) * 0.5 * (1.0 + rv1));
+  c1 = static_cast<GLfloat>(r1 * cos(halfStep) * 0.5 * (1.0 + rv1));
+  glColor4f(static_cast<GLfloat>(col4v1[0] * OO_WORMHOLE_COLOR_BOOST),
+            static_cast<GLfloat>(col4v1[1] * OO_WORMHOLE_COLOR_BOOST),
+            static_cast<GLfloat>(col4v1[2] * OO_WORMHOLE_COLOR_BOOST),
+            col4v1[3] * rv0);
   glVertex3f(s1, c1, 0.0);
   OOGLEND();
 }
@@ -841,13 +849,13 @@ oo::PList WormholeEntity::getDict() {
   myDict["expiry_time"] = oo::PList(expiry_time);
   myDict["arrival_time"] = oo::PList(arrival_time);
   myDict["estimated_arrival_time"] = oo::PList(estimated_arrival_time);
-  myDict["position"] = OOPListFromHPVector(position);  // -oo_setHPVector:
-  myDict["misjump"] = oo::PList(static_cast<bool>(_misjump));
+  myDict["position"] = oo::PListFromHPVector(position);  // -oo_setHPVector:
+  myDict["misjump"] = oo::PList(_misjump);
 
   oo::PList::Array shipArray;
   shipArray.reserve(shipsInTransit.size());
-  OOShipSaveContext context;
-  for (const OOWormholeTransit& transit : shipsInTransit) {
+  oo::ShipSaveContext context;
+  for (const oo::WormholeTransit& transit : shipsInTransit) {
     // +dictionaryWithObjectsAndKeys: stopped at a nil ship_info
     oo::PList::Dict shipDict{{"time_delta", oo::PList(transit.time)}};
     oo::PList shipInfo = (oo::ToShip(transit.ship.get()) != nullptr
@@ -916,7 +924,7 @@ bool WormholeEntity::isVisibleToScripts() {
 }
 
 oo::PList WormholeEntityShipsInTransit(Entity* entity) {
-  WormholeEntity* wormhole =
-      dynamic_cast<WormholeEntity*>(entity);  // the C++ entity
+  // the C++ entity
+  WormholeEntity* wormhole = dynamic_cast<WormholeEntity*>(entity);
   return (wormhole != nullptr) ? wormhole->getShipsInTransit() : oo::PList();
 }

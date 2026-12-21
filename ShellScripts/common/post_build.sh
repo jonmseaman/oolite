@@ -15,6 +15,7 @@ run_script() {
     local buildtime="${10}"
     local stamp_file="${11}"
     local build_docs="${12:-yes}"
+    local dll_dir="${13:-}"  # Visual Studio builds: the vcpkg bin directory to stage DLLs from
 
     local script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" &> /dev/null && pwd)
     pushd "$script_dir" > /dev/null
@@ -96,6 +97,14 @@ run_script() {
     rm -f "$resourcesdir/espeak-ng-data/voices/!v/f2"
     rm -f "$resourcesdir/espeak-ng-data/voices/default"
     cp -rfu Resources/. "$resourcesdir"
+    # A data file that moved from <name>.plist to <name>.json5 leaves its old copy in an existing
+    # build, where the game reads the JSON5 one and warns about the other. Remove such copies.
+    local stale_plist
+    while IFS= read -r -d '' stale_plist; do
+        if [[ -f "${stale_plist%.plist}.json5" && ! -f "Resources/${stale_plist#"$resourcesdir"/}" ]]; then
+            rm -f "$stale_plist"
+        fi
+    done < <(find "$resourcesdir" -name '*.plist' -print0)
     rm -f "$resourcesdir/AIReference.html" "$resourcesdir/*.icns"
 
     # Strip binary if requested
@@ -124,7 +133,11 @@ run_script() {
         objcopy --compress-debug-sections=zlib-gnu "$progpath"
     fi
 
-    if [[ "$host_os" == "windows" ]]; then
+    if [[ "$host_os" == "windows" && -n "$dll_dir" ]]; then
+        # Visual Studio builds link vcpkg's libraries, not MINGW_PREFIX ones, so ldd has nothing to
+        # match. vcpkg's bin directory holds only the manifest's libraries and their dependencies.
+        cp -fu "$dll_dir"/*.dll "$progdir"
+    elif [[ "$host_os" == "windows" ]]; then
         # Determine and copy DLL dependencies, walking the transitive closure:
         # a newly-copied DLL may itself depend on other MINGW_PREFIX DLLs that
         # are not direct dependencies of the binary (e.g. libtre-5.dll pulls in

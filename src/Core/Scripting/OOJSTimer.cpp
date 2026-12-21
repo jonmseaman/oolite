@@ -26,6 +26,7 @@ MA 02110-1301, USA.
 #include "OOJSTimer.h"
 
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,7 +37,7 @@ MA 02110-1301, USA.
 #include "Universe.h"
 #include "oofnd/Notification.hpp"
 #include "oofnd/PList.hpp"
-#include "oofnd/objc/OOAssert.h"
+#include "oofnd/objc/Assert.h"
 
 /*
         The class is OOJSTimer, a C++ subclass of OOScriptTimer.
@@ -72,8 +73,8 @@ static JSClassID sTimerClassID;
         deallocated or the engine is reset.
 */
 
-std::shared_ptr<OOJSTimer> OOJSTimer::timerWithDelay(OOTimeAbsolute delay,
-                                                     OOTimeDelta interval,
+std::shared_ptr<OOJSTimer> OOJSTimer::timerWithDelay(oo::TimeAbsolute delay,
+                                                     oo::TimeDelta interval,
                                                      JSContext* context,
                                                      JSValueConst function,
                                                      JSValueConst jsThis) {
@@ -84,7 +85,7 @@ std::shared_ptr<OOJSTimer> OOJSTimer::timerWithDelay(OOTimeAbsolute delay,
   return timer;
 }
 
-bool OOJSTimer::initWithDelay(OOTimeAbsolute delay, OOTimeDelta interval,
+bool OOJSTimer::initWithDelay(oo::TimeAbsolute delay, oo::TimeDelta interval,
                               JSContext* context, JSValueConst function,
                               JSValueConst jsThis) {
   if (!initWithNextTime(
@@ -192,8 +193,8 @@ std::optional<std::string> OOJSTimer::oo_jsClassName() {
 
 void OOJSTimer::timerFired() {
   JSValue rval = JS_UNDEFINED;
-  bool described =
-      false;  // was the description itself, used only to test for nil
+  // was the description itself, used only to test for nil
+  bool described = false;
 
   ::OOJavaScriptEngine* engine = OOJavaScriptEngine::sharedEngine();
   JSContext* context = OOJSAcquireContext();
@@ -201,9 +202,9 @@ void OOJSTimer::timerFired() {
   // stop and remove the timer if _jsThis (the first parameter in the
   // constructor) dies.
   const oo::PList thisValue = OOJSPListFromJSObject(context, _jsThis);
-  if (oo::EntityIn(thisValue) != nullptr)
+  if (oo::EntityIn(thisValue) != nullptr) {
     described = true;  // an entity's object described itself
-  else {
+  } else {
     // A plain value (object, array, String/Number/Boolean object): its
     // Foundation form's -oo_jsDescription was never nil.
     described = !thisValue.isNull();
@@ -353,7 +354,7 @@ static JSValue TimerGetProperty(OOJS_GETTER_ARGS) {
 
   OOJSTimer* timer = nullptr;  // null for Timer.prototype, which has none
 
-  if (EXPECT_NOT(!JSTimerGetTimer(context, thisObj, &timer)))
+  if (!JSTimerGetTimer(context, thisObj, &timer)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   switch (static_cast<TimerProperty>(magic)) {
@@ -382,7 +383,7 @@ static JSValue TimerSetProperty(OOJS_SETTER_ARGS) {
   OOJSTimer* timer = nullptr;  // null for Timer.prototype, which has none
   double fValue;
 
-  if (EXPECT_NOT(!JSTimerGetTimer(context, thisObj, &timer)))
+  if (!JSTimerGetTimer(context, thisObj, &timer)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   switch (static_cast<TimerProperty>(magic)) {
@@ -433,7 +434,7 @@ static JSValue TimerConstruct(OOJS_NATIVE_ARGS) {
   std::shared_ptr<OOJSTimer> timer;
   JSValue callbackThis = JS_NULL;
 
-  if (EXPECT_NOT(!OOJS_IS_CONSTRUCTING)) {
+  if (!OOJS_IS_CONSTRUCTING) [[unlikely]] {
     OOJSReportError(context,
                     "Timer() cannot be called as a function, it must be "
                     "used as a constructor (as in new Timer(...)).");
@@ -486,10 +487,11 @@ static JSValue TimerConstruct(OOJS_NATIVE_ARGS) {
   timer = OOJSTimer::timerWithDelay(delay, interval, context, function,
                                     callbackThis);
   JS_FreeValue(context, callbackThis);
-  if (EXPECT_NOT(!timer)) return OOJSNativeFailure(context);
+  if (!timer) [[unlikely]]
+    return OOJSNativeFailure(context);
 
-  if (delay >= 0)  // Leave in stopped state if delay is negative
-  {
+  if (delay >= 0) {
+    // Leave in stopped state if delay is negative
     timer->scheduleTimer();
   }
   // The Timer object's private slot keeps the timer alive once `timer` goes.
@@ -501,12 +503,13 @@ static JSValue TimerConstruct(OOJS_NATIVE_ARGS) {
 // *** Methods ***
 
 // start() : Boolean
-static JSValue TimerStart(OOJS_NATIVE_ARGS) {
+static JSValue TimerStart(JSContext* context, JSValueConst oojsThis,
+                          int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   OOJSTimer* thisTimer = nullptr;
 
-  if (EXPECT_NOT(!JSTimerGetTimer(context, OOJS_THIS, &thisTimer)))
+  if (!JSTimerGetTimer(context, OOJS_THIS, &thisTimer)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   OOJS_RETURN_BOOL(thisTimer != nullptr && thisTimer->scheduleTimer());
@@ -515,12 +518,13 @@ static JSValue TimerStart(OOJS_NATIVE_ARGS) {
 }
 
 // stop()
-static JSValue TimerStop(OOJS_NATIVE_ARGS) {
+static JSValue TimerStop(JSContext* context, JSValueConst oojsThis,
+                         int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   OOJSTimer* thisTimer = nullptr;
 
-  if (EXPECT_NOT(!JSTimerGetTimer(context, OOJS_THIS, &thisTimer)))
+  if (!JSTimerGetTimer(context, OOJS_THIS, &thisTimer)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   if (thisTimer != nullptr) thisTimer->unscheduleTimer();
@@ -530,6 +534,7 @@ static JSValue TimerStop(OOJS_NATIVE_ARGS) {
 }
 
 // toString() : String
-static JSValue TimerToString(OOJS_NATIVE_ARGS) {
+static JSValue TimerToString(JSContext* context, JSValueConst oojsThis,
+                             int /*argc*/, JSValueConst* /*oojsArgv*/) {
   return OOJSCxxObjectWrapperToString(context, OOJS_THIS, sTimerClassID);
 }

@@ -23,31 +23,34 @@ MA 02110-1301, USA.
 
 #include "OOJSStation.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <map>
+#include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "Commodities.h"
+#include "CommodityMarket.h"
 #include "EntityOOJavaScriptExtensions.h"
+#include "EquipmentType.h"
 #include "GameController.h"
-#include "OOCommodities.h"
-#include "OOCommodityMarket.h"
-#include "OOEquipmentType.h"
 #include "OOJSEntity.h"
 #include "OOJSInterfaceDefinition.h"
 #include "OOJSPlayer.h"
 #include "OOJSShip.h"
 #include "OOJavaScriptEngine.h"
-#include "OOShipRegistry.h"
+#include "ShipRegistry.h"
 #include "StationEntity.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOException.h"
 
 /*
         Station is registered as a Ship subclass and object converter with
@@ -205,7 +208,7 @@ JSClassID JSStationClassID() { return sStationClassID; }
 static bool JSStationGetStationEntity(JSContext* context,
                                       JSValueConst stationObj,
                                       StationEntity** outEntity) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   bool result;
   Entity* entity = nullptr;  // the slot holds the C++ entity
@@ -222,13 +225,11 @@ static bool JSStationGetStationEntity(JSContext* context,
 
   *outEntity = station;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 static bool JSStationGetShipEntity(JSContext* context, JSValueConst shipObj,
                                    ShipEntity** outEntity) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   bool result;
   Entity* entity = nullptr;  // the slot holds the C++ entity
@@ -243,8 +244,6 @@ static bool JSStationGetShipEntity(JSContext* context, JSValueConst shipObj,
 
   *outEntity = oo::ToShip(entity);
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 /*	The SpiderMonkey methods treated a failed lookup of this as a no-op (a
@@ -313,10 +312,10 @@ static JSValue StationGetProperty(OOJS_GETTER_ARGS) {
     case kRoll:
       // same as in ship definition, but this time read/write below
       return JS_NewNumber(
-          context,
-          (entity != nullptr ? entity->ShipEntity::getFlightRoll()
-                             : 0.0f));  // qualified: the final overrider, so
-                                        // the binding test stands in for it
+          context, (entity != nullptr ? entity->ShipEntity::getFlightRoll()
+                                      // qualified: the final overrider, so the
+                                      // binding test stands in for it
+                                      : 0.0f));
 
     case kAllowsFastDocking:
       return OOJSValueFromBOOL(
@@ -327,19 +326,22 @@ static JSValue StationGetProperty(OOJS_GETTER_ARGS) {
           (entity != nullptr ? entity->getAllowsAutoDocking() : false));
 
     case kDockedContractors:
-      return JS_NewInt32(context,
-                         (entity != nullptr ? entity->countOfDockedContractors()
-                                            : unsigned{}));
+      return JS_NewInt32(
+          context, (entity != nullptr ? static_cast<int32_t>(
+                                            entity->countOfDockedContractors())
+                                      : unsigned{}));
 
     case kDockedPolice:
       return JS_NewInt32(
-          context,
-          (entity != nullptr ? entity->countOfDockedPolice() : unsigned{}));
+          context, (entity != nullptr
+                        ? static_cast<int32_t>(entity->countOfDockedPolice())
+                        : unsigned{}));
 
     case kDockedDefenders:
       return JS_NewInt32(
-          context,
-          (entity != nullptr ? entity->countOfDockedDefenders() : unsigned{}));
+          context, (entity != nullptr
+                        ? static_cast<int32_t>(entity->countOfDockedDefenders())
+                        : unsigned{}));
 
     case kEquivalentTechLevel:
       return JS_NewInt32(
@@ -418,7 +420,7 @@ static JSValue StationSetProperty(OOJS_SETTER_ARGS) {
     case kAlertCondition:
       if (OOJSValueToInt32(context, value, &iValue)) {
         if (entity != nullptr)
-          entity->setAlertLevel(static_cast<OOStationAlertLevel>(iValue),
+          entity->setAlertLevel(static_cast<oo::StationAlertLevel>(iValue),
                                 false);  // Performs range checking
         return JS_UNDEFINED;
       }
@@ -443,13 +445,13 @@ static JSValue StationSetProperty(OOJS_SETTER_ARGS) {
       if (JS_ToFloat64(context, &fValue, value) == 0) {
         /*				if (fValue < -2.0)  fValue = -2.0;
                                         if (fValue > 2.0)  fValue = 2.0;
-           // clamping to -2.0...2.0 gives us ±M_PI actual maximum rotation
-                                        [entity setRoll:fValue]; */
+           // clamping to -2.0...2.0 gives us ±std::numbers::pi actual maximum
+           rotation [entity setRoll:fValue]; */
         // use setRawRoll to make the units here equal to those in kShip_roll
-        if (fValue < -M_PI)
-          fValue = -M_PI;
-        else if (fValue > M_PI)
-          fValue = M_PI;
+        if (fValue < -std::numbers::pi)
+          fValue = -std::numbers::pi;
+        else if (fValue > std::numbers::pi)
+          fValue = std::numbers::pi;
         if (entity != nullptr) entity->setRawRoll(fValue);
         return JS_UNDEFINED;
       }
@@ -498,7 +500,9 @@ static JSValue StationSetProperty(OOJS_SETTER_ARGS) {
 
 // *** Methods ***
 
-static JSValue StationAbortAllDockings(OOJS_NATIVE_ARGS) {
+static JSValue StationAbortAllDockings(JSContext* context,
+                                       JSValueConst oojsThis, int /*argc*/,
+                                       JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   StationEntity* station = nullptr;
@@ -521,7 +525,7 @@ static JSValue StationAbortDockingForShip(OOJS_NATIVE_ARGS) {
   if (JS_HasException(context)) return JS_EXCEPTION;
   if (argc == 0) {
     OOJSReportBadArguments(context, "Station", "abortDockingForShip",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "ship in docking queue");
     return OOJSNativeFailure(context);
   }
@@ -555,8 +559,8 @@ static JSValue StationCanDockShip(OOJS_NATIVE_ARGS) {
       return OOJSNativeFailure(context);
     }
   }
-  if (EXPECT_NOT(shipToCheck == nullptr)) {
-    OOJSReportBadArguments(context, "Station", "canDockShip", MIN(argc, 1),
+  if (shipToCheck == nullptr) [[unlikely]] {
+    OOJSReportBadArguments(context, "Station", "canDockShip", std::min(argc, 1),
                            OOJS_ARGV, std::nullopt, "shipEntity");
     return OOJSNativeFailure(context);
   }
@@ -575,15 +579,16 @@ static JSValue StationCanDockShip(OOJS_NATIVE_ARGS) {
 
 // dockPlayer()
 // Proposed and written by Frame 20090729
-static JSValue StationDockPlayer(OOJS_NATIVE_ARGS) {
+static JSValue StationDockPlayer(JSContext* context, JSValueConst oojsThis,
+                                 int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
   GameController* gameController =
       (UNIVERSE != nullptr ? UNIVERSE->gameController() : nullptr);
 
-  if (EXPECT_NOT((gameController != nullptr ? gameController->isGamePaused()
-                                            : false))) {
+  if ((gameController != nullptr ? gameController->isGamePaused() : false))
+      [[unlikely]] {
     /*	Station.dockPlayer() was executed while the game was in pause.
             Do we want to return an error or just unpause and continue?
             I think unpausing is the sensible thing to do here - Nikos 20110208
@@ -591,34 +596,33 @@ static JSValue StationDockPlayer(OOJS_NATIVE_ARGS) {
     if (gameController != nullptr) gameController->setGamePaused(false);
   }
 
-  if (EXPECT(!(player != nullptr
-                   ? player->PlayerEntity::isDocked()
-                   : false)))  // qualified: the final overrider, so the binding
-                               // test stands in for it
-  {
+  if (!(player != nullptr ? player->PlayerEntity::isDocked() : false))
+      [[likely]] {
+    // qualified: the final overrider, so the binding
+    // test stands in for it
     StationEntity* stationForDockingPlayer = nullptr;
     JSStationGetStationEntity(context, OOJS_THIS, &stationForDockingPlayer);
     // SpiderMonkey tolerated returning normally with an error pending; QuickJS
     // does not.
     if (JS_HasException(context)) return JS_EXCEPTION;
     if (player != nullptr)
-      player->setDockingClearanceStatus(OODockingClearanceStatus::kGranted);
+      player->setDockingClearanceStatus(oo::DockingClearanceStatus::kGranted);
     if (player != nullptr)
-      player->PlayerEntity::safeAllMissiles();  // qualified: the final
-                                                // overrider, so the binding
-                                                // test stands in for it
-    if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(OOViewID::kForward);
+      // qualified: the final overrider, so the binding test stands in for it
+      player->PlayerEntity::safeAllMissiles();
+    if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(oo::ViewID::kForward);
     if (player != nullptr)
-      player->PlayerEntity::enterDock(
-          stationForDockingPlayer);  // qualified: the final overrider, so the
-                                     // binding test stands in for it
+      // qualified: the final overrider, so the binding test stands in for it
+      player->PlayerEntity::enterDock(stationForDockingPlayer);
   }
   OOJS_RETURN_VOID;
 
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationIncreaseAlertLevel(OOJS_NATIVE_ARGS) {
+static JSValue StationIncreaseAlertLevel(JSContext* context,
+                                         JSValueConst oojsThis, int /*argc*/,
+                                         JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
   StationEntity* station = nullptr;
 
@@ -627,10 +631,9 @@ static JSValue StationIncreaseAlertLevel(OOJS_NATIVE_ARGS) {
   OOJS_BEGIN_FULL_NATIVE(context)
   if (oo::ToUnderlying(station != nullptr
                            ? station->ShipEntity::alertCondition()
-                           : OOAlertCondition{}) <
-      3)  // qualified: the final overrider, so the
-          // binding test stands in for it
-  {
+                           : oo::AlertCondition{}) < 3) {
+    // qualified: the final overrider, so the
+    // binding test stands in for it
     if (station != nullptr) station->increaseAlertLevel();
   }
   OOJS_END_FULL_NATIVE
@@ -638,7 +641,9 @@ static JSValue StationIncreaseAlertLevel(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationDecreaseAlertLevel(OOJS_NATIVE_ARGS) {
+static JSValue StationDecreaseAlertLevel(JSContext* context,
+                                         JSValueConst oojsThis, int /*argc*/,
+                                         JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
   StationEntity* station = nullptr;
 
@@ -647,10 +652,9 @@ static JSValue StationDecreaseAlertLevel(OOJS_NATIVE_ARGS) {
   OOJS_BEGIN_FULL_NATIVE(context)
   if (oo::ToUnderlying(station != nullptr
                            ? station->ShipEntity::alertCondition()
-                           : OOAlertCondition{}) >
-      1)  // qualified: the final overrider, so the
-          // binding test stands in for it
-  {
+                           : oo::AlertCondition{}) > 1) {
+    // qualified: the final overrider, so the
+    // binding test stands in for it
     if (station != nullptr) station->decreaseAlertLevel();
   }
   OOJS_END_FULL_NATIVE
@@ -670,9 +674,9 @@ static JSValue StationLaunchShipWithRole(OOJS_NATIVE_ARGS) {
   GET_THIS_STATION(station);
 
   if (argc > 0) shipRole = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!shipRole.has_value())) {
+  if (!shipRole.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "Station", "launchShipWithRole",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (role)");
     return OOJSNativeFailure(context);
   }
@@ -688,12 +692,14 @@ static JSValue StationLaunchShipWithRole(OOJS_NATIVE_ARGS) {
   }
   OOJS_END_FULL_NATIVE
 
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, result));  // the C++ ship's JS value
+  // the C++ ship's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, result));
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationLaunchDefenseShip(OOJS_NATIVE_ARGS) {
+static JSValue StationLaunchDefenseShip(JSContext* context,
+                                        JSValueConst oojsThis, int /*argc*/,
+                                        JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   StationEntity* station = nullptr;
@@ -704,13 +710,14 @@ static JSValue StationLaunchDefenseShip(OOJS_NATIVE_ARGS) {
   launched = (station != nullptr ? station->launchDefenseShip()
                                  : static_cast<::ShipEntity*>(nullptr));
   OOJS_END_FULL_NATIVE
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, launched));  // the C++ ship's JS value
+  // the C++ ship's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, launched));
 
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationLaunchEscort(OOJS_NATIVE_ARGS) {
+static JSValue StationLaunchEscort(JSContext* context, JSValueConst oojsThis,
+                                   int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   StationEntity* station = nullptr;
@@ -721,13 +728,15 @@ static JSValue StationLaunchEscort(OOJS_NATIVE_ARGS) {
   launched = (station != nullptr ? station->launchEscort()
                                  : static_cast<::ShipEntity*>(nullptr));
   OOJS_END_FULL_NATIVE
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, launched));  // the C++ ship's JS value
+  // the C++ ship's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, launched));
 
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationLaunchScavenger(OOJS_NATIVE_ARGS) {
+static JSValue StationLaunchScavenger(JSContext* context, JSValueConst oojsThis,
+                                      int /*argc*/,
+                                      JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   StationEntity* station = nullptr;
@@ -738,13 +747,14 @@ static JSValue StationLaunchScavenger(OOJS_NATIVE_ARGS) {
   launched = (station != nullptr ? station->launchScavenger()
                                  : static_cast<::ShipEntity*>(nullptr));
   OOJS_END_FULL_NATIVE
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, launched));  // the C++ ship's JS value
+  // the C++ ship's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, launched));
 
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationLaunchMiner(OOJS_NATIVE_ARGS) {
+static JSValue StationLaunchMiner(JSContext* context, JSValueConst oojsThis,
+                                  int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   StationEntity* station = nullptr;
@@ -755,12 +765,14 @@ static JSValue StationLaunchMiner(OOJS_NATIVE_ARGS) {
   launched = (station != nullptr ? station->launchMiner()
                                  : static_cast<::ShipEntity*>(nullptr));
   OOJS_END_FULL_NATIVE
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, launched));  // the C++ ship's JS value
+  // the C++ ship's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, launched));
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationLaunchPirateShip(OOJS_NATIVE_ARGS) {
+static JSValue StationLaunchPirateShip(JSContext* context,
+                                       JSValueConst oojsThis, int /*argc*/,
+                                       JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   StationEntity* station = nullptr;
@@ -771,13 +783,14 @@ static JSValue StationLaunchPirateShip(OOJS_NATIVE_ARGS) {
   launched = (station != nullptr ? station->launchPirateShip()
                                  : static_cast<::ShipEntity*>(nullptr));
   OOJS_END_FULL_NATIVE
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, launched));  // the C++ ship's JS value
+  // the C++ ship's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, launched));
 
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationLaunchShuttle(OOJS_NATIVE_ARGS) {
+static JSValue StationLaunchShuttle(JSContext* context, JSValueConst oojsThis,
+                                    int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   StationEntity* station = nullptr;
@@ -788,12 +801,13 @@ static JSValue StationLaunchShuttle(OOJS_NATIVE_ARGS) {
   launched = (station != nullptr ? station->launchShuttle()
                                  : static_cast<::ShipEntity*>(nullptr));
   OOJS_END_FULL_NATIVE
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, launched));  // the C++ ship's JS value
+  // the C++ ship's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, launched));
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationLaunchPatrol(OOJS_NATIVE_ARGS) {
+static JSValue StationLaunchPatrol(JSContext* context, JSValueConst oojsThis,
+                                   int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   StationEntity* station = nullptr;
@@ -804,12 +818,13 @@ static JSValue StationLaunchPatrol(OOJS_NATIVE_ARGS) {
   launched = (station != nullptr ? station->launchPatrol()
                                  : static_cast<::ShipEntity*>(nullptr));
   OOJS_END_FULL_NATIVE
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, launched));  // the C++ ship's JS value
+  // the C++ ship's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, launched));
   OOJS_NATIVE_EXIT
 }
 
-static JSValue StationLaunchPolice(OOJS_NATIVE_ARGS) {
+static JSValue StationLaunchPolice(JSContext* context, JSValueConst oojsThis,
+                                   int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   StationEntity* station = nullptr;
@@ -845,8 +860,9 @@ static JSValue StationSetInterface(OOJS_NATIVE_ARGS) {
   GET_THIS_STATION(station);
 
   if (argc < 1) {
-    OOJSReportBadArguments(context, "Station", "setInterface", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "key [, definition]");
+    OOJSReportBadArguments(context, "Station", "setInterface",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "key [, definition]");
     return OOJSNativeFailure(context);
   }
   std::optional<std::string> key = OOStringFromJSValue(context, OOJS_ARGV[0]);
@@ -860,13 +876,23 @@ static JSValue StationSetInterface(OOJS_NATIVE_ARGS) {
   JSValue value = JS_UNDEFINED;
   JSValue callback = JS_UNDEFINED;
   JSValue params = JS_UNDEFINED;
-  std::string errorDescription;
 
   std::optional<std::string> title;
   std::optional<std::string> summary;
   std::optional<std::string> category;
   std::shared_ptr<OOJSInterfaceDefinition> definition;
   OOJSInterfaceDefinition* cxxDefinition = nullptr;
+
+  // Frees what is held so far, reports the bad arguments and fails.
+  auto fail = [&](const char* errorDescription) {
+    JS_FreeValue(context, callback);
+    JS_FreeValue(context, value);
+    JS_FreeValue(context, params);
+    OOJSReportBadArguments(context, "Station", "setInterface",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           errorDescription);
+    return OOJSNativeFailure(context);
+  };
 
   // SpiderMonkey's JS_ValueToObject() boxed primitives. (It gave no object for
   // undefined, which then could not work; treat it as invalid.)
@@ -878,26 +904,23 @@ static JSValue StationSetInterface(OOJS_NATIVE_ARGS) {
     }
   }
   if (!JS_IsObject(params)) {
-    errorDescription = "key [, definition]";
-    goto fail;
+    return fail("key [, definition]");
   }
 
   // get and validate title
   value = GetParam(context, params, "title");
   if (JS_IsUndefined(value)) {
-    errorDescription =
+    return fail(
         "key [, definition]; if definition is set, it must have a 'title' "
-        "property.";
-    goto fail;
+        "property.");
   }
   title = OOStringFromJSValue(context, value);
   JS_FreeValue(context, value);
   value = JS_UNDEFINED;
   if (!title.has_value() || title->empty()) {
-    errorDescription =
+    return fail(
         "key [, definition]; if definition is set, 'title' property must be a "
-        "non-empty string.";
-    goto fail;
+        "non-empty string.");
   }
 
   // get category with default
@@ -916,33 +939,28 @@ static JSValue StationSetInterface(OOJS_NATIVE_ARGS) {
   // get and validate summary
   value = GetParam(context, params, "summary");
   if (JS_IsUndefined(value)) {
-    errorDescription =
+    return fail(
         "key [, definition]; if definition is set, it must have a 'summary' "
-        "property.";
-    goto fail;
+        "property.");
   }
   summary = OOStringFromJSValue(context, value);
   JS_FreeValue(context, value);
   value = JS_UNDEFINED;
   if (!summary.has_value() || summary->empty()) {
-    errorDescription =
+    return fail(
         "key [, definition]; if definition is set, 'summary' property must be "
-        "a non-empty string.";
-    goto fail;
+        "a non-empty string.");
   }
 
   // get and validate callback
   callback = GetParam(context, params, "callback");
   if (JS_IsUndefined(callback)) {
-    errorDescription =
+    return fail(
         "key [, definition]; if definition is set, it must have a 'callback' "
-        "property.";
-    goto fail;
+        "property.");
   }
   if (!OOJSValueIsFunction(context, callback)) {
-    errorDescription =
-        "key [, definition]; 'callback' property must be a function.";
-    goto fail;
+    return fail("key [, definition]; 'callback' property must be a function.");
   }
 
   // C++ (its façade was deleted); the station keeps it (std::shared_ptr).
@@ -964,8 +982,8 @@ static JSValue StationSetInterface(OOJS_NATIVE_ARGS) {
       if (JS_IsException(callbackThis)) {
         JS_FreeValue(context, JS_GetException(context));
       } else {
-        cxxDefinition->setCallbackThis(
-            callbackThis);  // Takes its own reference.
+        // Takes its own reference.
+        cxxDefinition->setCallbackThis(callbackThis);
       }
       JS_FreeValue(context, callbackThis);
     }
@@ -979,14 +997,6 @@ static JSValue StationSetInterface(OOJS_NATIVE_ARGS) {
 
   OOJS_RETURN_VOID;
 
-fail:
-  JS_FreeValue(context, callback);
-  JS_FreeValue(context, value);
-  JS_FreeValue(context, params);
-  OOJSReportBadArguments(context, "Station", "setInterface", MIN(argc, 1),
-                         OOJS_ARGV, std::nullopt, errorDescription);
-  return OOJSNativeFailure(context);
-
   OOJS_NATIVE_EXIT
 }
 
@@ -997,30 +1007,31 @@ static JSValue StationSetMarketPrice(OOJS_NATIVE_ARGS) {
   GET_THIS_STATION(station);
 
   if (argc < 2) {
-    OOJSReportBadArguments(context, "Station", "setMarketPrice", MIN(argc, 2),
-                           OOJS_ARGV, std::nullopt, "commodity, credits");
+    OOJSReportBadArguments(context, "Station", "setMarketPrice",
+                           std::min(argc, 2), OOJS_ARGV, std::nullopt,
+                           "commodity, credits");
     return OOJSNativeFailure(context);
   }
 
   std::optional<std::string> commodity =
       OOStringFromJSValue(context, OOJS_ARGV[0]);
-  OOCommodities* commodities =
+  oo::Commodities* commodities =
       (UNIVERSE != nullptr
            ? UNIVERSE->getCommodities()
            : nullptr);  // null: no good is defined, as a message to nil
-  if (EXPECT_NOT(commodities == nullptr ||
-                 !commodities->goodDefined(commodity.value_or("")))) {
-    OOJSReportBadArguments(context, "Station", "setMarketPrice", MIN(argc, 2),
-                           OOJS_ARGV, std::nullopt,
+  if (commodities == nullptr ||
+      !commodities->goodDefined(commodity.value_or(""))) [[unlikely]] {
+    OOJSReportBadArguments(context, "Station", "setMarketPrice",
+                           std::min(argc, 2), OOJS_ARGV, std::nullopt,
                            "Unrecognised commodity type");
     return OOJSNativeFailure(context);
   }
 
   int32_t price;
   bool gotPrice = OOJSValueToInt32(context, OOJS_ARGV[1], &price);
-  if (EXPECT_NOT(!gotPrice || price < 0)) {
-    OOJSReportBadArguments(context, "Station", "setMarketPrice", MIN(argc, 2),
-                           OOJS_ARGV, std::nullopt,
+  if (!gotPrice || price < 0) [[unlikely]] {
+    OOJSReportBadArguments(context, "Station", "setMarketPrice",
+                           std::min(argc, 2), OOJS_ARGV, std::nullopt,
                            "Price must be at least 0 decicredits");
     return OOJSNativeFailure(context);
   }
@@ -1030,10 +1041,10 @@ static JSValue StationSetMarketPrice(OOJS_NATIVE_ARGS) {
 
   if (station == (PLAYER != nullptr ? PLAYER->PlayerEntity::dockedStation()
                                     : static_cast<StationEntity*>(nullptr)) &&
-      (PLAYER != nullptr ? PLAYER->guiScreen() : OOGUIScreenID{}) ==
-          OOGUIScreenID::kMarket)  // qualified: the final overrider, so the
-                                   // binding test stands in for it
-  {
+      (PLAYER != nullptr ? PLAYER->guiScreen() : oo::GUIScreenID{}) ==
+          oo::GUIScreenID::kMarket) {
+    // qualified: the final overrider, so the
+    // binding test stands in for it
     if (PLAYER != nullptr) PLAYER->setGuiToMarketScreen();  // refresh screen
   }
 
@@ -1050,52 +1061,51 @@ static JSValue StationSetMarketQuantity(OOJS_NATIVE_ARGS) {
 
   if (argc < 2) {
     OOJSReportBadArguments(context, "Station", "setMarketQuantity",
-                           MIN(argc, 2), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 2), OOJS_ARGV, std::nullopt,
                            "commodity, units");
     return OOJSNativeFailure(context);
   }
 
   const std::string commodity =
       OOStringFromJSValue(context, OOJS_ARGV[0]).value_or("");
-  OOCommodities* commodities =
+  oo::Commodities* commodities =
       (UNIVERSE != nullptr
            ? UNIVERSE->getCommodities()
            : nullptr);  // null: no good is defined, as a message to nil
-  if (EXPECT_NOT(commodities == nullptr ||
-                 !commodities->goodDefined(commodity))) {
+  if (commodities == nullptr || !commodities->goodDefined(commodity))
+      [[unlikely]] {
     OOJSReportBadArguments(context, "Station", "setMarketQuantity",
-                           MIN(argc, 2), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 2), OOJS_ARGV, std::nullopt,
                            "Unrecognised commodity type");
     return OOJSNativeFailure(context);
   }
 
   int32_t quantity;
   bool gotQuantity = OOJSValueToInt32(context, OOJS_ARGV[1], &quantity);
-  OOCommodityMarket* market =
-      (station != nullptr
-           ? station->getLocalMarket()
-           : static_cast<OOCommodityMarket*>(nullptr));  // null: no capacity,
-                                                         // as a message to nil
-  if (EXPECT_NOT(
-          !gotQuantity || quantity < 0 ||
-          static_cast<OOCargoQuantity>(quantity) >
-              ((market != nullptr) ? market->capacityForGood(commodity) : 0))) {
+  oo::CommodityMarket* market =
+      (station != nullptr ? station->getLocalMarket()
+                          // null: no capacity, as a message to nil
+                          : static_cast<oo::CommodityMarket*>(nullptr));
+  if (!gotQuantity || quantity < 0 ||
+      static_cast<oo::CargoQuantity>(quantity) >
+          ((market != nullptr) ? market->capacityForGood(commodity) : 0))
+      [[unlikely]] {
     OOJSReportBadArguments(
-        context, "Station", "setMarketQuantity", MIN(argc, 2), OOJS_ARGV,
+        context, "Station", "setMarketQuantity", std::min(argc, 2), OOJS_ARGV,
         std::nullopt,
         "Quantity must be between 0 and the station market capacity");
     return OOJSNativeFailure(context);
   }
 
   if (station != nullptr)
-    station->setQuantity(static_cast<OOCargoQuantity>(quantity), commodity);
+    station->setQuantity(static_cast<oo::CargoQuantity>(quantity), commodity);
 
   if (station == (PLAYER != nullptr ? PLAYER->PlayerEntity::dockedStation()
                                     : static_cast<StationEntity*>(nullptr)) &&
-      (PLAYER != nullptr ? PLAYER->guiScreen() : OOGUIScreenID{}) ==
-          OOGUIScreenID::kMarket)  // qualified: the final overrider, so the
-                                   // binding test stands in for it
-  {
+      (PLAYER != nullptr ? PLAYER->guiScreen() : oo::GUIScreenID{}) ==
+          oo::GUIScreenID::kMarket) {
+    // qualified: the final overrider, so the
+    // binding test stands in for it
     if (PLAYER != nullptr) PLAYER->setGuiToMarketScreen();  // refresh screen
   }
 
@@ -1127,9 +1137,9 @@ static std::optional<std::string> StringAtIndex(const oo::PList& array,
 // (GNUstep 1.31.1's text), and the calling script saw it as "Native exception:
 // <reason>".
 static void RaiseNilValueForKey(std::string_view key) {
-  OORaiseException(OOInvalidArgumentException,
-                   "Tried to add nil value for key '%s' to dictionary",
-                   std::string(key).c_str());
+  oo::RaiseException(oo::InvalidArgumentException,
+                     "Tried to add nil value for key '%s' to dictionary",
+                     std::string(key).c_str());
 }
 
 // A string value for -setObject:forKey:, which raised on nil.
@@ -1140,8 +1150,8 @@ static std::string ValueForKey(const std::optional<std::string>& value,
 }
 
 // OOEquipmentType::weaponThreatAssessment() of a weapon: 0 for no weapon.
-static GLfloat WeaponThreatAssessment(OOWeaponType weapon) {
-  OOEquipmentType* type = weapon;
+static GLfloat WeaponThreatAssessment(oo::WeaponType weapon) {
+  oo::EquipmentType* type = weapon;
   return (type != nullptr) ? type->weaponThreatAssessment() : 0;
 }
 
@@ -1158,7 +1168,7 @@ static JSValue StationAddShipToShipyard(OOJS_NATIVE_ARGS) {
   */
   if (argc != 1 || (!JS_IsNull(OOJS_ARGV[0]) && !JS_IsObject(OOJS_ARGV[0]))) {
     OOJSReportBadArguments(context, "Station", "addShipToShipyard",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "shipyard item definition");
     return OOJSNativeFailure(context);
   }
@@ -1187,7 +1197,7 @@ static JSValue StationAddShipToShipyard(OOJS_NATIVE_ARGS) {
   // validate each element of the dictionary
   if (shipyardDefinition.isNull()) {
     OOJSReportBadArguments(context, "Station", "addShipToShipyard",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "valid dictionary object");
     return OOJSNativeFailure(context);
   }
@@ -1200,24 +1210,23 @@ static JSValue StationAddShipToShipyard(OOJS_NATIVE_ARGS) {
   }
   if (shipyardDefinition.find(KEY_SHORT_DESCRIPTION) == nullptr) {
     OOJSReportBadArguments(context, "Station", "addShipToShipyard",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "'short_description' in dictionary");
     return OOJSNativeFailure(context);
   }
   result[std::string(KEY_SHORT_DESCRIPTION)] =
       ValueForKey(StringForKey(shipyardDefinition, "short_description"),
                   KEY_SHORT_DESCRIPTION);
-  if (!shipyardDefinition.get<oo::PList>(
-          std::string(SHIPYARD_KEY_SHIPDATA_KEY))) {
+  if (!shipyardDefinition.get<oo::PList>(SHIPYARD_KEY_SHIPDATA_KEY)) {
     OOJSReportBadArguments(context, "Station", "addShipToShipyard",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "'shipdata_key' in dictionary");
     return OOJSNativeFailure(context);
   }
   // get the shipInfo and shipyardInfo for this key
   const std::optional<std::string> shipKey =
-      StringForKey(shipyardDefinition, std::string(SHIPYARD_KEY_SHIPDATA_KEY));
-  OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+      StringForKey(shipyardDefinition, SHIPYARD_KEY_SHIPDATA_KEY);
+  oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   // A copy of the registry's entry: -dictionaryWithDictionary: made an empty
   // one for an unknown key, never nil, so an unknown key goes on to the tests
   // below (its "Invalid shipdata_key" test could not fire and is gone).
@@ -1242,8 +1251,8 @@ static JSValue StationAddShipToShipyard(OOJS_NATIVE_ARGS) {
     return OOJSNativeFailure(context);
   }
   // ok, feel pretty safe to include this ship now
-  result[std::string(SHIPYARD_KEY_SHIPDATA_KEY)] =
-      *shipKey;  // non-nil: a nil key found no shipyard information above
+  // non-nil: a nil key found no shipyard information above
+  result[std::string(SHIPYARD_KEY_SHIPDATA_KEY)] = *shipKey;
 
   // add an ID
   Random_Seed ship_seed =
@@ -1255,49 +1264,45 @@ static JSValue StationAddShipToShipyard(OOJS_NATIVE_ARGS) {
   std::string shipID = std::format("{:06x}-{:06x}", superRand1, superRand2);
   result[std::string(SHIPYARD_KEY_ID)] = shipID;
 
-  if (!shipyardDefinition.get<oo::PList>(std::string(SHIPYARD_KEY_PRICE))) {
+  if (!shipyardDefinition.get<oo::PList>(SHIPYARD_KEY_PRICE)) {
     // if not provided, get the price from the registry
-    OOCreditsQuantity price =
-        shipyardInfo.get<unsigned int>(std::string(KEY_PRICE));
+    oo::CreditsQuantity price = shipyardInfo.get<unsigned int>(KEY_PRICE);
     result[std::string(SHIPYARD_KEY_PRICE)] = oo::PList::unsignedInteger(price);
   } else {
-    OOCreditsQuantity price =
-        shipyardDefinition.get<unsigned int>(std::string(SHIPYARD_KEY_PRICE));
+    oo::CreditsQuantity price =
+        shipyardDefinition.get<unsigned int>(SHIPYARD_KEY_PRICE);
     if (price > 0) {
       result[std::string(SHIPYARD_KEY_PRICE)] =
           oo::PList::unsignedInteger(price);
     } else {
       OOJSReportBadArguments(context, "Station", "addShipToShipyard",
-                             MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                             std::min(argc, 1), OOJS_ARGV, std::nullopt,
                              "'price' in dictionary");
       return OOJSNativeFailure(context);
     }
   }
 
-  if (!shipyardDefinition.get<oo::PList>(
-          std::string(SHIPYARD_KEY_PERSONALITY))) {
+  if (!shipyardDefinition.get<oo::PList>(SHIPYARD_KEY_PERSONALITY)) {
     // default to 0 if not supplied
     result[std::string(SHIPYARD_KEY_PERSONALITY)] =
         oo::PList::unsignedInteger(0);
   } else {
-    result[std::string(SHIPYARD_KEY_PERSONALITY)] =
-        oo::PList::unsignedInteger(shipyardDefinition.get<unsigned int>(
-            std::string(SHIPYARD_KEY_PERSONALITY)));
+    result[std::string(SHIPYARD_KEY_PERSONALITY)] = oo::PList::unsignedInteger(
+        shipyardDefinition.get<unsigned int>(SHIPYARD_KEY_PERSONALITY));
   }
 
   const oo::PList* standardEquipment =
-      shipyardInfo.get<oo::PList::Dict>(std::string(KEY_STANDARD_EQUIPMENT));
+      shipyardInfo.get<oo::PList::Dict>(KEY_STANDARD_EQUIPMENT);
   oo::PList extras;
-  if (const oo::PList* definedExtras = shipyardDefinition.get<oo::PList::Array>(
-          std::string(KEY_EQUIPMENT_EXTRAS)))
+  if (const oo::PList* definedExtras =
+          shipyardDefinition.get<oo::PList::Array>(KEY_EQUIPMENT_EXTRAS)) {
     extras = *definedExtras;
-  else {
+  } else {
     // pick up defaults if extras not supplied (-arrayWithArray: made an empty
     // array of a missing one)
     const oo::PList* standardExtras =
         (standardEquipment != nullptr)
-            ? standardEquipment->get<oo::PList::Array>(
-                  std::string(KEY_EQUIPMENT_EXTRAS))
+            ? standardEquipment->get<oo::PList::Array>(KEY_EQUIPMENT_EXTRAS)
             : nullptr;
     extras = (standardExtras != nullptr) ? *standardExtras
                                          : oo::PList(oo::PList::Array());
@@ -1306,23 +1311,21 @@ static JSValue StationAddShipToShipyard(OOJS_NATIVE_ARGS) {
     // go looking for lasers and add them directly to our shipInfo
     std::optional<std::string> fwdWeaponString =
         (standardEquipment != nullptr)
-            ? StringForKey(*standardEquipment,
-                           std::string(KEY_EQUIPMENT_FORWARD_WEAPON))
+            ? StringForKey(*standardEquipment, KEY_EQUIPMENT_FORWARD_WEAPON)
             : std::nullopt;
     std::optional<std::string> aftWeaponString =
         (standardEquipment != nullptr)
-            ? StringForKey(*standardEquipment,
-                           std::string(KEY_EQUIPMENT_AFT_WEAPON))
+            ? StringForKey(*standardEquipment, KEY_EQUIPMENT_AFT_WEAPON)
             : std::nullopt;
-    OOWeaponFacingSet availableFacings =
-        shipyardInfo.get<unsigned int>(std::string(KEY_WEAPON_FACINGS),
-                                       kOOValidWeaponFacings) &
-        kOOValidWeaponFacings;
+    oo::WeaponFacingSet availableFacings =
+        shipyardInfo.get<unsigned int>(KEY_WEAPON_FACINGS,
+                                       oo::kValidWeaponFacings) &
+        oo::kValidWeaponFacings;
 
-    OOWeaponType fwdWeapon =
-        OOWeaponTypeFromEquipmentIdentifierSloppy(fwdWeaponString.value_or(""));
-    OOWeaponType aftWeapon =
-        OOWeaponTypeFromEquipmentIdentifierSloppy(aftWeaponString.value_or(""));
+    oo::WeaponType fwdWeapon = oo::WeaponTypeFromEquipmentIdentifierSloppy(
+        fwdWeaponString.value_or(""));
+    oo::WeaponType aftWeapon = oo::WeaponTypeFromEquipmentIdentifierSloppy(
+        aftWeaponString.value_or(""));
 
     unsigned int i;
     std::optional<std::string> equipmentKey;
@@ -1330,10 +1333,11 @@ static JSValue StationAddShipToShipyard(OOJS_NATIVE_ARGS) {
       equipmentKey = StringAtIndex(extras, i);
       if (equipmentKey.has_value() &&
           oo::str::hasPrefix(*equipmentKey, "EQ_WEAPON")) {
-        OOWeaponType new_weapon = OOWeaponTypeFromEquipmentIdentifierSloppy(
+        oo::WeaponType new_weapon = oo::WeaponTypeFromEquipmentIdentifierSloppy(
             equipmentKey.value_or(""));
         // fit best weapon forward
-        if (OOWeaponFacingIsIn(availableFacings, OOWeaponFacing::kForward) &&
+        if (oo::WeaponFacingIsIn(availableFacings,
+                                 oo::WeaponFacing::kForward) &&
             WeaponThreatAssessment(new_weapon) >
                 WeaponThreatAssessment(fwdWeapon)) {
           // again remember to divide price by 10 to get credits from tenths of
@@ -1344,7 +1348,7 @@ static JSValue StationAddShipToShipyard(OOJS_NATIVE_ARGS) {
               KEY_EQUIPMENT_FORWARD_WEAPON)] = *fwdWeaponString;
         } else {
           // if less good than current forward, try fitting is to rear
-          if (OOWeaponFacingIsIn(availableFacings, OOWeaponFacing::kAft) &&
+          if (oo::WeaponFacingIsIn(availableFacings, oo::WeaponFacing::kAft) &&
               (isWeaponNone(aftWeapon) ||
                WeaponThreatAssessment(new_weapon) >
                    WeaponThreatAssessment(aftWeapon))) {
@@ -1367,10 +1371,10 @@ static JSValue StationAddShipToShipyard(OOJS_NATIVE_ARGS) {
   // refresh the screen if the shipyard is currently being displayed
   if (station == (PLAYER != nullptr ? PLAYER->PlayerEntity::dockedStation()
                                     : static_cast<StationEntity*>(nullptr)) &&
-      (PLAYER != nullptr ? PLAYER->guiScreen() : OOGUIScreenID{}) ==
-          OOGUIScreenID::kShipyard)  // qualified: the final overrider, so the
-                                     // binding test stands in for it
-  {
+      (PLAYER != nullptr ? PLAYER->guiScreen() : oo::GUIScreenID{}) ==
+          oo::GUIScreenID::kShipyard) {
+    // qualified: the final overrider, so the
+    // binding test stands in for it
     if (PLAYER != nullptr) PLAYER->setGuiToShipyardScreen(0);
   }
 
@@ -1410,7 +1414,7 @@ static JSValue StationRemoveShipFromShipyard(OOJS_NATIVE_ARGS) {
       static_cast<std::size_t>(shipIndex) + 1 >
           (shipyard != nullptr ? shipyard->size() : 0)) {
     OOJSReportBadArguments(context, "Station", "removeShipFromShipyard",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "valid ship index");
     return OOJSNativeFailure(context);
   }
@@ -1420,10 +1424,10 @@ static JSValue StationRemoveShipFromShipyard(OOJS_NATIVE_ARGS) {
   // refresh the screen if the shipyard is currently being displayed
   if (station == (PLAYER != nullptr ? PLAYER->PlayerEntity::dockedStation()
                                     : static_cast<StationEntity*>(nullptr)) &&
-      (PLAYER != nullptr ? PLAYER->guiScreen() : OOGUIScreenID{}) ==
-          OOGUIScreenID::kShipyard)  // qualified: the final overrider, so the
-                                     // binding test stands in for it
-  {
+      (PLAYER != nullptr ? PLAYER->guiScreen() : oo::GUIScreenID{}) ==
+          oo::GUIScreenID::kShipyard) {
+    // qualified: the final overrider, so the
+    // binding test stands in for it
     if (PLAYER != nullptr) PLAYER->setGuiToShipyardScreen(0);
   }
 

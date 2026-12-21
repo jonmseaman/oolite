@@ -24,6 +24,7 @@ MA 02110-1301, USA.
 
 #include "OOJSPlayer.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -31,9 +32,8 @@ MA 02110-1301, USA.
 #include <string_view>
 #include <vector>
 
+#include "ConstToString.h"
 #include "EntityOOJavaScriptExtensions.h"
-#include "OOConstToString.h"
-#include "OOFunctionAttributes.h"
 #include "OOJSEntity.h"
 #include "OOJSShip.h"
 #include "OOJavaScriptEngine.h"
@@ -180,8 +180,8 @@ static const JSCFunctionListEntry sPlayerMethods[] = {
                  PlayerIncreasePassengerReputation),
     JS_CFUNC_DEF("replaceShip", 1, PlayerReplaceShip),
     JS_CFUNC_DEF("setEscapePodDestination", 1,
-                 PlayerSetEscapePodDestination),  // null destination must be
-                                                  // set explicitly
+                 // null destination must be set explicitly
+                 PlayerSetEscapePodDestination),
     JS_CFUNC_DEF("setPlayerRole", 1, PlayerSetPlayerRole),
     JS_CFUNC_DEF("stopAudioMessage", 0, PlayerStopAudioMessage),
 };
@@ -200,8 +200,8 @@ void InitOOJSPlayer(JSContext* context, JSValueConst global) {
           up there rather than keeping a reference that must be dropped on
           reset.
   */
-  JSValue playerObject =
-      JS_NewObjectClass(context, static_cast<int>(sPlayerClassID));
+  JSValue playerObject = JS_NewObjectClass(
+      context, static_cast<JSClassID>(static_cast<int>(sPlayerClassID)));
   JS_DefinePropertyValueStr(context, global, "player", playerObject,
                             OOJS_PROP_READONLY);
 }
@@ -244,9 +244,10 @@ static JSValue PlayerGetProperty(OOJS_GETTER_ARGS) {
     case kScore:
       return JS_NewInt32(
           context, (player != nullptr
-                        ? player->PlayerEntity::score()
-                        : unsigned{}));  // qualified: the final overrider, so
-                                         // the binding test stands in for it
+                        ? static_cast<int32_t>(player->PlayerEntity::score())
+                        // qualified: the final overrider, so the binding test
+                        // stands in for it
+                        : unsigned{}));
 
     case kCredits:
       return JS_NewNumber(context,
@@ -254,17 +255,17 @@ static JSValue PlayerGetProperty(OOJS_GETTER_ARGS) {
 
     case kRank: {
       const std::optional<std::string> text =
-          OODisplayRatingStringFromKillCount(
-              (player != nullptr
-                   ? player->PlayerEntity::score()
-                   : unsigned{}));  // qualified: the final overrider, so the
-                                    // binding test stands in for it
+          oo::DisplayRatingStringFromKillCount(
+              (player != nullptr ? player->PlayerEntity::score()
+                                 // qualified: the final overrider, so the
+                                 // binding test stands in for it
+                                 : unsigned{}));
       return OOJSValueFromPList(
           context, text.has_value() ? oo::PList(*text) : oo::PList());
     }
 
     case kLegalStatus: {
-      const std::optional<std::string> text = OODisplayStringFromLegalStatus(
+      const std::optional<std::string> text = oo::DisplayStringFromLegalStatus(
           (player != nullptr ? player->getLegalStatus() : int{}));
       return OOJSValueFromPList(
           context, text.has_value() ? oo::PList(*text) : oo::PList());
@@ -273,36 +274,36 @@ static JSValue PlayerGetProperty(OOJS_GETTER_ARGS) {
     case kAlertCondition:
       return JS_NewInt32(
           context,
-          oo::ToUnderlying(
-              player != nullptr
-                  ? player->PlayerEntity::getAlertCondition()
-                  : OOAlertCondition{}));  // qualified: the final overrider, so
-                                           // the binding test stands in for it
+          oo::ToUnderlying(player != nullptr
+                               ? player->PlayerEntity::getAlertCondition()
+                               // qualified: the final overrider, so the binding
+                               // test stands in for it
+                               : oo::AlertCondition{}));
 
     case kAlertTemperature:
-      return OOJSValueFromBOOL(
-          OOAlertFlagIsOn((player != nullptr ? player->getAlertFlags() : int{}),
-                          OOAlertFlags::kTemp));
+      return OOJSValueFromBOOL(oo::AlertFlagIsOn(
+          (player != nullptr ? player->getAlertFlags() : int{}),
+          oo::AlertFlags::kTemp));
 
     case kAlertMassLocked:
-      return OOJSValueFromBOOL(
-          OOAlertFlagIsOn((player != nullptr ? player->getAlertFlags() : int{}),
-                          OOAlertFlags::kMassLock));
+      return OOJSValueFromBOOL(oo::AlertFlagIsOn(
+          (player != nullptr ? player->getAlertFlags() : int{}),
+          oo::AlertFlags::kMassLock));
 
     case kAlertAltitude:
-      return OOJSValueFromBOOL(
-          OOAlertFlagIsOn((player != nullptr ? player->getAlertFlags() : int{}),
-                          OOAlertFlags::kAlt));
+      return OOJSValueFromBOOL(oo::AlertFlagIsOn(
+          (player != nullptr ? player->getAlertFlags() : int{}),
+          oo::AlertFlags::kAlt));
 
     case kAlertEnergy:
-      return OOJSValueFromBOOL(
-          OOAlertFlagIsOn((player != nullptr ? player->getAlertFlags() : int{}),
-                          OOAlertFlags::kEnergy));
+      return OOJSValueFromBOOL(oo::AlertFlagIsOn(
+          (player != nullptr ? player->getAlertFlags() : int{}),
+          oo::AlertFlags::kEnergy));
 
     case kAlertHostiles:
-      return OOJSValueFromBOOL(
-          OOAlertFlagIsOn((player != nullptr ? player->getAlertFlags() : int{}),
-                          OOAlertFlags::kHostiles));
+      return OOJSValueFromBOOL(oo::AlertFlagIsOn(
+          (player != nullptr ? player->getAlertFlags() : int{}),
+          oo::AlertFlags::kHostiles));
 
     case kEscapePodRescueTime:
       return JS_NewNumber(
@@ -311,9 +312,11 @@ static JSValue PlayerGetProperty(OOJS_GETTER_ARGS) {
     case kTrumbleCount:
       return JS_NewNumber(
           context,
-          (player != nullptr ? player->PlayerEntity::getTrumbleCount()
-                             : 0));  // qualified: the final overrider, so the
-                                     // binding test stands in for it
+          (player != nullptr
+               ? static_cast<double>(player->PlayerEntity::getTrumbleCount())
+               // qualified: the final overrider, so the binding test stands in
+               // for it
+               : 0));
 
       /* For compatibility with previous versions, these are still on
        * a -7 to +7 scale */
@@ -368,7 +371,7 @@ static JSValue PlayerGetProperty(OOJS_GETTER_ARGS) {
       return OOJSValueFromPList(
           context, oo::PList(DockingClearanceStatusToString(
                        (player != nullptr ? player->getDockingClearanceStatus()
-                                          : OODockingClearanceStatus{}))));
+                                          : oo::DockingClearanceStatus{}))));
 
     case kBounty:
       return JS_NewInt32(
@@ -413,8 +416,9 @@ static JSValue PlayerSetProperty(OOJS_SETTER_ARGS) {
 
     case kScore:
       if (OOJSValueToInt32(context, value, &iValue)) {
-        iValue = MAX(iValue, 0);
-        if (player != nullptr) player->setScore(iValue);
+        iValue = std::max(iValue, 0);
+        if (player != nullptr)
+          player->setScore(static_cast<unsigned int>(iValue));
         return JS_UNDEFINED;
       }
       break;
@@ -431,10 +435,10 @@ static JSValue PlayerSetProperty(OOJS_SETTER_ARGS) {
         if (iValue < 0) iValue = 0;
         if (player != nullptr)
           player->PlayerEntity::setBounty(
-              iValue,
-              OOLegalStatusReason::kByScript);  // qualified: the final
-                                                // overrider, so the binding
-                                                // test stands in for it
+              static_cast<oo::CreditsQuantity>(iValue),
+              // qualified: the final overrider, so the binding test stands in
+              // for it
+              oo::LegalStatusReason::kByScript);
         return JS_UNDEFINED;
       }
       break;
@@ -462,7 +466,8 @@ static JSValue PlayerSetProperty(OOJS_SETTER_ARGS) {
 // *** Methods ***
 
 // commsMessage(message : String [, duration : Number])
-static JSValue PlayerCommsMessage(OOJS_NATIVE_ARGS) {
+static JSValue PlayerCommsMessage(JSContext* context, JSValueConst /*oojsThis*/,
+                                  int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> message;
@@ -482,15 +487,17 @@ static JSValue PlayerCommsMessage(OOJS_NATIVE_ARGS) {
     PLAYER->ShipEntity::doScriptEvent(
         OOJSID("commsMessageReceived"),
         {oo::PList(*message),
-         oo::PList()});  // qualified: the final overrider, so the binding test
-                         // stands in for it
+         // qualified: the final overrider, so the binding test stands in for it
+         oo::PList()});
   OOJS_RETURN_VOID;
 
   OOJS_NATIVE_EXIT
 }
 
 // consoleMessage(message : String [, duration : Number])
-static JSValue PlayerConsoleMessage(OOJS_NATIVE_ARGS) {
+static JSValue PlayerConsoleMessage(JSContext* context,
+                                    JSValueConst /*oojsThis*/, int argc,
+                                    JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> message;
@@ -512,7 +519,8 @@ static JSValue PlayerConsoleMessage(OOJS_NATIVE_ARGS) {
 }
 
 // endScenario(scenario : String)
-static JSValue PlayerEndScenario(OOJS_NATIVE_ARGS) {
+static JSValue PlayerEndScenario(JSContext* context, JSValueConst /*oojsThis*/,
+                                 int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> scenario;
@@ -531,7 +539,10 @@ static JSValue PlayerEndScenario(OOJS_NATIVE_ARGS) {
 }
 
 // increaseContractReputation()
-static JSValue PlayerIncreaseContractReputation(OOJS_NATIVE_ARGS) {
+static JSValue PlayerIncreaseContractReputation(JSContext* context,
+                                                JSValueConst /*oojsThis*/,
+                                                int /*argc*/,
+                                                JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   if (PlayerEntity* player = OOPlayerForScripting())
@@ -542,7 +553,10 @@ static JSValue PlayerIncreaseContractReputation(OOJS_NATIVE_ARGS) {
 }
 
 // decreaseContractReputation()
-static JSValue PlayerDecreaseContractReputation(OOJS_NATIVE_ARGS) {
+static JSValue PlayerDecreaseContractReputation(JSContext* context,
+                                                JSValueConst /*oojsThis*/,
+                                                int /*argc*/,
+                                                JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   if (PlayerEntity* player = OOPlayerForScripting())
@@ -553,7 +567,10 @@ static JSValue PlayerDecreaseContractReputation(OOJS_NATIVE_ARGS) {
 }
 
 // increaseParcelReputation()
-static JSValue PlayerIncreaseParcelReputation(OOJS_NATIVE_ARGS) {
+static JSValue PlayerIncreaseParcelReputation(JSContext* context,
+                                              JSValueConst /*oojsThis*/,
+                                              int /*argc*/,
+                                              JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   if (PlayerEntity* player = OOPlayerForScripting())
@@ -564,7 +581,10 @@ static JSValue PlayerIncreaseParcelReputation(OOJS_NATIVE_ARGS) {
 }
 
 // decreaseParcelReputation()
-static JSValue PlayerDecreaseParcelReputation(OOJS_NATIVE_ARGS) {
+static JSValue PlayerDecreaseParcelReputation(JSContext* context,
+                                              JSValueConst /*oojsThis*/,
+                                              int /*argc*/,
+                                              JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   if (PlayerEntity* player = OOPlayerForScripting())
@@ -575,7 +595,10 @@ static JSValue PlayerDecreaseParcelReputation(OOJS_NATIVE_ARGS) {
 }
 
 // increasePassengerReputation()
-static JSValue PlayerIncreasePassengerReputation(OOJS_NATIVE_ARGS) {
+static JSValue PlayerIncreasePassengerReputation(JSContext* context,
+                                                 JSValueConst /*oojsThis*/,
+                                                 int /*argc*/,
+                                                 JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   if (PlayerEntity* player = OOPlayerForScripting())
@@ -586,7 +609,10 @@ static JSValue PlayerIncreasePassengerReputation(OOJS_NATIVE_ARGS) {
 }
 
 // decreasePassengerReputation()
-static JSValue PlayerDecreasePassengerReputation(OOJS_NATIVE_ARGS) {
+static JSValue PlayerDecreasePassengerReputation(JSContext* context,
+                                                 JSValueConst /*oojsThis*/,
+                                                 int /*argc*/,
+                                                 JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   if (PlayerEntity* player = OOPlayerForScripting())
@@ -597,7 +623,10 @@ static JSValue PlayerDecreasePassengerReputation(OOJS_NATIVE_ARGS) {
 }
 
 // addMessageToArrivalReport(message : String)
-static JSValue PlayerAddMessageToArrivalReport(OOJS_NATIVE_ARGS) {
+static JSValue PlayerAddMessageToArrivalReport(JSContext* context,
+                                               JSValueConst /*oojsThis*/,
+                                               int argc,
+                                               JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> report;
@@ -606,7 +635,7 @@ static JSValue PlayerAddMessageToArrivalReport(OOJS_NATIVE_ARGS) {
   if (argc > 0) report = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!report.has_value()) {
     OOJSReportBadArguments(context, "Player", "addMessageToArrivalReport",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (arrival message)");
     return OOJSNativeFailure(context);
   }
@@ -617,7 +646,8 @@ static JSValue PlayerAddMessageToArrivalReport(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue PlayerAudioMessage(OOJS_NATIVE_ARGS) {
+static JSValue PlayerAudioMessage(JSContext* context, JSValueConst /*oojsThis*/,
+                                  int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> audioMessage;
@@ -630,8 +660,8 @@ static JSValue PlayerAudioMessage(OOJS_NATIVE_ARGS) {
     return OOJSNativeFailure(context);
   }
 
-  if ((player != nullptr ? player->getIsSpeechOn() : OOSpeechSettings{}) >=
-      OOSpeechSettings::kComms) {
+  if ((player != nullptr ? player->getIsSpeechOn() : oo::SpeechSettings{}) >=
+      oo::SpeechSettings::kComms) {
     if (UNIVERSE != nullptr) UNIVERSE->startSpeakingString(*audioMessage);
   }
   OOJS_RETURN_VOID;
@@ -640,7 +670,8 @@ static JSValue PlayerAudioMessage(OOJS_NATIVE_ARGS) {
 }
 
 // replaceShip (shipyard-key : String)
-static JSValue PlayerReplaceShip(OOJS_NATIVE_ARGS) {
+static JSValue PlayerReplaceShip(JSContext* context, JSValueConst /*oojsThis*/,
+                                 int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> shipKey;
@@ -650,13 +681,13 @@ static JSValue PlayerReplaceShip(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) shipKey = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!shipKey.has_value()) {
-    OOJSReportBadArguments(context, "Player", "replaceShip", MIN(argc, 1),
+    OOJSReportBadArguments(context, "Player", "replaceShip", std::min(argc, 1),
                            OOJS_ARGV, std::nullopt, "string (shipyard key)");
     return OOJSNativeFailure(context);
   }
 
-  if (EXPECT_NOT(!((player != nullptr ? player->status() : OOEntityStatus{}) ==
-                   OOEntityStatus::kDocked))) {
+  if (!((player != nullptr ? player->status() : oo::EntityStatus{}) ==
+        oo::EntityStatus::kDocked)) [[unlikely]] {
     OOJSReportError(
         context, "Player.replaceShip() only works while the player is docked.");
     return OOJSNativeFailure(context);
@@ -685,11 +716,11 @@ static JSValue PlayerReplaceShip(OOJS_NATIVE_ARGS) {
                                         {oo::EntityObjectNode(player)});
     // slightly misnamed world event now - to be deprecated
     if (player != nullptr)
-      player->ShipEntity::doScriptEvent(
-          OOJSID("playerBoughtNewShip"),
-          {oo::EntityObjectNode(player),
-           oo::PList::signedInteger(0)});  // qualified: the final overrider, so
-                                           // the binding test stands in for it
+      player->ShipEntity::doScriptEvent(OOJSID("playerBoughtNewShip"),
+                                        {oo::EntityObjectNode(player),
+                                         // qualified: the final overrider, so
+                                         // the binding test stands in for it
+                                         oo::PList::signedInteger(0)});
   }
 
   OOJS_RETURN_BOOL(success);
@@ -698,10 +729,12 @@ static JSValue PlayerReplaceShip(OOJS_NATIVE_ARGS) {
 }
 
 // setEscapePodDestination(Entity | 'NEARBY_SYSTEM')
-static JSValue PlayerSetEscapePodDestination(OOJS_NATIVE_ARGS) {
+static JSValue PlayerSetEscapePodDestination(JSContext* context,
+                                             JSValueConst /*oojsThis*/,
+                                             int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(!OOIsPlayerStale())) {
+  if (!OOIsPlayerStale()) [[unlikely]] {
     OOJSReportError(context,
                     "Player.setEscapePodDestination() only works while the "
                     "escape pod is in flight.");
@@ -720,8 +753,8 @@ static JSValue PlayerSetEscapePodDestination(OOJS_NATIVE_ARGS) {
       if (player != nullptr) player->setDockTarget(nullptr);
       OK = true;
     } else if ((oo::ToShip(destEntity) != nullptr) &&
-               destEntity->getIsStation())  // what -isStation forwarded to
-    {
+               destEntity->getIsStation()) {
+      // what -isStation forwarded to
       if (player != nullptr) player->setDockTarget(oo::ToShip(destEntity));
       OK = true;
     } else if (const std::string* destString = destValue.getIf<std::string>()) {
@@ -744,19 +777,21 @@ static JSValue PlayerSetEscapePodDestination(OOJS_NATIVE_ARGS) {
           sDests = *array;
         std::size_t i = 0, nDests = sDests.size();
 
-        if (nDests > 0)
+        if (nDests > 0) {
           for (i = --nDests; i > 0; i--) {
             if (sDests[i].get<bool>("nova")) {
-              sDests.erase(sDests.begin() + i);
+              sDests.erase(sDests.begin() + static_cast<std::ptrdiff_t>(i));
             }
           }
+        }
 
         // i is back to 0, nDests could have changed...
         nDests = sDests.size();
-        if (nDests > 0)  // we have a system with a main station!
-        {
+        if (nDests > 0) {
+          // we have a system with a main station!
           if (nDests > 1)
-            i = ranrot_rand() % nDests;  // any nearby system will do.
+            i = static_cast<std::size_t>(ranrot_rand()) %
+                nDests;  // any nearby system will do.
           const oo::PList& dest = sDests[i];
 
           // add more time until rescue, with overheads for entering witchspace
@@ -769,9 +804,10 @@ static JSValue PlayerSetEscapePodDestination(OOJS_NATIVE_ARGS) {
           // at the end of the docking sequence we'll check if the target system
           // is the same as the system we're in...
           if (player != nullptr)
+            // qualified: the final overrider, so the binding test stands in for
+            // it
             player->PlayerEntity::setTargetSystemID(
-                i);  // qualified: the final overrider, so the binding test
-                     // stands in for it
+                static_cast<oo::SystemID>(i));
         }
         OK = true;
       }
@@ -796,7 +832,9 @@ static JSValue PlayerSetEscapePodDestination(OOJS_NATIVE_ARGS) {
 }
 
 // setPlayerRole (role-key : String [, index : Number])
-static JSValue PlayerSetPlayerRole(OOJS_NATIVE_ARGS) {
+static JSValue PlayerSetPlayerRole(JSContext* context,
+                                   JSValueConst /*oojsThis*/, int argc,
+                                   JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> role;
@@ -805,8 +843,8 @@ static JSValue PlayerSetPlayerRole(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!role.has_value()) {
-    OOJSReportBadArguments(context, "Player", "setPlayerRole", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt,
+    OOJSReportBadArguments(context, "Player", "setPlayerRole",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (role) [, number (index)]");
     return OOJSNativeFailure(context);
   }
@@ -814,24 +852,24 @@ static JSValue PlayerSetPlayerRole(OOJS_NATIVE_ARGS) {
   if (argc > 1) {
     if (JS_ToUint32(context, &index, OOJS_ARGV[1]) == 0) {
       if (player != nullptr)
-        player->PlayerEntity::addRoleToPlayer(
-            *role, index);  // qualified: the final overrider, so the binding
-                            // test stands in for it
+        // qualified: the final overrider, so the binding test stands in for it
+        player->PlayerEntity::addRoleToPlayer(*role, index);
       OOJS_RETURN_VOID;
     }
     // As before, fall back to the default slot if the index can't be converted.
     JS_FreeValue(context, JS_GetException(context));
   }
   if (player != nullptr)
-    player->PlayerEntity::addRoleToPlayer(
-        *role);  // qualified: the final overrider, so the binding test stands
-                 // in for it
+    // qualified: the final overrider, so the binding test stands in for it
+    player->PlayerEntity::addRoleToPlayer(*role);
   OOJS_RETURN_VOID;
 
   OOJS_NATIVE_EXIT
 }
 
-static JSValue PlayerStopAudioMessage(OOJS_NATIVE_ARGS) {
+static JSValue PlayerStopAudioMessage(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int /*argc*/,
+                                      JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
   if ((UNIVERSE != nullptr ? UNIVERSE->isSpeaking() : false)) {
     if (UNIVERSE != nullptr) UNIVERSE->stopSpeaking();

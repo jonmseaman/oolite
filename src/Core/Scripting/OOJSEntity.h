@@ -25,26 +25,11 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
 #include "Entity.h"
-#include "OOFoundation.h"
+#include "Foundation.h"
 #include "OOJSEntityHolder.h"
 #include "OOJavaScriptEngine.h"
 #include "Universe.h"
@@ -57,7 +42,7 @@ void InitOOJSEntity(JSContext* context, JSValueConst global);
 bool JSValueToEntity(JSContext* context, JSValueConst value,
                      Entity** outEntity);
 
-JSClassID JSEntityClassID(void);
+JSClassID JSEntityClassID();
 
 /*	OOJSEntityGetEntity: the slot holds an OOJSEntityHolder, so the getter
    is OOJSGetCxxPrivate's (the same JS class check and error) and answers the
@@ -65,18 +50,18 @@ JSClassID JSEntityClassID(void);
    the slot holds. A binding's own class (Ship, Planet, Sun) passes its JS
    class.
 */
-OOINLINE bool OOJSEntityGetEntityOfClass(JSContext* context,
-                                         JSValueConst inObject,
-                                         JSClassID jsClassID,
-                                         Entity** outEntity) {
+inline bool OOJSEntityGetEntityOfClass(JSContext* context,
+                                       JSValueConst inObject,
+                                       JSClassID jsClassID,
+                                       Entity** outEntity) {
   OOJSEntityHolder* holder = nullptr;
   if (!OOJSGetCxxPrivate(context, inObject, jsClassID, &holder)) return false;
   *outEntity = (holder != nullptr) ? holder->entity() : nullptr;
   return true;
 }
 
-OOINLINE bool OOJSEntityGetEntity(JSContext* context, JSValueConst inObject,
-                                  Entity** outEntity) {
+inline bool OOJSEntityGetEntity(JSContext* context, JSValueConst inObject,
+                                Entity** outEntity) {
   return OOJSEntityGetEntityOfClass(context, inObject, JSEntityClassID(),
                                     outEntity);
 }
@@ -131,13 +116,13 @@ bool EntityFromArgumentList(JSContext* context,
 */
 // The global holds the player's C++ entity while the flag is in effect, else
 // null.
-OOINLINE bool OOIsPlayerStale(void) {
+inline bool OOIsPlayerStale() {
   extern Entity* gOOJSPlayerIfStale;
   return gOOJSPlayerIfStale != nullptr;
 }
 
 // Of the C++ entity a getter answers.
-OOINLINE bool OOIsStaleEntity(Entity* entity) {
+inline bool OOIsStaleEntity(Entity* entity) {
   extern Entity* gOOJSPlayerIfStale;
   return entity == nullptr ||
          (gOOJSPlayerIfStale != nullptr && entity == gOOJSPlayerIfStale);

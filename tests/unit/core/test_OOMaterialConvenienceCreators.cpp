@@ -21,53 +21,63 @@
 #include <typeinfo>
 #include <vector>
 
+#include <gtest/gtest.h>
+
 #include "MyOpenGLView.h"
-#include "OOBasicMaterial.h"
-#include "OOCombinedEmissionMapGenerator.h"
-#include "OOMaterialConvenienceCreators.h"
-#include "OOMultiTextureMaterial.h"
-#include "OOOpenGLExtensionManager.h"
-#include "OORegExpMatcher.h"
-#include "OOShaderMaterial.h"
-#include "OOSingleTextureMaterial.h"
-#include "OOTexture.h"
+#include "BasicMaterial.h"
+#include "CombinedEmissionMapGenerator.h"
+#include "MaterialConvenienceCreators.h"
+#include "MultiTextureMaterial.h"
+#include "OpenGLExtensionManager.h"
+#include "RegExpMatcher.h"
+#include "ShaderMaterial.h"
+#include "SingleTextureMaterial.h"
+#include "Texture.h"
 #include "oo_gl_test_context.hpp"
-#include "oo_test.hpp"
 #include "oofnd/String.hpp"
 
 // --- Stubs
 // --------------------------------------------------------------------------------------
 
 // OOLogging.mm's (it would bring the resource manager into the link).
-void OOLogGenericSubclassResponsibilityForFunction(const char* inFunction) {
+namespace oo {
+
+void LogGenericSubclassResponsibilityForFunction(const char* inFunction) {
   (void)inFunction;
 }
-void OOLogGenericParameterErrorForFunction(const char* inFunction) {
+void LogGenericParameterErrorForFunction(const char* inFunction) {
   (void)inFunction;
 }
-void OOLogIndent(void) {}
-void OOLogOutdent(void) {}
-const char* const kOOLogFileNotFound = "files.notFound";
+void LogIndent(void) {}
+void LogOutdent(void) {}
+const char* const kLogFileNotFound = "files.notFound";
+
+}  // namespace oo
+
 uint32_t gDebugFlags = 0;
 
 // Link stubs, never reached here: OOStringParsing.mm's parsers of a vector or
 // quaternion written as a string (OOPListGameTypes.mm links them).
-bool ScanVectorFromString(const std::optional<std::string>&, Vector*) {
+std::optional<Vector> ScanVectorFromString(const std::optional<std::string>&) {
   std::abort();
 }
-bool ScanHPVectorFromString(const std::optional<std::string>&, HPVector*) {
+std::optional<HPVector> ScanHPVectorFromString(const std::optional<std::string>&) {
   std::abort();
 }
-bool ScanQuaternionFromString(const std::optional<std::string>&,
-                                  Quaternion*) {
+std::optional<Quaternion> ScanQuaternionFromString(const std::optional<std::string>&) {
   std::abort();
 }
 
 // The binding whitelist, which the game implements elsewhere: everything.
-bool OOUniformBindingPermitted(const std::string& /*propertyName*/,
+namespace oo {
+
+bool UniformBindingPermitted(const std::string& /*propertyName*/,
                                Entity* /*bindingTarget*/) {
   return true;
 }
+
+}  // namespace oo
+
 
 // The resource manager: the extension manager's two class methods, and shader
 // files from a table.
@@ -92,37 +102,47 @@ std::optional<std::string> ResourceManager::stringFromFilesNamed(
 }
 
 // OORegExpMatcher: the stub answers no match.
-std::shared_ptr<OORegExpMatcher> OORegExpMatcher::regExpMatcher() {
-  return oo::makeShared<OORegExpMatcher>();
+std::shared_ptr<oo::RegExpMatcher> oo::RegExpMatcher::regExpMatcher() {
+  return oo::makeShared<oo::RegExpMatcher>();
 }
-bool OORegExpMatcher::string(const std::string&, const std::string&) {
+bool oo::RegExpMatcher::string(const std::string&, const std::string&) {
   return false;
 }
-OORegExpMatcher::~OORegExpMatcher() {}
+namespace oo {
 
-OOShaderSetting OOShaderSettingFromString(const std::string& string) {
-  return string == "SHADERS_FULL" ? OOShaderSetting::kFull : OOShaderSetting::kNotSupported;
+RegExpMatcher::~RegExpMatcher() {}
+
+ShaderSetting ShaderSettingFromString(const std::string& string) {
+  return string == "SHADERS_FULL" ? ShaderSetting::kFull : ShaderSetting::kNotSupported;
 }
+
+}  // namespace oo
+
 
 // The cache manager: the synthesized configurations, by key, as they are
 // written and read.
 static std::map<std::string, oo::PList> gCache;
 static std::vector<std::string> gCacheWrites;
 
-#include "OOCacheManager.h"
+#include "CacheManager.h"
 
 // The cache manager: a C++ stand-in.
-OOCacheManager* OOCacheManager::sharedCache() {
-  static OOCacheManager* shared = new OOCacheManager;
+oo::CacheManager* oo::CacheManager::sharedCache() {
+  static oo::CacheManager* shared = new oo::CacheManager;
   return shared;
 }
-OOCacheManager::~OOCacheManager() {}
-oo::PList OOCacheManager::pListForKey(const std::string& key,
+namespace oo {
+
+CacheManager::~CacheManager() {}
+
+}  // namespace oo
+
+oo::PList oo::CacheManager::pListForKey(const std::string& key,
                                       const std::string& cache) {
   auto found = gCache.find(cache + "|" + key);
   return found != gCache.end() ? found->second : oo::PList();
 }
-void OOCacheManager::setPList(const oo::PList& value, const std::string& key,
+void oo::CacheManager::setPList(const oo::PList& value, const std::string& key,
                               const std::string& cache) {
   gCacheWrites.push_back(cache + "|" + key);
   gCache[cache + "|" + key] = value;
@@ -132,20 +152,20 @@ void OOCacheManager::setPList(const oo::PList& value, const std::string& key,
 // configuration loads unless "missing". The stand-in is C++: the root's static
 // members the creators call, TestTexture (what they answer), and the root's own
 // members.
-class TestTexture final : public OOTexture {
+class TestTexture final : public oo::Texture {
  public:
   oo::PList _configuration;
 };
 
-void OOTexture::applyNone() {}
+void oo::Texture::applyNone() {}
 
-std::shared_ptr<OOTexture> OOTexture::textureWithConfiguration(
+std::shared_ptr<oo::Texture> oo::Texture::textureWithConfiguration(
     const oo::PList& configuration) {
-  return textureWithConfiguration(configuration, OOTextureFlags::kNone);
+  return textureWithConfiguration(configuration, oo::TextureFlags::kNone);
 }
 
-std::shared_ptr<OOTexture> OOTexture::textureWithConfiguration(
-    const oo::PList& configuration, OOTextureFlags) {
+std::shared_ptr<oo::Texture> oo::Texture::textureWithConfiguration(
+    const oo::PList& configuration, oo::TextureFlags) {
   if (configuration.isNull() || configuration == oo::PList("missing"))
     return nullptr;
   std::shared_ptr<TestTexture> texture = oo::makeShared<TestTexture>();
@@ -153,116 +173,135 @@ std::shared_ptr<OOTexture> OOTexture::textureWithConfiguration(
   return texture;
 }
 
-std::shared_ptr<OOTexture> OOTexture::textureWithName(
+std::shared_ptr<oo::Texture> oo::Texture::textureWithName(
     const std::optional<std::string>& name, const std::optional<std::string>&) {
   if (!name.has_value() || *name == "missing") return nullptr;
   return textureWithConfiguration(oo::PList(*name));
 }
 
-std::shared_ptr<OOTexture> OOTexture::textureWithGenerator(
-    ::OOTextureGenerator* generator) {
+std::shared_ptr<oo::Texture> oo::Texture::textureWithGenerator(
+    ::oo::TextureGenerator* generator) {
   return generator != nullptr ? textureWithConfiguration(oo::PList("generated"))
                               : nullptr;
 }
-std::shared_ptr<OOTexture> OOTexture::nullTexture() {
+std::shared_ptr<oo::Texture> oo::Texture::nullTexture() {
   return textureWithConfiguration(oo::PList("null"));
 }
 
-OOTexture::OOTexture() {}
-OOTexture::~OOTexture() {}
-void OOTexture::apply() {}
-void OOTexture::ensureFinishedLoading() {}
-bool OOTexture::isFinishedLoading() { return true; }
-std::optional<std::string> OOTexture::cacheKey() { return std::nullopt; }
-NSSize OOTexture::dimensions() { return NSSize{}; }
-NSSize OOTexture::originalDimensions() { return dimensions(); }
-bool OOTexture::isMipMapped() { return false; }
-OOPixMap OOTexture::copyPixMapRepresentation() { return OOPixMap{}; }
-bool OOTexture::isRectangleTexture() { return false; }
-bool OOTexture::isCubeMap() { return false; }
-NSSize OOTexture::texCoordsScale() { return NSSize{1.0, 1.0}; }
-GLint OOTexture::glTextureName() { return 0; }
+oo::Texture::Texture() {}
+namespace oo {
+
+Texture::~Texture() {}
+
+}  // namespace oo
+
+void oo::Texture::apply() {}
+void oo::Texture::ensureFinishedLoading() {}
+bool oo::Texture::isFinishedLoading() { return true; }
+std::optional<std::string> oo::Texture::cacheKey() { return std::nullopt; }
+NSSize oo::Texture::dimensions() { return NSSize{}; }
+NSSize oo::Texture::originalDimensions() { return dimensions(); }
+bool oo::Texture::isMipMapped() { return false; }
+oo::PixMap oo::Texture::copyPixMapRepresentation() { return oo::PixMap{}; }
+bool oo::Texture::isRectangleTexture() { return false; }
+bool oo::Texture::isCubeMap() { return false; }
+NSSize oo::Texture::texCoordsScale() { return NSSize{1.0, 1.0}; }
+GLint oo::Texture::glTextureName() { return 0; }
 #ifndef NDEBUG
-std::optional<std::string> OOTexture::name() { return std::nullopt; }
+std::optional<std::string> oo::Texture::name() { return std::nullopt; }
 #endif
-std::optional<std::string> OOTexture::descriptionComponents() const {
+std::optional<std::string> oo::Texture::descriptionComponents() const {
   return std::nullopt;
 }
-std::optional<std::string> OOTexture::shortDescriptionComponents() const {
+std::optional<std::string> oo::Texture::shortDescriptionComponents() const {
   return std::nullopt;
 }
-std::string OOTexture::description() const {
+std::string oo::Texture::description() const {
   return oo::str::format("<OOTexture %s>",
                          oo::str::pointerDescription(this).c_str());
 }
-std::string OOTexture::shortDescription() const { return description(); }
-std::string OOTexture::className() const { return "OOTexture"; }
-void OOTexture::forceRebind() {}
+std::string oo::Texture::shortDescription() const { return description(); }
+std::string oo::Texture::className() const { return "OOTexture"; }
+void oo::Texture::forceRebind() {}
 
 /*	The emission-map generator. The factories answer null for nothing to
    bake; its own and its bases' other members are no-ops (no texture loader is
    linked). The material hands the C++ generator to the OOTexture stand-in,
    which only asks whether it is nil.
 */
-OOTextureLoader::OOTextureLoader() {}
-OOTextureLoader::~OOTextureLoader() {}
-bool OOTextureLoader::getResult(OOPixMap*, OOTextureDataFormat*, uint32_t*,
-                                uint32_t*) {
-  return false;
-}
-std::optional<std::string> OOTextureLoader::cacheKey() { return std::nullopt; }
-std::optional<std::string> OOTextureLoader::descriptionComponents() const {
+oo::TextureLoader::TextureLoader() {}
+namespace oo {
+
+TextureLoader::~TextureLoader() {}
+
+}  // namespace oo
+
+std::optional<oo::TextureLoader::Result> oo::TextureLoader::getResult() {
   return std::nullopt;
 }
-std::optional<std::string> OOTextureLoader::shortDescriptionComponents() const {
+std::optional<std::string> oo::TextureLoader::cacheKey() { return std::nullopt; }
+std::optional<std::string> oo::TextureLoader::descriptionComponents() const {
   return std::nullopt;
 }
-void OOTextureLoader::loadTexture() {}
+std::optional<std::string> oo::TextureLoader::shortDescriptionComponents() const {
+  return std::nullopt;
+}
+void oo::TextureLoader::loadTexture() {}
 // The loader is the work manager's task (its vtable): never reached.
-void OOTextureLoader::performAsyncTask() { std::abort(); }
-void OOTextureLoader::completeAsyncTask() { std::abort(); }
-OOTextureFlags OOTextureGenerator::textureOptions() { return OOTextureFlags::kNone; }
-GLfloat OOTextureGenerator::anisotropy() { return 0; }
-GLfloat OOTextureGenerator::lodBias() { return 0; }
-std::optional<std::string> OOTextureGenerator::cacheKey() {
+void oo::TextureLoader::performAsyncTask() { std::abort(); }
+void oo::TextureLoader::completeAsyncTask() { std::abort(); }
+oo::TextureFlags oo::TextureGenerator::textureOptions() { return oo::TextureFlags::kNone; }
+GLfloat oo::TextureGenerator::anisotropy() { return 0; }
+GLfloat oo::TextureGenerator::lodBias() { return 0; }
+std::optional<std::string> oo::TextureGenerator::cacheKey() {
   return std::nullopt;
 }
-bool OOTextureGenerator::enqueue() { return false; }
-std::shared_ptr<OOCombinedEmissionMapGenerator>
-OOCombinedEmissionMapGenerator::generatorWithEmissionMapSpec(
-    const oo::PList& emissionMapSpec, OOColor*, OOTexture*, OOColor*,
-    const oo::PList& illuminationMapSpec, OOColor*, const oo::PList&) {
+bool oo::TextureGenerator::enqueue() { return false; }
+std::shared_ptr<oo::CombinedEmissionMapGenerator>
+oo::CombinedEmissionMapGenerator::generatorWithEmissionMapSpec(
+    const oo::PList& emissionMapSpec, oo::Color*, oo::Texture*, oo::Color*,
+    const oo::PList& illuminationMapSpec, oo::Color*, const oo::PList&) {
   if (emissionMapSpec.isNull() && illuminationMapSpec.isNull()) return {};
-  return oo::makeShared<OOCombinedEmissionMapGenerator>();
+  return oo::makeShared<oo::CombinedEmissionMapGenerator>();
 }
-std::shared_ptr<OOCombinedEmissionMapGenerator>
-OOCombinedEmissionMapGenerator::generatorWithEmissionAndIlluminationMapSpec(
-    const oo::PList&, OOTexture*, OOColor*, OOColor*, OOColor*,
+std::shared_ptr<oo::CombinedEmissionMapGenerator>
+oo::CombinedEmissionMapGenerator::generatorWithEmissionAndIlluminationMapSpec(
+    const oo::PList&, oo::Texture*, oo::Color*, oo::Color*, oo::Color*,
     const oo::PList&) {
-  return oo::makeShared<OOCombinedEmissionMapGenerator>();
+  return oo::makeShared<oo::CombinedEmissionMapGenerator>();
 }
-OOCombinedEmissionMapGenerator::~OOCombinedEmissionMapGenerator() {}
+namespace oo {
+
+CombinedEmissionMapGenerator::~CombinedEmissionMapGenerator() {}
+
+}  // namespace oo
+
 #ifndef NDEBUG
 std::optional<std::string>
-OOCombinedEmissionMapGenerator::descriptionComponents() const {
+oo::CombinedEmissionMapGenerator::descriptionComponents() const {
   return std::nullopt;
 }
 #endif
-OOTextureFlags OOCombinedEmissionMapGenerator::textureOptions() { return OOTextureFlags::kNone; }
-GLfloat OOCombinedEmissionMapGenerator::anisotropy() { return 0; }
-GLfloat OOCombinedEmissionMapGenerator::lodBias() { return 0; }
-std::optional<std::string> OOCombinedEmissionMapGenerator::cacheKey() {
+oo::TextureFlags oo::CombinedEmissionMapGenerator::textureOptions() { return oo::TextureFlags::kNone; }
+GLfloat oo::CombinedEmissionMapGenerator::anisotropy() { return 0; }
+GLfloat oo::CombinedEmissionMapGenerator::lodBias() { return 0; }
+std::optional<std::string> oo::CombinedEmissionMapGenerator::cacheKey() {
   return std::nullopt;
 }
-void OOCombinedEmissionMapGenerator::loadTexture() {}
+void oo::CombinedEmissionMapGenerator::loadTexture() {}
 
 // OOTexture.mm's specifier of a map value: the value itself, or the default
 // name, or none.
-oo::PList OOTextureSpecFromObject(
+namespace oo {
+
+oo::PList TextureSpecFromObject(
     const oo::PList& object, const std::optional<std::string>& defaultName) {
   if (!object.isNull()) return object;
   return defaultName.has_value() ? oo::PList(*defaultName) : oo::PList();
 }
+
+}  // namespace oo
+
 
 // The universe: the three settings the creators and the materials ask about.
 class Universe;
@@ -271,7 +310,7 @@ Universe* gSharedUniverse = nullptr;
 // The game view is C++ (MyOpenGLView). There is none here: its manager
 // accessor, which the shader program's matrix uniforms would use, is never
 // reached.
-OOOpenGLMatrixManager* MyOpenGLView::getOpenGLMatrixManager() {
+oo::OpenGLMatrixManager* MyOpenGLView::getOpenGLMatrixManager() {
   return matrixManager.get();
 }
 
@@ -286,10 +325,10 @@ class Universe : public oo::Object {
 
   bool _useShaders;
   bool _reducedDetail;
-  OOGraphicsDetail _detailLevel;
+  oo::GraphicsDetail _detailLevel;
 
   bool useShaders();
-  OOGraphicsDetail getDetailLevel();
+  oo::GraphicsDetail getDetailLevel();
 };
 
 class TestUniverse : public Universe {
@@ -298,7 +337,7 @@ class TestUniverse : public Universe {
 };
 
 bool Universe::useShaders() { return _useShaders; }
-OOGraphicsDetail Universe::getDetailLevel() { return _detailLevel; }
+oo::GraphicsDetail Universe::getDetailLevel() { return _detailLevel; }
 
 namespace {
 
@@ -309,9 +348,9 @@ const char* kFragment =
     "uniform sampler2D uDiffuseMap;\nvoid main() { gl_FragColor = "
     "texture2D(uDiffuseMap, vec2(0.0)); }\n";
 
-bool SetUp(bool useShaders, OOGraphicsDetail detail = OOGraphicsDetail::kMinimum) {
+bool SetUp(bool useShaders, oo::GraphicsDetail detail = oo::GraphicsDetail::kMinimum) {
   if (!OOTestGLContext()) return false;
-  OOOpenGLExtensionManager::sharedManager();
+  oo::OpenGLExtensionManager::sharedManager();
   if (gUniverse == nullptr) gUniverse = new TestUniverse();
   gUniverse->_useShaders = useShaders;
   gUniverse->_detailLevel = detail;
@@ -328,150 +367,150 @@ bool SetUp(bool useShaders, OOGraphicsDetail detail = OOGraphicsDetail::kMinimum
   return true;
 }
 
-std::shared_ptr<OOMaterial> Make(
+std::shared_ptr<oo::Material> Make(
     const char* name, oo::PList::Dict config, bool smooth = false,
     const std::optional<std::string>& cacheKey = std::nullopt) {
-  return OOMaterial::materialWithName(
+  return oo::Material::materialWithName(
       name != nullptr ? std::optional<std::string>(name) : std::nullopt,
       cacheKey, oo::PList(std::move(config)), oo::PList(), nullptr, smooth);
 }
 
 // The material's C++ class, exactly.
 template <typename T>
-bool IsExactly(const std::shared_ptr<OOMaterial>& material) {
+bool IsExactly(const std::shared_ptr<oo::Material>& material) {
   if (material == nullptr) return false;
-  const OOMaterial& object = *material.get();
+  const oo::Material& object = *material.get();
   return typeid(object) == typeid(T);
 }
 
 }  // namespace
 
-OO_TEST(withoutShaders) {
-  if (!SetUp(false)) {
-    OO_CHECK(false);
+TEST(OOMaterialConvenienceCreators, withoutShaders) {
+  if (!::SetUp(false)) {
+    EXPECT_TRUE(false);
     return;
   }
   {
     // A diffuse map (named, or the material's own name): one texture.
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(Make("hull.png", {})));
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(Make("hull.png", {})));
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(
         Make("hull.png", {{"diffuse_map", oo::PList("d.png")}})));
     // With no name the single-texture initialiser fails (it needs one), so
     // basic.
-    OO_CHECK(IsExactly<OOBasicMaterial>(
+    EXPECT_TRUE(IsExactly<oo::BasicMaterial>(
         Make(nullptr, {{"diffuse_map", oo::PList("d.png")}})));
     // No diffuse map: basic; one that fails to load: basic too.
-    OO_CHECK(IsExactly<OOBasicMaterial>(Make(nullptr, {})));
-    OO_CHECK(IsExactly<OOBasicMaterial>(Make("missing", {})));
+    EXPECT_TRUE(IsExactly<oo::BasicMaterial>(Make(nullptr, {})));
+    EXPECT_TRUE(IsExactly<oo::BasicMaterial>(Make("missing", {})));
     // Emission or illumination maps: multitexture, when the combiners are there
     // (they are).
-    OO_CHECK(IsExactly<OOMultiTextureMaterial>(
+    EXPECT_TRUE(IsExactly<oo::MultiTextureMaterial>(
         Make("hull.png", {{"emission_map", oo::PList("e.png")}})));
-    OO_CHECK(IsExactly<OOMultiTextureMaterial>(
+    EXPECT_TRUE(IsExactly<oo::MultiTextureMaterial>(
         Make("hull.png", {{"illumination_map", oo::PList("i.png")}})));
-    OO_CHECK(IsExactly<OOMultiTextureMaterial>(Make(
+    EXPECT_TRUE(IsExactly<oo::MultiTextureMaterial>(Make(
         "hull.png", {{"emission_and_illumination_map", oo::PList("ei.png")}})));
     // A shader configuration without shaders: its fixed-function equivalent.
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(
         Make("hull.png", {{"vertex_shader", oo::PList("named")}})));
-    OO_CHECK(Make("Named", {})->name() == std::optional<std::string>("Named"));
+    EXPECT_TRUE(Make("Named", {})->name() == std::optional<std::string>("Named"));
   }
 }
 
-OO_TEST(namedShaders) {
-  if (!SetUp(true)) {
-    OO_CHECK(false);
+TEST(OOMaterialConvenienceCreators, namedShaders) {
+  if (!::SetUp(true)) {
+    EXPECT_TRUE(false);
     return;
   }
   {
-    std::shared_ptr<OOMaterial> m =
+    std::shared_ptr<oo::Material> m =
         Make("hull.png", {{"vertex_shader", oo::PList("named")},
                           {"fragment_shader", oo::PList("named")}});
-    OO_CHECK(IsExactly<OOShaderMaterial>(m));
-    OO_CHECK(gCacheWrites.empty());
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(m));
+    EXPECT_TRUE(gCacheWrites.empty());
 
     // A shader that fails, at low detail and not smoothed: the fixed-function
     // material.
     m = Make("hull.png", {{"vertex_shader", oo::PList("absent")}});
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(m));
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(m));
   }
 }
 
-OO_TEST(synthesizedShaders) {
-  if (!SetUp(true, OOGraphicsDetail::kShaders)) {
-    OO_CHECK(false);
+TEST(OOMaterialConvenienceCreators, synthesizedShaders) {
+  if (!::SetUp(true, oo::GraphicsDetail::kShaders)) {
+    EXPECT_TRUE(false);
     return;
   }
   {
     // Full shader detail: the configuration is synthesized into a shader
     // material, and the synthesized configuration is cached under the cache
     // key, the name and the configuration.
-    std::shared_ptr<OOMaterial> m =
+    std::shared_ptr<oo::Material> m =
         Make("hull.png", {{"emission_map", oo::PList("e.png")}}, false,
              std::string("ship"));
-    OO_CHECK(IsExactly<OOShaderMaterial>(m));
-    OO_CHECK(gCacheWrites.size() == 1 &&
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(m));
+    EXPECT_TRUE(gCacheWrites.size() == 1 &&
              gCacheWrites[0].starts_with(
                  "synthesized shader materials|ship/hull.png/"));
 
     const oo::PList& config = gCache.begin()->second;
-    OO_CHECK(config.get<std::string>("_oo_is_synthesized_config") == "true");
-    OO_CHECK(config.get<std::string>("vertex_shader") ==
+    EXPECT_TRUE(config.get<std::string>("_oo_is_synthesized_config") == "true");
+    EXPECT_TRUE(config.get<std::string>("vertex_shader") ==
              "oolite-tangent-space-vertex.vertex");
-    OO_CHECK(config.get<std::string>("fragment_shader") ==
+    EXPECT_TRUE(config.get<std::string>("fragment_shader") ==
              "oolite-default-shader.fragment");
-    OO_CHECK(config.get<std::string>("diffuse_map") == "hull.png");
+    EXPECT_TRUE(config.get<std::string>("diffuse_map") == "hull.png");
     const oo::PList* textures = config.find("textures");
-    OO_CHECK(textures != nullptr &&
+    EXPECT_TRUE(textures != nullptr &&
              *textures == oo::PList(oo::PList::Array{oo::PList("hull.png"),
                                                      oo::PList("e.png")}));
     const oo::PList* uniforms = config.find("uniforms");
-    OO_CHECK(uniforms != nullptr);
-    OO_CHECK(uniforms->find("uDiffuseMap") != nullptr &&
+    EXPECT_TRUE(uniforms != nullptr);
+    EXPECT_TRUE(uniforms->find("uDiffuseMap") != nullptr &&
              *uniforms->find("uDiffuseMap") ==
                  oo::PList(oo::PList::Dict{
                      {"type", oo::PList("texture")},
                      {"value", oo::PList::unsignedInteger(0)}}));
-    OO_CHECK(uniforms->find("uEmissionMap") != nullptr &&
+    EXPECT_TRUE(uniforms->find("uEmissionMap") != nullptr &&
              *uniforms->find("uEmissionMap") ==
                  oo::PList(oo::PList::Dict{
                      {"type", oo::PList("texture")},
                      {"value", oo::PList::unsignedInteger(1)}}));
-    OO_CHECK(uniforms->get<std::string>("uHullHeatLevel") == "hullHeatLevel" &&
+    EXPECT_TRUE(uniforms->get<std::string>("uHullHeatLevel") == "hullHeatLevel" &&
              uniforms->get<std::string>("uTime") == "timeElapsedSinceSpawn");
-    OO_CHECK(uniforms->get<std::string>("uFogColor") == "fogUniform");
+    EXPECT_TRUE(uniforms->get<std::string>("uFogColor") == "fogUniform");
     const oo::PList* macros = config.find("_oo_synthesized_material_macros");
-    OO_CHECK(macros != nullptr &&
+    EXPECT_TRUE(macros != nullptr &&
              macros->get<std::string>("OOSTD_DIFFUSE_MAP") == "1" &&
              macros->get<std::string>("OOSTD_EMISSION_MAP") == "1");
-    OO_CHECK(macros->get<std::string>("OOSTD_SPECULAR") ==
+    EXPECT_TRUE(macros->get<std::string>("OOSTD_SPECULAR") ==
              "1");  // the default exponent (10) and colour
 
     // Asked again: read from the cache, not written.
     gCacheWrites.clear();
-    OO_CHECK(IsExactly<OOShaderMaterial>(
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(
         Make("hull.png", {{"emission_map", oo::PList("e.png")}}, false,
              std::string("ship"))));
-    OO_CHECK(gCacheWrites.empty());
+    EXPECT_TRUE(gCacheWrites.empty());
 
     // No cache key: synthesized, not cached.
-    OO_CHECK(IsExactly<OOShaderMaterial>(Make("hull.png", {})) &&
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(Make("hull.png", {})) &&
              gCacheWrites.empty());
   }
 }
 
-OO_TEST(synthesisTriggersAndLoops) {
-  if (!SetUp(true, OOGraphicsDetail::kMinimum)) {
-    OO_CHECK(false);
+TEST(OOMaterialConvenienceCreators, synthesisTriggersAndLoops) {
+  if (!::SetUp(true, oo::GraphicsDetail::kMinimum)) {
+    EXPECT_TRUE(false);
     return;
   }
   {
     // Low detail: fixed function, unless smoothed or a map needs the shader.
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(Make("hull.png", {})));
-    OO_CHECK(IsExactly<OOShaderMaterial>(Make("hull.png", {}, true)));
-    OO_CHECK(IsExactly<OOShaderMaterial>(
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(Make("hull.png", {})));
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(Make("hull.png", {}, true)));
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(
         Make("hull.png", {{"normal_map", oo::PList("n.png")}})));
-    OO_CHECK(IsExactly<OOShaderMaterial>(
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(
         Make("hull.png", {{"specular_map", oo::PList("s.png")}})));
 
     /*	The synthesized shaders fail to build: no loop, and the fixed-function
@@ -481,19 +520,19 @@ OO_TEST(synthesisTriggersAndLoops) {
        single-texture, not multitexture.
     */
     gShaderFiles.erase("oolite-default-shader.fragment");
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(Make("hull.png", {}, true)));
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(Make("hull.png", {}, true)));
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(
         Make("hull.png", {{"emission_map", oo::PList("e.png")}}, true)));
     // Without the smoothing that forces the shader, at low detail, the emission
     // map still asks for the shader, and the result is the same.
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(
         Make("hull.png", {{"emission_map", oo::PList("e.png")}})));
   }
 }
 
-OO_TEST(fromDictionaries) {
-  if (!SetUp(true)) {
-    OO_CHECK(false);
+TEST(OOMaterialConvenienceCreators, fromDictionaries) {
+  if (!::SetUp(true)) {
+    EXPECT_TRUE(false);
     return;
   }
   {
@@ -506,50 +545,50 @@ OO_TEST(fromDictionaries) {
                                    {"fragment_shader", oo::PList("named")}})}});
 
     auto make = [&](const char* name, const oo::PList& m, const oo::PList& s) {
-      return OOMaterial::materialWithName(std::string(name), std::nullopt, m, s,
+      return oo::Material::materialWithName(std::string(name), std::nullopt, m, s,
                                           oo::PList(), nullptr, false);
     };
 
     // With shaders, the shaders dictionary's entry; without, the materials
     // dictionary's.
-    OO_CHECK(IsExactly<OOShaderMaterial>(make("hull.png", materials, shaders)));
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(make("hull.png", materials, shaders)));
     gUniverse->_useShaders = false;
-    std::shared_ptr<OOMaterial> m = make("hull.png", materials, shaders);
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(m));
+    std::shared_ptr<oo::Material> m = make("hull.png", materials, shaders);
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(m));
     // Neither: an empty configuration if the texture of that name loads, else
     // nothing.
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(
         make("other.png", materials, shaders)));
-    OO_CHECK(make("missing", materials, shaders) == nullptr);
-    OO_CHECK(make("missing", oo::PList(), oo::PList()) == nullptr);
+    EXPECT_TRUE(make("missing", materials, shaders) == nullptr);
+    EXPECT_TRUE(make("missing", oo::PList(), oo::PList()) == nullptr);
   }
 }
 
 // --- The C++ static members
 // ------------------------------------------------------------------------
 
-OO_TEST(cxxStaticMembers) {
-  if (!SetUp(false)) {
-    OO_CHECK(false);
+TEST(OOMaterialConvenienceCreators, cxxStaticMembers) {
+  if (!::SetUp(false)) {
+    EXPECT_TRUE(false);
     return;
   }
   {
-    OO_CHECK(IsExactly<OOSingleTextureMaterial>(Make("hull.png", {})));
-    OO_CHECK(IsExactly<OOBasicMaterial>(Make(nullptr, {})));
-    OO_CHECK(IsExactly<OOMultiTextureMaterial>(
+    EXPECT_TRUE(IsExactly<oo::SingleTextureMaterial>(Make("hull.png", {})));
+    EXPECT_TRUE(IsExactly<oo::BasicMaterial>(Make(nullptr, {})));
+    EXPECT_TRUE(IsExactly<oo::MultiTextureMaterial>(
         Make("hull.png", {{"emission_map", oo::PList("e.png")}})));
-    OO_CHECK(Make("Named", {})->name() == std::optional<std::string>("Named"));
+    EXPECT_TRUE(Make("Named", {})->name() == std::optional<std::string>("Named"));
   }
 
-  if (!SetUp(true, OOGraphicsDetail::kShaders)) {
-    OO_CHECK(false);
+  if (!::SetUp(true, oo::GraphicsDetail::kShaders)) {
+    EXPECT_TRUE(false);
     return;
   }
   {
-    OO_CHECK(IsExactly<OOShaderMaterial>(
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(
         Make("hull.png", {{"emission_map", oo::PList("e.png")}}, false,
              std::string("ship"))));
-    OO_CHECK(gCacheWrites.size() == 1);
+    EXPECT_TRUE(gCacheWrites.size() == 1);
 
     const oo::PList materials = oo::PList(oo::PList::Dict{
         {"hull.png",
@@ -558,13 +597,11 @@ OO_TEST(cxxStaticMembers) {
         {"hull.png",
          oo::PList(oo::PList::Dict{{"vertex_shader", oo::PList("named")},
                                    {"fragment_shader", oo::PList("named")}})}});
-    OO_CHECK(IsExactly<OOShaderMaterial>(OOMaterial::materialWithName(
+    EXPECT_TRUE(IsExactly<oo::ShaderMaterial>(oo::Material::materialWithName(
         std::string("hull.png"), std::nullopt, materials, shaders, oo::PList(),
         nullptr, false)));
-    OO_CHECK(OOMaterial::materialWithName(std::string("missing"), std::nullopt,
+    EXPECT_TRUE(oo::Material::materialWithName(std::string("missing"), std::nullopt,
                                           oo::PList(), oo::PList(), oo::PList(),
                                           nullptr, false) == nullptr);
   }
 }
-
-OO_TEST_MAIN()

@@ -27,7 +27,11 @@ MA 02110-1301, USA.
 
 #include "OOJSMissionVariables.h"
 
-#include "OOIsNumberLiteral.h"
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "IsNumberLiteral.h"
 #include "OOJSPlayer.h"
 #include "OOJavaScriptEngine.h"
 #include "oofnd/String.hpp"
@@ -141,13 +145,12 @@ static JSValue ValueForMissionVariable(JSContext* context,
 
   if (mvar.isNull()) return JS_UNDEFINED;
 
-  if (const std::string* string =
-          mvar.getIf<std::string>())  // Currently there should only be strings,
-                                      // but we may want to change this.
-  {
-    if (OOIsNumberLiteral(*string, true)) {
-      return JS_NewNumber(
-          context, oo::str::doubleValue(*string));  // as NSString's doubleValue
+  if (const std::string* string = mvar.getIf<std::string>()) {
+    // Currently there should only be strings,
+    // but we may want to change this.
+    if (oo::IsNumberLiteral(*string, true)) {
+      // as NSString's doubleValue
+      return JS_NewNumber(context, oo::str::doubleValue(*string));
     }
   }
 
@@ -156,8 +159,9 @@ static JSValue ValueForMissionVariable(JSContext* context,
 
 static int MissionVariablesGetOwnProperty(JSContext* context,
                                           JSPropertyDescriptor* desc,
-                                          JSValueConst object, JSAtom propID) {
-  OOJS_PROFILE_ENTER
+                                          JSValueConst /*object*/,
+                                          JSAtom propID) {
+  OOJS_PROFILE_SCOPE();
 
   try {
     std::optional<std::string> key =
@@ -180,15 +184,13 @@ static int MissionVariablesGetOwnProperty(JSContext* context,
     OOJSReportCurrentException(context);
     return -1;
   }
-
-  OOJS_PROFILE_EXIT
 }
 
 static int MissionVariablesGetOwnPropertyNames(JSContext* context,
                                                JSPropertyEnum** outTable,
                                                uint32_t* outCount,
-                                               JSValueConst object) {
-  OOJS_PROFILE_ENTER
+                                               JSValueConst /*object*/) {
+  OOJS_PROFILE_SCOPE();
 
   try {
     // A copy of the keys, which is good since the enumerating code might
@@ -205,14 +207,15 @@ static int MissionVariablesGetOwnPropertyNames(JSContext* context,
     assert(count <= INT32_MAX);
 
     JSPropertyEnum* table = static_cast<JSPropertyEnum*>(js_malloc(
-        context, sizeof *table * MAX(count, static_cast<std::size_t>(1))));
+        context, sizeof *table * std::max(count, static_cast<std::size_t>(1))));
     if (table == nullptr) return -1;
 
     uint32_t used = 0;
     for (std::string next : mvars) {
       if (!oo::str::hasPrefix(next, "mission_"))
-        continue;  // Skip mission instructions, which aren't visible through
-                   // missionVariables.
+        // Skip mission instructions, which aren't visible through
+        // missionVariables.
+        continue;
 
       next = next.substr(8);  // Cut off "mission_".
 
@@ -234,13 +237,12 @@ static int MissionVariablesGetOwnPropertyNames(JSContext* context,
     OOJSReportCurrentException(context);
     return -1;
   }
-
-  OOJS_PROFILE_EXIT
 }
 
 static int MissionVariablesDeleteProperty(JSContext* context,
-                                          JSValueConst object, JSAtom propID) {
-  OOJS_PROFILE_ENTER
+                                          JSValueConst /*object*/,
+                                          JSAtom propID) {
+  OOJS_PROFILE_SCOPE();
 
   try {
     PlayerEntity* player = OOPlayerForScripting();
@@ -257,13 +259,11 @@ static int MissionVariablesDeleteProperty(JSContext* context,
     OOJSReportCurrentException(context);
     return -1;
   }
-
-  OOJS_PROFILE_EXIT
 }
 
 static JSValue MissionVariablesGetProperty(JSContext* context,
                                            JSValueConst object, JSAtom propID,
-                                           JSValueConst receiver) {
+                                           JSValueConst /*receiver*/) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key =
@@ -323,10 +323,12 @@ static bool SetMissionVariable(JSContext* context, JSAtom propID,
   return true;
 }
 
-static int MissionVariablesSetProperty(JSContext* context, JSValueConst object,
-                                       JSAtom propID, JSValueConst value,
-                                       JSValueConst receiver, int flags) {
-  OOJS_PROFILE_ENTER
+static int MissionVariablesSetProperty(JSContext* context,
+                                       JSValueConst /*object*/, JSAtom propID,
+                                       JSValueConst value,
+                                       JSValueConst /*receiver*/,
+                                       int /*flags*/) {
+  OOJS_PROFILE_SCOPE();
 
   try {
     return SetMissionVariable(context, propID, value) ? true : -1;
@@ -334,15 +336,14 @@ static int MissionVariablesSetProperty(JSContext* context, JSValueConst object,
     OOJSReportCurrentException(context);
     return -1;
   }
-
-  OOJS_PROFILE_EXIT
 }
 
 static int MissionVariablesDefineOwnProperty(JSContext* context,
-                                             JSValueConst object, JSAtom propID,
-                                             JSValueConst value,
-                                             JSValueConst getter,
-                                             JSValueConst setter, int flags) {
+                                             JSValueConst /*object*/,
+                                             JSAtom propID, JSValueConst value,
+                                             JSValueConst /*getter*/,
+                                             JSValueConst /*setter*/,
+                                             int flags) {
   /*	Object.defineProperty() and friends. Mission variables can't be
           accessors; a defined value is stored like an assignment.
   */

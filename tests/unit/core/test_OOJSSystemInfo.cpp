@@ -20,18 +20,20 @@
 	equality). Run: tests/run.sh unit
 */
 
-#include "OOFoundation.h"
-#include "OOSystemDescriptionManager.h"
-#include "OOCommodities.h"
-#include "OOCommodityMarket.h"
-#include "OOStringExpander.h"
-#include "OOMaths.h"
-#include "OOTypes.h"
+#include <gtest/gtest.h>
+
+#include "Foundation.h"
+#include "SystemDescriptionManager.h"
+#include "Commodities.h"
+#include "CommodityMarket.h"
+#include "StringExpander.h"
+#include "Maths.h"
+#include "Types.h"
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
-#include "OODescription.h"
+#include "Description.h"
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -64,24 +66,24 @@ public:
 	bool _interstellar;
 	std::map<std::string, oo::PList> _data;
 	oo::PList _currentSystemData;
-	std::shared_ptr<OOSystemDescriptionManager> _systemManager;
-	std::shared_ptr<OOCommodities> _commodities;
+	std::shared_ptr<oo::SystemDescriptionManager> _systemManager;
+	std::shared_ptr<oo::Commodities> _commodities;
 	std::string _lastSet;
-	OOSystemID _routeFrom, _routeTo;
-	OORouteType _routeType;
+	oo::SystemID _routeFrom, _routeTo;
+	oo::RouteType _routeType;
 
-	::OOCommodities *getCommodities();
-	OOSystemID currentSystemID();
-	oo::PList systemDataForGalaxy(OOGalaxyID, OOSystemID, const std::string &);
-	std::vector<std::string> systemDataKeysForGalaxy(OOGalaxyID, OOSystemID);
-	NSPoint coordinatesForSystem(OOSystemID);
-	oo::PList routeFromSystem(OOSystemID, OOSystemID, OORouteType);
-	::OOCommodityMarket *getCommodityMarket();	// link stub
+	::oo::Commodities *getCommodities();
+	oo::SystemID currentSystemID();
+	oo::PList systemDataForGalaxy(oo::GalaxyID, oo::SystemID, const std::string &);
+	std::vector<std::string> systemDataKeysForGalaxy(oo::GalaxyID, oo::SystemID);
+	NSPoint coordinatesForSystem(oo::SystemID);
+	oo::PList routeFromSystem(oo::SystemID, oo::SystemID, oo::RouteType);
+	::oo::CommodityMarket *getCommodityMarket();	// link stub
 };
 
 // Link stubs, never reached: the code under test calls them on paths the test
 // does not take.
-::OOCommodityMarket *Universe::getCommodityMarket()  { std::abort(); }
+::oo::CommodityMarket *Universe::getCommodityMarket()  { std::abort(); }
 
 
 class StandInUniverse : public Universe
@@ -89,8 +91,8 @@ class StandInUniverse : public Universe
 public:
 	bool inInterstellarSpace() override;
 	oo::PList currentSystemData() override;
-	::OOSystemDescriptionManager *getSystemManager() override;
-	void setSystemDataForGalaxy(OOGalaxyID, OOSystemID, const std::string &, const oo::PList &, const std::optional<std::string> &, OOSystemLayer) override;
+	::oo::SystemDescriptionManager *getSystemManager() override;
+	void setSystemDataForGalaxy(oo::GalaxyID, oo::SystemID, const std::string &, const oo::PList &, const std::optional<std::string> &, oo::SystemLayer) override;
 };
 
 // PLAYER: the members the code under test calls, declared as the game headers
@@ -99,12 +101,12 @@ public:
 class PlayerEntity
 {
 public:
-	OOGalaxyID currentGalaxyID();
-	OOGalaxyID galaxyNumber();
+	oo::GalaxyID currentGalaxyID();
+	oo::GalaxyID galaxyNumber();
 	NSPoint getGalaxy_coordinates();
 	::OOScript * commodityScriptNamed(const std::optional<std::string> &scriptName);
 
-	OOGalaxyID _galaxy = {};
+	oo::GalaxyID _galaxy = {};
 	NSPoint _coordinates = {};
 };
 
@@ -118,7 +120,7 @@ class StationEntity
 public:
 	oo::PList getMarketDefinition();
 	std::optional<std::string> getMarketScriptName();
-	OOCargoQuantity getMarketCapacity();
+	oo::CargoQuantity getMarketCapacity();
 	bool getMarketMonitored();
 };
 
@@ -127,7 +129,6 @@ public:
 #include "OOJSSystemInfo.h"
 #include "OOJSEngineCore.h"
 
-#include "oo_test.hpp"
 
 #include <cmath>
 #include <cstdarg>
@@ -149,7 +150,7 @@ oo::PList Dict(std::initializer_list<std::pair<const char *, oo::PList>> entries
 }
 
 
-std::string Key(OOGalaxyID g, OOSystemID s, const std::string &key)
+std::string Key(oo::GalaxyID g, oo::SystemID s, const std::string &key)
 {
 	return oo::str::format("%u %i ", g, s) + key;
 }
@@ -159,15 +160,15 @@ std::string Key(OOGalaxyID g, OOSystemID s, const std::string &key)
 
 bool StandInUniverse::inInterstellarSpace()	{ return _interstellar; }
 oo::PList StandInUniverse::currentSystemData()	{ return _currentSystemData; }
-::OOSystemDescriptionManager *StandInUniverse::getSystemManager()	{ return _systemManager.get(); }
-::OOCommodities *Universe::getCommodities()	{ return _commodities.get(); }
-OOSystemID Universe::currentSystemID()	{ return 7; }
-oo::PList Universe::systemDataForGalaxy(OOGalaxyID gnum, OOSystemID pnum, const std::string &key)
+::oo::SystemDescriptionManager *StandInUniverse::getSystemManager()	{ return _systemManager.get(); }
+::oo::Commodities *Universe::getCommodities()	{ return _commodities.get(); }
+oo::SystemID Universe::currentSystemID()	{ return 7; }
+oo::PList Universe::systemDataForGalaxy(oo::GalaxyID gnum, oo::SystemID pnum, const std::string &key)
 {
 	auto found = _data.find(Key(gnum, pnum, key));
 	return found != _data.end() ? found->second : oo::PList();
 }
-void StandInUniverse::setSystemDataForGalaxy(OOGalaxyID gnum, OOSystemID pnum, const std::string &key, const oo::PList &value, const std::optional<std::string> &manifest, OOSystemLayer layer)
+void StandInUniverse::setSystemDataForGalaxy(oo::GalaxyID gnum, oo::SystemID pnum, const std::string &key, const oo::PList &value, const std::optional<std::string> &manifest, oo::SystemLayer layer)
 {
 	_lastSet = Key(gnum, pnum, key) + "=" + oo::DescriptionOf(value) + " from " + manifest.value_or("(none)") + " layer " + std::to_string(static_cast<int>(layer));
 	if (value.isNull())  _data.erase(Key(gnum, pnum, key));
@@ -175,7 +176,7 @@ void StandInUniverse::setSystemDataForGalaxy(OOGalaxyID gnum, OOSystemID pnum, c
 	// The binding reads system data back from the system manager, where the game's universe stores it.
 	_systemManager->setProperty(key, oo::str::format("%u %i", gnum, pnum), layer, value, manifest);
 }
-std::vector<std::string> Universe::systemDataKeysForGalaxy(OOGalaxyID gnum, OOSystemID pnum)
+std::vector<std::string> Universe::systemDataKeysForGalaxy(oo::GalaxyID gnum, oo::SystemID pnum)
 {
 	std::vector<std::string> keys;
 	const std::string prefix = Key(gnum, pnum, "");
@@ -185,13 +186,13 @@ std::vector<std::string> Universe::systemDataKeysForGalaxy(OOGalaxyID gnum, OOSy
 	}
 	return keys;
 }
-NSPoint Universe::coordinatesForSystem(OOSystemID s)
+NSPoint Universe::coordinatesForSystem(oo::SystemID s)
 {
-	if (s == 99)  OORaiseException(OOInvalidArgumentException, "coordinates %s", "boom");
+	if (s == 99)  oo::RaiseException(oo::InvalidArgumentException, "coordinates %s", "boom");
 	if (s == 98)  throw std::runtime_error("cxx boom");
 	return NSMakePoint(s * 4, s * 2);
 }
-oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal, OORouteType optimizeBy)
+oo::PList Universe::routeFromSystem(oo::SystemID start, oo::SystemID goal, oo::RouteType optimizeBy)
 {
 	_routeFrom = start;
 	_routeTo = goal;
@@ -201,8 +202,8 @@ oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal, OORouteTy
 }
 
 
-OOGalaxyID PlayerEntity::currentGalaxyID()  { return _galaxy; }
-OOGalaxyID PlayerEntity::galaxyNumber()  { return _galaxy; }
+oo::GalaxyID PlayerEntity::currentGalaxyID()  { return _galaxy; }
+oo::GalaxyID PlayerEntity::galaxyNumber()  { return _galaxy; }
 NSPoint PlayerEntity::getGalaxy_coordinates()  { return _coordinates; }
 ::OOScript * PlayerEntity::commodityScriptNamed(const std::optional<std::string> &script)  { (void)script; return nullptr; }
 
@@ -252,7 +253,7 @@ oo::PList OOJSScript::propertyNamed(const std::string &name)
 // ResourceManager: C++ definitions of the statics the code under test calls, with the
 // stand-in's answers.
 // trade-goods.plist: food, with no random spread.
-oo::PList ResourceManager::dictionaryFromFilesNamed(const std::string &fileName, const std::optional<std::string> &folderName, OOResourceMergeMode mergeMode, bool useCache)
+oo::PList ResourceManager::dictionaryFromFilesNamed(const std::string &fileName, const std::optional<std::string> &folderName, oo::ResourceMergeMode mergeMode, bool useCache)
 {
 	(void)fileName; (void)folderName; (void)mergeMode; (void)useCache;
 	return Dict({ { "food", Dict({ { "name", oo::PList("Food") }, { "quantity_unit", oo::PList(0) }, { "peak_export", oo::PList(7) }, { "peak_import", oo::PList(0) },
@@ -269,21 +270,26 @@ oo::PList ResourceManager::manifestForIdentifier(const std::string &identifier)
 
 oo::PList StationEntity::getMarketDefinition()					{ std::abort(); }
 std::optional<std::string> StationEntity::getMarketScriptName()	{ std::abort(); }
-OOCargoQuantity StationEntity::getMarketCapacity()				{ std::abort(); }
+oo::CargoQuantity StationEntity::getMarketCapacity()				{ std::abort(); }
 bool StationEntity::getMarketMonitored()						{ std::abort(); }
 
 
 
 // The expander: "<string>".
-std::optional<std::string> OOExpandDescriptionString(Random_Seed, const std::string &string, const oo::PList &, const oo::PList &, const std::optional<std::string> &, OOExpandOptions)
+namespace oo {
+
+std::optional<std::string> ExpandDescriptionString(Random_Seed, const std::string &string, const oo::PList &, const oo::PList &, const std::optional<std::string> &, ExpandOptions)
 {
 	return "<" + string + ">";
 }
 
-Random_Seed OOStringExpanderDefaultRandomSeed(void)
+Random_Seed StringExpanderDefaultRandomSeed(void)
 {
 	return Random_Seed{};
 }
+
+}  // namespace oo
+
 
 
 // The system manager's parsers, for the inputs the test uses (as test_OOSystemDescriptionManager.mm).
@@ -302,19 +308,24 @@ Random_Seed RandomSeedFromString(const std::optional<std::string> &)
 
 
 // A route type by name: the two the test names.
-OORouteType StringToRouteType(const std::string &string)
+oo::RouteType StringToRouteType(const std::string &string)
 {
-	if (string == "OPTIMIZED_BY_TIME")  return OORouteType::kTime;
-	if (string == "OPTIMIZED_BY_NONE")  return OORouteType::kNone;
-	return OORouteType::kJumps;
+	if (string == "OPTIMIZED_BY_TIME")  return oo::RouteType::kTime;
+	if (string == "OPTIMIZED_BY_NONE")  return oo::RouteType::kNone;
+	return oo::RouteType::kJumps;
 }
 
 
 // Galactic coordinates: x / 4, y / 2 here, so system s is at (s, s).
-Vector OOGalacticCoordinatesFromInternal(
+namespace oo {
+
+Vector GalacticCoordinatesFromInternal(
     NSPoint internalCoordinates) {
   return make_vector(internalCoordinates.x / 4, internalCoordinates.y / 2, 0);
 }
+
+}  // namespace oo
+
 
 
 // MARK: What the rest of the engine provides ------------------------------------------------------
@@ -580,7 +591,7 @@ JSValue TestInfo(JSContext *context, JSValueConst, int argc, JSValueConst *argv)
 	std::int32_t g = 0, s = 0;
 	if (argc > 0)  JS_ToInt32(context, &g, argv[0]);
 	if (argc > 1)  JS_ToInt32(context, &s, argv[1]);
-	return GetJSSystemInfoForSystem(context, static_cast<OOGalaxyID>(g), static_cast<OOSystemID>(s));
+	return GetJSSystemInfoForSystem(context, static_cast<oo::GalaxyID>(g), static_cast<oo::SystemID>(s));
 }
 
 
@@ -598,17 +609,17 @@ void SetUpContext()
 	gSharedUniverse = sUniverse;
 	sPlayer = new PlayerEntity;
 	gOOPlayer = sPlayer;
-	sUniverse->_systemManager = oo::makeShared<OOSystemDescriptionManager>();
-	sUniverse->_commodities = oo::makeShared<OOCommodities>();
+	sUniverse->_systemManager = oo::makeShared<oo::SystemDescriptionManager>();
+	sUniverse->_commodities = oo::makeShared<oo::Commodities>();
 	sUniverse->_data[Key(0, 7, "economy")] = oo::PList(2.0);
 	sUniverse->_data[Key(0, 7, "government")] = oo::PList(std::string("4"));
 	sUniverse->_data[Key(0, 7, "name")] = oo::PList(std::string("Lave"));
 	// The system manager holds the same data (the binding reads values there).
-	sUniverse->_systemManager->setProperty("economy", "0 7", OOSystemLayer::kCore, oo::PList(2.0), std::nullopt);
-	sUniverse->_systemManager->setProperty("government", "0 7", OOSystemLayer::kCore, oo::PList(std::string("4")), std::nullopt);
-	sUniverse->_systemManager->setProperty("name", "0 7", OOSystemLayer::kCore, oo::PList(std::string("Lave")), std::nullopt);
-	sUniverse->_systemManager->setProperty("population", "0 7", OOSystemLayer::kCore, oo::PList(std::string("2.5")), std::nullopt);
-	sUniverse->_systemManager->setProperty("techlevel", "0 7", OOSystemLayer::kCore, oo::PList(8.0), std::nullopt);
+	sUniverse->_systemManager->setProperty("economy", "0 7", oo::SystemLayer::kCore, oo::PList(2.0), std::nullopt);
+	sUniverse->_systemManager->setProperty("government", "0 7", oo::SystemLayer::kCore, oo::PList(std::string("4")), std::nullopt);
+	sUniverse->_systemManager->setProperty("name", "0 7", oo::SystemLayer::kCore, oo::PList(std::string("Lave")), std::nullopt);
+	sUniverse->_systemManager->setProperty("population", "0 7", oo::SystemLayer::kCore, oo::PList(std::string("2.5")), std::nullopt);
+	sUniverse->_systemManager->setProperty("techlevel", "0 7", oo::SystemLayer::kCore, oo::PList(8.0), std::nullopt);
 	sScript = oo::test::NewRetained<OOJSScript>();
 	sScriptManifest = oo::PList(std::string("org.test.script"));
 	Define("lave", GetJSSystemInfoForSystem(sContext, 0, 7));
@@ -639,17 +650,17 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSSystemInfo, registration)
 {
 	SetUpContext();
-	OO_CHECK_EQ(sConverters.size(), 1u);
+	EXPECT_EQ(sConverters.size(), 1u);
 	OO_CHECK_EVAL("typeof SystemInfo", "function");
 	OO_CHECK_EVAL("new SystemInfo()", "threw: unconstructable");
 	OO_CHECK_EVAL("lave instanceof SystemInfo", "true");
@@ -657,7 +668,7 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(cache)
+TEST(OOJSSystemInfo, cache)
 {
 	SetUpContext();
 	// The last object made is given again for the same system, and a new one for another.
@@ -666,14 +677,14 @@ OO_TEST(cache)
 	// A system out of range is null, with a warning.
 	sLastWarning.clear();
 	OO_CHECK_EVAL("info(9, 7)", "null");
-	OO_CHECK_EQ(sLastWarning, std::string("Could not create system info object for galaxy 9, system 7."));
+	EXPECT_EQ(sLastWarning, std::string("Could not create system info object for galaxy 9, system 7."));
 	OO_CHECK_EVAL("info(0, 256)", "null");
 	OO_CHECK_EVAL("info(0, -2)", "null");
 	OO_CHECK_EVAL("info(1, -1) instanceof SystemInfo", "true");	// interstellar space
 }
 
 
-OO_TEST(wrappedObject)
+TEST(OOJSSystemInfo, wrappedObject)
 {
 	SetUpContext();
 	JSValue a = GetJSSystemInfoForSystem(sContext, 0, 7);
@@ -684,19 +695,19 @@ OO_TEST(wrappedObject)
 	OOSystemInfo *cxxB = slot(b);
 	JSValue c = GetJSSystemInfoForSystem(sContext, 0, 7);
 	OOSystemInfo *cxxC = slot(c);
-	OO_CHECK(cxxA != nullptr && cxxB != nullptr && cxxC != nullptr && cxxA != cxxC);
-	OO_CHECK(cxxA->oo_jsClassName() == std::optional<std::string>("SystemInfo"));
-	OO_CHECK(cxxA->isEqual(cxxC));
-	OO_CHECK(!cxxA->isEqual(cxxB));
-	OO_CHECK(!cxxA->isEqual(nullptr));
-	OO_CHECK_EQ(cxxA->hash(), cxxC->hash());
-	OO_CHECK_EQ(cxxB->hash(), static_cast<std::size_t>((3u << 16) | 7u));
-	OO_CHECK(cxxA->description().find(">{galaxy 0, system 7}") != std::string::npos);
+	EXPECT_TRUE(cxxA != nullptr && cxxB != nullptr && cxxC != nullptr && cxxA != cxxC);
+	EXPECT_TRUE(cxxA->oo_jsClassName() == std::optional<std::string>("SystemInfo"));
+	EXPECT_TRUE(cxxA->isEqual(cxxC));
+	EXPECT_TRUE(!cxxA->isEqual(cxxB));
+	EXPECT_TRUE(!cxxA->isEqual(nullptr));
+	EXPECT_EQ(cxxA->hash(), cxxC->hash());
+	EXPECT_EQ(cxxB->hash(), static_cast<std::size_t>((3u << 16) | 7u));
+	EXPECT_TRUE(cxxA->description().find(">{galaxy 0, system 7}") != std::string::npos);
 	// toString() is the engine's OOJSCxxObjectWrapperToString: the system info's jsDescription().
 	OO_CHECK_EVAL("String(lave)", "[SystemInfo galaxy 0, system 7]");
 	// Its JS value is a new object each time.
 	JSValue another = cxxA->jsValueInContext(sContext);
-	OO_CHECK(JS_VALUE_GET_PTR(another) != JS_VALUE_GET_PTR(a));
+	EXPECT_TRUE(JS_VALUE_GET_PTR(another) != JS_VALUE_GET_PTR(a));
 	JS_FreeValue(sContext, another);
 	JS_FreeValue(sContext, c);
 	JS_FreeValue(sContext, b);
@@ -704,7 +715,7 @@ OO_TEST(wrappedObject)
 }
 
 
-OO_TEST(properties)
+TEST(OOJSSystemInfo, properties)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("lave.galaxyID + ' ' + lave.systemID", "0 7");
@@ -722,7 +733,7 @@ OO_TEST(properties)
 }
 
 
-OO_TEST(systemData)
+TEST(OOJSSystemInfo, systemData)
 {
 	SetUpContext();
 	// Read from the system manager; numbers, and strings that are number literals, as numbers.
@@ -732,15 +743,15 @@ OO_TEST(systemData)
 	OO_CHECK_EVAL("lave.nothing", "undefined");
 	// Set through the universe, with the running script's manifest, in the dynamic layer.
 	OO_CHECK_EVAL("(function () { lave.motto = 'Hi'; return lave.motto; })()", "Hi");	// kept on the object too
-	OO_CHECK_EQ(sUniverse->_lastSet, std::string("0 7 motto=Hi from org.test.script layer 2"));
+	EXPECT_EQ(sUniverse->_lastSet, std::string("0 7 motto=Hi from org.test.script layer 2"));
 	OO_CHECK_EVAL("(function () { lave.motto = 5; return 1; })()", "1");
-	OO_CHECK_EQ(sUniverse->_lastSet, std::string("0 7 motto=5 from org.test.script layer 2"));
+	EXPECT_EQ(sUniverse->_lastSet, std::string("0 7 motto=5 from org.test.script layer 2"));
 	sScriptManifest = oo::PList(3.0);	// not a string: no manifest
 	OO_CHECK_EVAL("(function () { lave.motto = null; return 1; })()", "1");
-	OO_CHECK_EQ(sUniverse->_lastSet, std::string("0 7 motto=(null) from (none) layer 2"));
+	EXPECT_EQ(sUniverse->_lastSet, std::string("0 7 motto=(null) from (none) layer 2"));
 	sScriptManifest = oo::PList(std::string("org.test.script"));
 	OO_CHECK_EVAL("(function () { delete lave.motto; return 1; })()", "1");
-	OO_CHECK_EQ(sUniverse->_lastSet, std::string("0 7 motto=(null) from org.test.script layer 2"));
+	EXPECT_EQ(sUniverse->_lastSet, std::string("0 7 motto=(null) from org.test.script layer 2"));
 	// Enumeration: the universe's keys for the system (#768 hides the fixed properties).
 	OO_CHECK_EVAL("(function () { var k = []; for (var p in lave) k.push(p); return k.join(); })()", "economy,government,name");
 	// Not own properties, as in SpiderMonkey; but the in operator, which QuickJS-ng's for..in also
@@ -754,7 +765,7 @@ OO_TEST(systemData)
 }
 
 
-OO_TEST(interstellar)
+TEST(OOJSSystemInfo, interstellar)
 {
 	SetUpContext();
 	sUniverse->_interstellar = true;
@@ -772,7 +783,7 @@ OO_TEST(interstellar)
 // in an if-init dangled while the keys were read. Long keys (no small-string
 // optimisation) make the copies pushed while iterating allocate, so freed
 // dictionary nodes are reused under the loop.
-OO_TEST(interstellar_keys_of_a_fresh_snapshot)
+TEST(OOJSSystemInfo, interstellar_keys_of_a_fresh_snapshot)
 {
 	SetUpContext();
 	oo::PList::Dict data;
@@ -794,7 +805,7 @@ OO_TEST(interstellar_keys_of_a_fresh_snapshot)
 }
 
 
-OO_TEST(methods)
+TEST(OOJSSystemInfo, methods)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("lave.distanceToSystem(info(0, 10)).toFixed(4)", "4.8000");
@@ -802,9 +813,9 @@ OO_TEST(methods)
 	OO_CHECK_EVAL("lave.distanceToSystem({})", "threw: bad arguments: SystemInfo.distanceToSystem(1) - / system info");
 	OO_CHECK_EVAL("lave.distanceToSystem()", "threw: bad arguments: SystemInfo.distanceToSystem(0) - / system info");
 	OO_CHECK_EVAL("JSON.stringify(lave.routeToSystem(info(0, 10)))", "{\"jumps\":2,\"route\":[7,10]}");
-	OO_CHECK_EQ(static_cast<int>(sUniverse->_routeType), static_cast<int>(OORouteType::kJumps));
+	EXPECT_EQ(static_cast<int>(sUniverse->_routeType), static_cast<int>(oo::RouteType::kJumps));
 	OO_CHECK_EVAL("lave.routeToSystem(info(0, 10), 'OPTIMIZED_BY_TIME').jumps", "2");
-	OO_CHECK_EQ(static_cast<int>(sUniverse->_routeType), static_cast<int>(OORouteType::kTime));
+	EXPECT_EQ(static_cast<int>(sUniverse->_routeType), static_cast<int>(oo::RouteType::kTime));
 	OO_CHECK_EVAL("lave.routeToSystem(info(0, 13))", "null");
 	OO_CHECK_EVAL("lave.routeToSystem(info(4, 10))", "threw: SystemInfo.routeToSystem: Cannot calculate route for destinations in other galaxies.");
 	OO_CHECK_EVAL("lave.routeToSystem(5)", "threw: bad arguments: SystemInfo.routeToSystem(1) - / system info");
@@ -814,9 +825,9 @@ OO_TEST(methods)
 	OO_CHECK_EVAL("info(1, 7).samplePrice('food')", "threw: SystemInfo.samplePrice: Cannot calculate sample price for destinations in other galaxies.");
 	// setProperty(layer, key, value [, manifest]).
 	OO_CHECK_EVAL("lave.setProperty(1, 'motto', 'Yo')", "undefined");
-	OO_CHECK_EQ(sUniverse->_lastSet, std::string("0 7 motto=Yo from org.test.script layer 1"));
+	EXPECT_EQ(sUniverse->_lastSet, std::string("0 7 motto=Yo from org.test.script layer 1"));
 	OO_CHECK_EVAL("lave.setProperty(3, 'motto', null, 'org.other')", "undefined");
-	OO_CHECK_EQ(sUniverse->_lastSet, std::string("0 7 motto=(null) from org.other layer 3"));
+	EXPECT_EQ(sUniverse->_lastSet, std::string("0 7 motto=(null) from org.other layer 3"));
 	OO_CHECK_EVAL("lave.setProperty(4, 'motto', 'x')", "threw: bad arguments: SystemInfo.setProperty(3) - / layer must be 0, 1, 2 or 3");
 	OO_CHECK_EVAL("lave.setProperty('a', 'motto', 'x')", "threw: bad arguments: SystemInfo.setProperty(3) - / setProperty(layer, property, value [,manifest])");
 	OO_CHECK_EVAL("lave.setProperty(1, 'motto')", "threw: bad arguments: SystemInfo.setProperty(2) - / setProperty(layer, property, value [,manifest])");
@@ -824,7 +835,7 @@ OO_TEST(methods)
 }
 
 
-OO_TEST(staticMethods)
+TEST(OOJSSystemInfo, staticMethods)
 {
 	SetUpContext();
 	// filteredSystems: every system of the player's galaxy, through the predicate, with this.
@@ -833,12 +844,12 @@ OO_TEST(staticMethods)
 	OO_CHECK_EVAL("SystemInfo.filteredSystems(null, function (s) { return false; }).length", "0");
 	OO_CHECK_EVAL("SystemInfo.filteredSystems({}, 5)", "threw: bad arguments: SystemInfo.filteredSystems(2) - / this and predicate function");
 	sPlayer->_galaxy = 0;
-	OO_CHECK_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
 	// setInterstellarProperty(galaxy, from, to, layer, key, value [, manifest]): in the system manager.
 	OO_CHECK_EVAL("SystemInfo.setInterstellarProperty(0, 7, 10, 2, 'danger', 'high')", "undefined");
-	OO_CHECK(sUniverse->_systemManager->getProperty("danger", "interstellar: 0 7 10") == oo::PList(std::string("high")));
+	EXPECT_TRUE(sUniverse->_systemManager->getProperty("danger", "interstellar: 0 7 10") == oo::PList(std::string("high")));
 	OO_CHECK_EVAL("SystemInfo.setInterstellarProperty(0, 7, 10, 2, 'danger', null)", "undefined");
-	OO_CHECK(sUniverse->_systemManager->getProperty("danger", "interstellar: 0 7 10").isNull());
+	EXPECT_TRUE(sUniverse->_systemManager->getProperty("danger", "interstellar: 0 7 10").isNull());
 	OO_CHECK_EVAL("SystemInfo.setInterstellarProperty(8, 7, 10, 2, 'danger', 'x')", "threw: bad arguments: SystemInfo.setInterstellarProperty(3) - / galaxy out of range");
 	OO_CHECK_EVAL("SystemInfo.setInterstellarProperty(0, 256, 10, 2, 'danger', 'x')", "threw: bad arguments: SystemInfo.setInterstellarProperty(3) - / fromsystem out of range");
 	OO_CHECK_EVAL("SystemInfo.setInterstellarProperty(0, 7, -1, 2, 'danger', 'x')", "threw: bad arguments: SystemInfo.setInterstellarProperty(3) - / tosystem out of range");
@@ -847,7 +858,7 @@ OO_TEST(staticMethods)
 }
 
 
-OO_TEST(otherObjects)
+TEST(OOJSSystemInfo, otherObjects)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("SystemInfo.prototype.galaxyID", "undefined");	// the prototype: left to the engine
@@ -856,15 +867,12 @@ OO_TEST(otherObjects)
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSSystemInfo, nativeExceptions)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("info(0, 99).internalCoordinates", "threw: Native exception: coordinates boom");
 	OO_CHECK_EVAL("info(0, 98).coordinates", "threw: Native exception: cxx boom");
 	OO_CHECK_EVAL("lave.coordinates", "7,7,0");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

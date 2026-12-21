@@ -26,22 +26,22 @@ MA 02110-1301, USA.
 
 #include <stdlib.h>
 
+#include "AsyncWorkManager.h"
+#include "Foundation.h"
+#include "LogOutputHandler.h"
+#include "LoggingExtended.h"
 #include "MyOpenGLView.h"
-#include "OOAsyncWorkManager.h"
-#include "OOFoundation.h"
 #include "OOJSFrameCallbacks.h"
-#include "OOLogOutputHandler.h"
-#include "OOLoggingExtended.h"
-#include "OOOXPVerifier.h"
-#include "OOOXZManager.h"
-#include "OOOpenALController.h"
-#include "OOOpenGLExtensionManager.h"
-#include "OOSoundSource.h"
+#include "OXPVerifier.h"
+#include "OXZManager.h"
+#include "OpenALController.h"
+#include "OpenGLExtensionManager.h"
 #include "ResourceManager.h"
+#include "SoundSource.h"
 #include "Universe.h"
 #include "legacy_random.h"
 #ifdef OO_DEBUG_MONITOR_ENABLED
-#include "OODebugTCPConsoleClient.h"
+#include "DebugTCPConsoleClient.h"
 #endif
 #ifndef NDEBUG
 #include "OOJavaScriptEngine.h"
@@ -50,6 +50,7 @@ MA 02110-1301, USA.
 #include <cstddef>  // IWYU pragma: keep: NULL, in the Windows code
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -60,19 +61,21 @@ MA 02110-1301, USA.
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/Date.hpp"
 #include "oofnd/Defaults.hpp"
+#include "oofnd/Exception.hpp"
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/Log.hpp"
 #include "oofnd/Process.hpp"
 #include "oofnd/ResourcePaths.hpp"
 #include "oofnd/String.hpp"
 #include "oofnd/Thread.hpp"
-#include "oofnd/objc/OOException.h"
 #if OOLITE_SDL
 #include <SDL3/SDL_init.h>
+
+#include "FullScreenController.h"
 #endif
 
 #if (OOLITE_SDL && defined(OO_DEBUG_MONITOR_ENABLED))
-#include "OODebugMonitor.h"
+#include "DebugMonitor.h"
 #endif
 
 namespace {
@@ -130,7 +133,7 @@ TickClock::time_point NextGameTick() {
 */
 namespace {
 
-struct OODeferredCall {
+struct DeferredCall {
   double deadline;              // on the game's clock (DeferredCallNow)
   std::function<void()>* call;  // a C++ call
 };
@@ -148,19 +151,23 @@ double DeferredCallNow() {
 bool DeferredCallRunCatching(const std::function<void()>& call,
                              std::string* outName, std::string* outReason);
 
-std::vector<OODeferredCall> sDeferredCalls;  // in scheduling order
+std::vector<DeferredCall> sDeferredCalls;  // in scheduling order
 
 }  // namespace
 
 // namespace
-void OOScheduleDeferredCall(std::function<void()> call, double delay) {
+namespace oo {
+
+void ScheduleDeferredCall(std::function<void()> call, double delay) {
   if (!oo::thread::isMainThread() || !call) return;
 
   if (delay <= 0.0) delay = 0.0001;  // as the Foundation timer did
-  OODeferredCall entry = {DeferredCallNow() + delay,
-                          new std::function<void()>(std::move(call))};
+  DeferredCall entry = {DeferredCallNow() + delay,
+                        new std::function<void()>(std::move(call))};
   sDeferredCalls.push_back(entry);
 }
+
+}  // namespace oo
 
 namespace {
 
@@ -180,10 +187,10 @@ void LogDeferredCallException(std::string_view exceptionName,
 // ran threw (it stays, see below).
 bool FireOneDueDeferredCall() {
   const double now = DeferredCallNow();
-  for (std::vector<OODeferredCall>::iterator it = sDeferredCalls.begin();
+  for (std::vector<DeferredCall>::iterator it = sDeferredCalls.begin();
        it != sDeferredCalls.end(); ++it) {
     if (it->deadline <= now) {
-      OODeferredCall call = *it;
+      DeferredCall call = *it;
       sDeferredCalls.erase(it);
 
       // The call and its handler.
@@ -206,7 +213,7 @@ bool NextDeferredCallDeadline(
     std::chrono::steady_clock::time_point* outDeadline) {
   bool found = false;
   double earliest = 0.0;
-  for (const OODeferredCall& call : sDeferredCalls) {
+  for (const DeferredCall& call : sDeferredCalls) {
     if (!found || call.deadline < earliest) {
       earliest = call.deadline;
       found = true;
@@ -223,19 +230,19 @@ bool NextDeferredCallDeadline(
 
 }  // namespace
 
-const OOGameClock& GameController::currentClock() {
-  static const OOGameClock systemClock;
+const oo::GameClock& GameController::currentClock() {
+  static const oo::GameClock systemClock;
   return sSharedController != nullptr ? sSharedController->_clock : systemClock;
 }
 
-OOGameObserver* GameController::currentObserver() {
+oo::GameObserver* GameController::currentObserver() {
   return sSharedController != nullptr ? sSharedController->_observer : nullptr;
 }
 
 GameController* GameController::sharedController() {
   if (sSharedController == nullptr) {
-    static std::shared_ptr<GameController>* sSharedControllerHolder =
-        nullptr;  // never deleted
+    // never deleted
+    static std::shared_ptr<GameController>* sSharedControllerHolder = nullptr;
     sSharedControllerHolder =
         new std::shared_ptr<GameController>(oo::makeShared<GameController>());
     sSharedController = sSharedControllerHolder->get();
@@ -245,17 +252,17 @@ GameController* GameController::sharedController() {
 
 GameController::GameController() {
   if (sSharedController != nullptr) {
-    OORaiseException(OOInternalInconsistencyException,
-                     "%s: expected only one GameController to exist at a time.",
-                     __PRETTY_FUNCTION__);
+    oo::RaiseException(
+        oo::InternalInconsistencyException,
+        "%s: expected only one GameController to exist at a time.",
+        __PRETTY_FUNCTION__);
   }
 
   {
     _finishedLaunching = false;
-    last_timeInterval =
-        _clock.monotonicSeconds();  // the frame clock: intervals only
-                                    // (-doPerformGameTick)
-    delta_t = 0.01;                 // one hundredth of a second
+    // the frame clock: intervals only (-doPerformGameTick)
+    last_timeInterval = _clock.monotonicSeconds();
+    delta_t = 0.01;  // one hundredth of a second
     {
       oo::Defaults& prefs = oo::Defaults::standard();
       _animationTimerInterval =
@@ -266,9 +273,8 @@ GameController::GameController() {
 
     // rather than seeding this with the date repeatedly, seed it
     // once here at startup
-    ranrot_srand(static_cast<uint32_t>(
-        oo::date::timeIntervalSince1970()));  // reset randomiser
-                                              // with current time
+    // reset randomiser with current time
+    ranrot_srand(static_cast<uint32_t>(oo::date::timeIntervalSince1970()));
 
     _splashStart = oo::date::monotonicSeconds();
   }
@@ -303,7 +309,7 @@ void GameController::setEcoQoS(bool efficiencyModeRequested) {
      call (measured: 15-60 s a frame; 0.04 s once the class was put back to
      normal). Stay at normal priority while a console is connected.
   */
-  if (efficiencyModeRequested && OODebugTCPConsoleIsWaitingForInput()) return;
+  if (efficiencyModeRequested && oo::DebugTCPConsoleIsWaitingForInput()) return;
 #endif
   if (oo::Defaults::standard().object("ecoqos").isNull()
           ? true
@@ -311,12 +317,13 @@ void GameController::setEcoQoS(bool efficiencyModeRequested) {
     bool setEfficiencyMode = !!efficiencyModeRequested;  // yes or no, not 42
     HANDLE currentProcess = GetCurrentProcess();
 
-    if (EXPECT_NOT(!SetPriorityClass(
-            currentProcess,
-            setEfficiencyMode ? IDLE_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS))) {
+    if (!SetPriorityClass(currentProcess, setEfficiencyMode
+                                              ? IDLE_PRIORITY_CLASS
+                                              : NORMAL_PRIORITY_CLASS))
+        [[unlikely]] {
       OO_LOG("gameController.setEcoQos",
              "SetPriorityClass failed with error {}",
-             static_cast<unsigned long>(GetLastError()));
+             static_cast<std::uint32_t>(GetLastError()));
     }
 
     PROCESS_POWER_THROTTLING_STATE powerThrottling;
@@ -325,30 +332,30 @@ void GameController::setEcoQoS(bool efficiencyModeRequested) {
     powerThrottling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
     powerThrottling.StateMask =
         setEfficiencyMode ? PROCESS_POWER_THROTTLING_EXECUTION_SPEED : 0;
-    if (EXPECT_NOT(!SetProcessInformation(
-            currentProcess, ProcessPowerThrottling, &powerThrottling,
-            sizeof(powerThrottling)))) {
+    if (!SetProcessInformation(currentProcess, ProcessPowerThrottling,
+                               &powerThrottling, sizeof(powerThrottling)))
+        [[unlikely]] {
       OO_LOG("gameController.setEcoQos",
              "SetProcessInformation failed with error {}",
-             static_cast<unsigned long>(GetLastError()));
+             static_cast<std::uint32_t>(GetLastError()));
     }
   }
 #endif
 }
 
-OOMouseInteractionMode GameController::mouseInteractionMode() {
+oo::MouseInteractionMode GameController::mouseInteractionMode() {
   return _mouseMode;
 }
 
-void GameController::setMouseInteractionMode(OOMouseInteractionMode mode) {
-  OOMouseInteractionMode oldMode = _mouseMode;
+void GameController::setMouseInteractionMode(oo::MouseInteractionMode mode) {
+  oo::MouseInteractionMode oldMode = _mouseMode;
   if (mode == oldMode) return;
 
   _mouseMode = mode;
   OO_LOG("input.mouseMode.changed",
          "Mouse interaction mode changed from {} to {}",
-         OOStringFromMouseInteractionMode(oldMode),
-         OOStringFromMouseInteractionMode(mode));
+         oo::StringFromMouseInteractionMode(oldMode),
+         oo::StringFromMouseInteractionMode(mode));
 
   {
     if (gameView() != nullptr)
@@ -359,15 +366,15 @@ void GameController::setMouseInteractionMode(OOMouseInteractionMode mode) {
 void GameController::setMouseInteractionModeForFlight() {
   setMouseInteractionMode(
       (PLAYER != nullptr ? PLAYER->isMouseControlOn() : false)
-          ? OOMouseInteractionMode::kFlightWithMouseControl
-          : OOMouseInteractionMode::kFlightNoMouseControl);
+          ? oo::MouseInteractionMode::kFlightWithMouseControl
+          : oo::MouseInteractionMode::kFlightNoMouseControl);
 }
 
 void GameController::setMouseInteractionModeForUIWithMouseInteraction(
     bool interaction) {
-  setMouseInteractionMode(interaction
-                              ? OOMouseInteractionMode::kUiScreenWithInteraction
-                              : OOMouseInteractionMode::kUiScreenNoInteraction);
+  setMouseInteractionMode(
+      interaction ? oo::MouseInteractionMode::kUiScreenWithInteraction
+                  : oo::MouseInteractionMode::kUiScreenNoInteraction);
 }
 
 ::MyOpenGLView* GameController::gameView() { return _gameView.get(); }
@@ -404,11 +411,11 @@ void GameController::tick(double dt) {
   // delta_t has it; the clock still moves, as the machine's does.
   const double simulated = gameIsPaused ? 0.0 : dt;
   if (UNIVERSE != nullptr) UNIVERSE->update(simulated);
-  if (EXPECT_NOT((PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{}) ==
-                 OOEntityStatus::kRestartGame)) {
+  if ((PLAYER != nullptr ? PLAYER->status() : oo::EntityStatus{}) ==
+      oo::EntityStatus::kRestartGame) [[unlikely]] {
     if (UNIVERSE != nullptr) UNIVERSE->reinitAndShowDemo(true);
   }
-  ::OOSound::update();
+  ::oo::Sound::update();
   if (!gameIsPaused) {
     OOJSFrameCallbacksInvoke(dt);
   }
@@ -416,21 +423,21 @@ void GameController::tick(double dt) {
 
 void GameController::doPerformGameTick() {
   try {
-    if (gameIsPaused)
+    if (gameIsPaused) {
       delta_t = 0.0;  // no movement!
-    else {
+    } else {
       delta_t = _clock.monotonicSeconds() - last_timeInterval;
       last_timeInterval += delta_t;
       if (delta_t > MINIMUM_GAME_TICK)
-        delta_t =
-            MINIMUM_GAME_TICK;  // peg the maximum pause (at 0.5->1.0 seconds)
-                                // to protect against when the machine sleeps
+        // peg the maximum pause (at 0.5->1.0 seconds) to protect against when
+        // the machine sleeps
+        delta_t = MINIMUM_GAME_TICK;
     }
 
     tick(delta_t);
-  } catch (const oo::Exception& exception)  // was @catch (id): the game throws
-                                            // only oo::Exception
-  {
+  } catch (const oo::Exception& exception) {
+    // was @catch (id): the game throws
+    // only oo::Exception
     // -callStackSymbols is Foundation's; an OOException did not answer it
     // (sending it raised out of this handler), so name the exception instead.
     OO_LOG("exception.backtrace", "{} : {}", exception.name(),
@@ -480,7 +487,7 @@ void GameController::performGameTickIfDue() {
 
 void GameController::fireDueDeadlines() {
   performGameTickIfDue();
-  OOLogOutputHandlerFlushIfDue();
+  oo::LogOutputHandlerFlushIfDue();
 }
 
 void GameController::fireDueDeferredCalls() {
@@ -517,10 +524,10 @@ void GameController::runFrameLoop() {
         haveWake = true;
       }
       // The OXZ download's callbacks, which the run loop delivered.
-      OOOXZManager::sharedManager()->processDownloadEvents();
+      oo::OXZManager::sharedManager()->processDownloadEvents();
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-      if (OODebugTCPConsoleIsWaitingForInput()) {
+      if (oo::DebugTCPConsoleIsWaitingForInput()) {
         /*	The debug console's socket is not on the run loop: wait on the
            socket as the run loop waited on the console's streams, handling
            what arrives before the next deadline.
@@ -532,7 +539,7 @@ void GameController::runFrameLoop() {
                         .count();
           if (timeout < 0.0) timeout = 0.0;
         }
-        OODebugTCPConsoleServiceInput(timeout);
+        oo::DebugTCPConsoleServiceInput(timeout);
       } else
 #endif
       {
@@ -552,7 +559,7 @@ void GameController::runFrameLoop() {
             Sleep(static_cast<DWORD>(ceil(remaining * 1000.0)));
 #else
             std::this_thread::sleep_for(std::chrono::milliseconds(
-                static_cast<long long>(ceil(remaining * 1000.0))));
+                static_cast<std::int64_t>(ceil(remaining * 1000.0))));
 #endif
           }
         }
@@ -573,7 +580,7 @@ void GameController::applicationDidFinishLaunching() {
 
 #if OO_OXP_VERIFIER_ENABLED
 
-    if (OOOXPVerifier::runVerificationIfRequested()) {
+    if (oo::OXPVerifier::runVerificationIfRequested()) {
       exitAppWithContext("OXP verifier run");
     } else {
       beginSplashScreen();
@@ -595,7 +602,7 @@ void GameController::applicationDidFinishLaunching() {
     }
 
     // initialise OXZ manager
-    OOOXZManager::sharedManager();
+    oo::OXZManager::sharedManager();
 
     // moved here to try to avoid initialising this before having an Open GL
     // context logProgress(OO_DESC("Initialising universe")); // DESC expansions
@@ -640,20 +647,20 @@ constexpr const char* kHeadlessScenarioSave =
 constexpr double kHeadlessLaunchLimitSeconds = 60.0;
 }  // namespace
 
-void GameController::startHeadless(const OOHeadlessOptions& options) {
+void GameController::startHeadless(const oo::HeadlessOptions& options) {
   if (!options.headless) {
-    OORaiseException(OOInvalidArgumentException, "%s",
-                     "startHeadless: options.headless is false");
+    oo::RaiseException(oo::InvalidArgumentException, "%s",
+                       "startHeadless: options.headless is false");
   }
   options.validate();
   if (_universe != nullptr || UNIVERSE != nullptr) {
-    OORaiseException(OOInternalInconsistencyException, "%s",
-                     "startHeadless: a universe already exists in this "
-                     "process; a headless game is one per process");
+    oo::RaiseException(oo::InternalInconsistencyException, "%s",
+                       "startHeadless: a universe already exists in this "
+                       "process; a headless game is one per process");
   }
 
   _options = options;
-  _clock = OOGameClock::manual(*options.seed);
+  _clock = oo::GameClock::manual(*options.seed);
   last_timeInterval = _clock.monotonicSeconds();
   ranrot_srand(*options.seed);
 
@@ -669,7 +676,7 @@ void GameController::startHeadless(const OOHeadlessOptions& options) {
     oo::process::setArguments(static_cast<int>(argv.size()), argv.data());
   }
 
-  OOOpenGLExtensionManager::setHeadless(true);  // before its first use
+  oo::OpenGLExtensionManager::setHeadless(true);  // before its first use
   // The windowed start makes the script engine while the view sets up GL (the
   // extension manager's per-GPU look-up uses a regular expression, which needs
   // it); a headless start has no view, so it makes the engine here, at the
@@ -679,24 +686,24 @@ void GameController::startHeadless(const OOHeadlessOptions& options) {
   OOJavaScriptEngine::sharedEngine();
   // Each sound asked for, with the game time, in the presentation record. With
   // no device no sound would load, so sounds are names without data.
-  OOSound::setNamedWithoutDevice(true);
-  OOSoundSource::setPlayObserver([](OOSound* sound) {
+  oo::Sound::setNamedWithoutDevice(true);
+  oo::SoundSource::setPlayObserver([](oo::Sound* sound) {
     GameController* controller = sharedController();
     controller->_presentation.soundsRequested.push_back(
-        OOSoundRequest{UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0,
-                       sound != nullptr ? sound->name().value_or("") : ""});
+        oo::SoundRequest{UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0,
+                         sound != nullptr ? sound->name().value_or("") : ""});
   });
   if (options.inputView) {
     _gameView = oo::makeShared<::MyOpenGLView>();
     if (!_gameView->initHeadless()) {
       _gameView.reset();
-      OORaiseException(OOInternalInconsistencyException, "%s",
-                       "startHeadless: SDL could not start for the input "
-                       "view");
+      oo::RaiseException(oo::InternalInconsistencyException, "%s",
+                         "startHeadless: SDL could not start for the input "
+                         "view");
     }
     _gameView->setGameController(this);
-    setUpDisplayModes();  // as the windowed start: the options screen lists
-                          // them
+    // as the windowed start: the options screen lists them
+    setUpDisplayModes();
   }
   _universe = Universe::newUniverse(_gameView.get(), options);
   loadPlayerIfRequired();
@@ -705,19 +712,19 @@ void GameController::startHeadless(const OOHeadlessOptions& options) {
     setPlayerFileToLoad(kHeadlessScenarioSave);
     loadPlayerIfRequired();
     if (PLAYER == nullptr || !PLAYER->isDocked()) {
-      OORaiseException(OOInternalInconsistencyException,
-                       "startHeadless: the player is not docked after "
-                       "loading %s",
-                       kHeadlessScenarioSave);
+      oo::RaiseException(oo::InternalInconsistencyException,
+                         "startHeadless: the player is not docked after "
+                         "loading %s",
+                         kHeadlessScenarioSave);
     }
     PLAYER->launchFromStation();
     double launched = 0.0;
-    while (PLAYER->status() != OOEntityStatus::kInFlight) {
+    while (PLAYER->status() != oo::EntityStatus::kInFlight) {
       if (launched > kHeadlessLaunchLimitSeconds) {
-        OORaiseException(OOInternalInconsistencyException,
-                         "startHeadless: the player was not in flight after "
-                         "%.0f s of game time",
-                         kHeadlessLaunchLimitSeconds);
+        oo::RaiseException(oo::InternalInconsistencyException,
+                           "startHeadless: the player was not in flight after "
+                           "%.0f s of game time",
+                           kHeadlessLaunchLimitSeconds);
       }
       tick(options.step);
       fireAllDueDeferredCalls();
@@ -823,20 +830,21 @@ void GameController::exitAppWithContext(const std::string& context) {
     return;
   }
 #if (OOLITE_SDL && defined(OO_DEBUG_MONITOR_ENABLED))
-  ::OODebugMonitor::sharedDebugMonitor()->applicationWillTerminate();
+  ::oo::DebugMonitor::sharedDebugMonitor()->applicationWillTerminate();
 #endif
 #if OOLITE_WINDOWS
   // This should not be required normally but we have to ensure that
   // desktop resolution is restored also on some Intel cards on Win10
   if (!(_gameView != nullptr ? _gameView->getAtDesktopResolution() : false)) {
     OO_LOG("gameController.exitApp", "{}", "Restoring desktop resolution.");
-    ChangeDisplaySettingsEx(NULL, NULL, NULL, 0, NULL);
+    ChangeDisplaySettingsEx(nullptr, nullptr, nullptr, 0, nullptr);
   }
 #endif
   shutDownForExit();
-  OOLoggingTerminate();
+  oo::LoggingTerminate();
   SDL_Quit();
-  if (OOOpenALController* controller = OOOpenALController::sharedController())
+  if (oo::OpenALController* controller =
+          oo::OpenALController::sharedController())
     controller->shutdown();
   exit(0);
 }
@@ -844,7 +852,7 @@ void GameController::exitAppWithContext(const std::string& context) {
 void GameController::shutDownForExit() {
   // The work threads are owned by the never-destroyed manager, so they are
   // joined here, before anything they might use is torn down.
-  OOAsyncWorkManager::sharedAsyncWorkManager()->shutdown();
+  oo::AsyncWorkManager::sharedAsyncWorkManager()->shutdown();
   oo::Defaults::standard().synchronize();
   OO_LOG("gameController.exitApp", "{}", ".GNUstepDefaults synchronized.");
 #ifndef NDEBUG
@@ -964,3 +972,136 @@ bool DeferredCallRunCatching(const std::function<void()>& call,
 }
 
 }  // namespace
+
+// Full screen (SDL): the former FullScreen category of GameController.
+#if OOLITE_SDL
+
+namespace {
+// The first of modes with this size and refresh rate, or nullptr (modes are
+// mode dictionaries).
+const oo::PList* FindDisplayMode(const oo::PList::Array& modes,
+                                 unsigned int d_width, unsigned int d_height,
+                                 unsigned int d_refresh) {
+  for (const oo::PList& mode : modes) {
+    unsigned int modeWidth =
+        static_cast<unsigned int>(mode.get<int>(oo::kDisplayWidth));
+    unsigned int modeHeight =
+        static_cast<unsigned int>(mode.get<int>(oo::kDisplayHeight));
+    unsigned int modeRefresh =
+        static_cast<unsigned int>(mode.get<int>(oo::kDisplayRefreshRate));
+    if ((modeWidth == d_width) && (modeHeight == d_height) &&
+        (modeRefresh == d_refresh)) {
+      return &mode;
+    }
+  }
+  return nullptr;
+}
+}  // namespace
+
+// The former FullScreen category of GameController: members of GameController,
+// defined here. Their callers call them.
+
+void GameController::setUpDisplayModes() {
+  // The screen's mode dictionaries, in its order.
+  const std::vector<oo::PList> modes =
+      (_gameView != nullptr ? _gameView->getScreenSizeArray()
+                            : std::vector<oo::PList>());
+
+  displayModes.clear();
+  for (const oo::PList& mode : modes) {
+    unsigned int modeWidth =
+        static_cast<unsigned int>(mode.get<int>(oo::kDisplayWidth));
+    unsigned int modeHeight =
+        static_cast<unsigned int>(mode.get<int>(oo::kDisplayHeight));
+
+    if (modeWidth < DISPLAY_MIN_WIDTH || modeWidth > DISPLAY_MAX_WIDTH ||
+        modeHeight < DISPLAY_MIN_HEIGHT || modeHeight > DISPLAY_MAX_HEIGHT)
+      continue;
+    displayModes.push_back(mode);
+  }
+
+  const oo::PList currentMode =
+      (_gameView != nullptr ? _gameView->currentScreenMode() : oo::PList());
+  if (currentMode) {
+    width = static_cast<unsigned int>(currentMode.get<int>(oo::kDisplayWidth));
+    height =
+        static_cast<unsigned int>(currentMode.get<int>(oo::kDisplayHeight));
+    refresh = static_cast<unsigned int>(
+        currentMode.get<int>(oo::kDisplayRefreshRate));
+  } else {
+    NSSize fsmSize =
+        (_gameView != nullptr ? _gameView->currentScreenSize() : NSSize{});
+    width = static_cast<unsigned int>(fsmSize.width);
+    height = static_cast<unsigned int>(fsmSize.height);
+  }
+}
+
+void GameController::setFullScreenMode(bool fsm) { fullscreen = fsm; }
+
+void GameController::exitFullScreenMode() {
+  oo::Defaults::standard().setBool("fullscreen", false);
+  stayInFullScreenMode = false;
+}
+
+bool GameController::inFullScreenMode() {
+  return (_gameView != nullptr ? _gameView->inFullScreenMode() : false);
+}
+
+bool GameController::setDisplayWidth(unsigned int d_width,
+                                     unsigned int d_height,
+                                     unsigned int d_refresh) {
+  const oo::PList* d_mode =
+      FindDisplayMode(displayModes, d_width, d_height, d_refresh);
+  if (d_mode != nullptr) {
+    width = d_width;
+    height = d_height;
+    refresh = d_refresh;
+    fullscreenDisplayMode = *d_mode;
+
+    oo::Defaults& userDefaults = oo::Defaults::standard();
+
+    userDefaults.setInteger("display_width", width);
+    userDefaults.setInteger("display_height", height);
+    userDefaults.setInteger("display_refresh", refresh);
+
+    // Manual synchronization is required for SDL And doesn't hurt much for OS
+    // X.
+    userDefaults.synchronize();
+
+    return true;
+  }
+  return false;
+}
+
+oo::PList GameController::findDisplayModeForWidth(unsigned int d_width,
+                                                  unsigned int d_height,
+                                                  unsigned int d_refresh) {
+  const oo::PList* mode =
+      FindDisplayMode(displayModes, d_width, d_height, d_refresh);
+  return (mode != nullptr) ? *mode
+                           : oo::PList();  // a mode dictionary; null: none
+}
+
+oo::PList GameController::getDisplayModes() {
+  return oo::PList(displayModes);  // an array of mode dictionaries
+}
+
+std::size_t GameController::indexOfCurrentDisplayMode() {
+  const oo::PList* mode = FindDisplayMode(displayModes, width, height, refresh);
+  if (mode == nullptr)
+    return oo::kNotFound;
+  else
+    // the first match, as -indexOfObject: found
+    return static_cast<std::size_t>(mode - displayModes.data());
+
+  return oo::kNotFound;
+}
+
+void GameController::pauseFullScreenModeToPerform(std::string_view selectorName,
+                                                  oo::Object* target) {
+  pauseSelector = selectorName;
+  pauseTarget = target;
+  stayInFullScreenMode = false;
+}
+
+#endif

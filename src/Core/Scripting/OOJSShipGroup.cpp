@@ -25,7 +25,9 @@ MA 02110-1301, USA.
 
 #include "OOJSShipGroup.h"
 
+#include <algorithm>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,8 +35,8 @@ MA 02110-1301, USA.
 #include "EntityOOJavaScriptExtensions.h"
 #include "OOJSEntity.h"
 #include "OOJavaScriptEngine.h"
-#include "OOShipGroup.h"
 #include "ShipEntity.h"
+#include "ShipGroup.h"
 #include "oofnd/PList.hpp"
 
 /*
@@ -97,10 +99,10 @@ static const JSCFunctionListEntry sShipGroupMethods[] = {
 // (null for the prototype).
 static oo::PList ShipGroupConverter(JSContext* /*context*/,
                                     JSValueConst object) {
-  OOShipGroup* group = static_cast<OOShipGroup*>(
+  oo::ShipGroup* group = static_cast<oo::ShipGroup*>(
       OOJSCxxPrivateFromOpaque(JS_GetOpaque(object, sShipGroupClassID)));
   if (group == nullptr) return oo::PList();
-  return OOShipGroupObjectNode(group);
+  return oo::ShipGroupObjectNode(group);
 }
 
 // *** Public ***
@@ -118,10 +120,10 @@ static JSValue ShipGroupGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
   oo::PList result;  // null: nil
-  OOShipGroup* cxxGroup = nullptr;
+  oo::ShipGroup* cxxGroup = nullptr;
 
-  if (EXPECT_NOT(
-          !OOJSGetCxxPrivate(context, thisObj, sShipGroupClassID, &cxxGroup)))
+  if (!OOJSGetCxxPrivate(context, thisObj, sShipGroupClassID, &cxxGroup))
+      [[unlikely]]
     return OOJSNativeFailure(context);
   // (null for the prototype: each use answers what a message to nil did
 
@@ -131,8 +133,8 @@ static JSValue ShipGroupGetProperty(OOJS_GETTER_ARGS) {
       result = oo::EntityNodesFrom(
           (cxxGroup != nullptr)
               ? cxxGroup->memberArray()
-              : std::vector<oo::EntityHold>());  // (no C++ value from a message
-                                                 // to nil; an empty array)
+              // (no C++ value from a message to nil; an empty array)
+              : std::vector<oo::EntityHold>());
       break;
 
     case kLeader:
@@ -148,8 +150,9 @@ static JSValue ShipGroupGetProperty(OOJS_GETTER_ARGS) {
     }
 
     case kCount:
-      return JS_NewNumber(context,
-                          (cxxGroup != nullptr) ? cxxGroup->count() : 0);
+      return JS_NewNumber(context, (cxxGroup != nullptr)
+                                       ? static_cast<double>(cxxGroup->count())
+                                       : 0);
 
     default:
       OOJSReportBadPropertySelector(context, thisObj, magic,
@@ -167,10 +170,10 @@ static JSValue ShipGroupSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
   ShipEntity* shipValue = nullptr;
-  OOShipGroup* cxxGroup = nullptr;
+  oo::ShipGroup* cxxGroup = nullptr;
 
-  if (EXPECT_NOT(
-          !OOJSGetCxxPrivate(context, thisObj, sShipGroupClassID, &cxxGroup)))
+  if (!OOJSGetCxxPrivate(context, thisObj, sShipGroupClassID, &cxxGroup))
+      [[unlikely]]
     return OOJSNativeFailure(context);
   // (null for the prototype: the setters do nothing, as messages to nil
 
@@ -214,7 +217,7 @@ static JSValue ShipGroupConstruct(OOJS_NATIVE_ARGS) {
           called with new, this is new.target (a constructor); when it is
           called as a function, this is the caller's this.
   */
-  if (EXPECT_NOT(!OOJS_IS_CONSTRUCTING)) {
+  if (!OOJS_IS_CONSTRUCTING) [[unlikely]] {
     OOJSReportError(context,
                     "ShipGroup() cannot be called as a function, it must "
                     "be used as a constructor (as in new ShipGroup(...)).");
@@ -243,8 +246,9 @@ static JSValue ShipGroupConstruct(OOJS_NATIVE_ARGS) {
     }
   }
 
-  const std::shared_ptr<OOShipGroup> group = OOShipGroup::groupWithName(
-      name, leader);  // kept until the JS object holds it
+  // kept until the JS object holds it
+  const std::shared_ptr<oo::ShipGroup> group =
+      oo::ShipGroup::groupWithName(name, leader);
   OOJS_RETURN(OOJSValueFromCxxObject(context, group.get()));
 
   OOJS_NATIVE_EXIT
@@ -255,10 +259,10 @@ static JSValue ShipGroupConstruct(OOJS_NATIVE_ARGS) {
    _jsSelf is a weak (uncounted) reference to the JS object, cleared by
    clearJSSelf() when the JS object is finalized.
 */
-JSValue OOShipGroup::jsValueInContext(JSContext* context) {
+JSValue oo::ShipGroup::jsValueInContext(JSContext* context) {
   if (!JS_IsObject(_jsSelf)) {
-    JSValue newSelf =
-        JS_NewObjectClass(context, static_cast<int>(sShipGroupClassID));
+    JSValue newSelf = JS_NewObjectClass(
+        context, static_cast<JSClassID>(static_cast<int>(sShipGroupClassID)));
     if (JS_IsException(newSelf)) {
       JS_FreeValue(context, JS_GetException(context));
       return JS_NULL;
@@ -276,7 +280,7 @@ JSValue OOShipGroup::jsValueInContext(JSContext* context) {
   return JS_DupValue(context, _jsSelf);
 }
 
-void OOShipGroup::clearJSSelf(JSValueConst selfVal) {
+void oo::ShipGroup::clearJSSelf(JSValueConst selfVal) {
   if (JS_IsObject(_jsSelf) &&
       JS_VALUE_GET_PTR(_jsSelf) == JS_VALUE_GET_PTR(selfVal))
     _jsSelf = JS_UNDEFINED;
@@ -285,7 +289,7 @@ void OOShipGroup::clearJSSelf(JSValueConst selfVal) {
 // What the façade's -oo_jsDescription answered (OOObject
 // (OOJavaScriptConversion)): the class name (the façade had no jsClassName) and
 // the components.
-std::optional<std::string> OOShipGroup::jsDescription() {
+std::optional<std::string> oo::ShipGroup::jsDescription() {
   const std::optional<std::string> components = descriptionComponents();
   if (components.has_value())
     return std::format("[OOShipGroup {}]", *components);
@@ -295,7 +299,8 @@ std::optional<std::string> OOShipGroup::jsDescription() {
 // *** Methods ***
 
 // toString() : String
-static JSValue ShipGroupToString(OOJS_NATIVE_ARGS) {
+static JSValue ShipGroupToString(JSContext* context, JSValueConst oojsThis,
+                                 int /*argc*/, JSValueConst* /*oojsArgv*/) {
   return OOJSCxxObjectWrapperToString(context, OOJS_THIS, sShipGroupClassID);
 }
 
@@ -303,12 +308,12 @@ static JSValue ShipGroupToString(OOJS_NATIVE_ARGS) {
 static JSValue ShipGroupAddShip(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOShipGroup* cxxGroup = nullptr;
+  oo::ShipGroup* cxxGroup = nullptr;
   ShipEntity* ship = nullptr;
   bool OK = true;
 
-  if (EXPECT_NOT(
-          !OOJSGetCxxPrivate(context, OOJS_THIS, sShipGroupClassID, &cxxGroup)))
+  if (!OOJSGetCxxPrivate(context, OOJS_THIS, sShipGroupClassID, &cxxGroup))
+      [[unlikely]]
     return OOJSNativeFailure(context);
 
   if (argc > 0) ship = oo::ToShip(OOJSEntityFromJSValue(context, OOJS_ARGV[0]));
@@ -316,14 +321,14 @@ static JSValue ShipGroupAddShip(OOJS_NATIVE_ARGS) {
     if (argc > 0 && JS_IsNull(OOJS_ARGV[0]))
       OOJS_RETURN_VOID;  // OK, do nothing for null ship.
 
-    OOJSReportBadArguments(context, "ShipGroup", "addShip", MIN(argc, 1),
+    OOJSReportBadArguments(context, "ShipGroup", "addShip", std::min(argc, 1),
                            OOJS_ARGV, std::nullopt, "ship");
     return OOJSNativeFailure(context);
   }
 
   // The groups are C++; a null one (the prototype's, or a ship's that has none)
   // answers what a message to nil did.
-  OOShipGroup* thisGroup = cxxGroup;
+  oo::ShipGroup* thisGroup = cxxGroup;
 
   if (cxxGroup != nullptr && cxxGroup->containsShip(ship)) {
     // nothing to do...
@@ -332,26 +337,24 @@ static JSValue ShipGroupAddShip(OOJS_NATIVE_ARGS) {
     ShipEntity* thisGroupLeader =
         (cxxGroup != nullptr) ? cxxGroup->leader() : nullptr;
 
-    if ((thisGroupLeader != nullptr ? thisGroupLeader->escortGroup()
-                                    : static_cast<OOShipGroup*>(nullptr)) ==
-        thisGroup)  // escort group!
-    {
-      if (((cxxGroup != nullptr) ? cxxGroup->count() : 0) >
-          1)  // already with some escorts
-      {
-        OOShipGroup* thatGroup =
+    if ((thisGroupLeader != nullptr
+             ? thisGroupLeader->escortGroup()
+             : static_cast<oo::ShipGroup*>(nullptr)) == thisGroup) {
+      // escort group!
+      if (((cxxGroup != nullptr) ? cxxGroup->count() : 0) > 1) {
+        // already with some escorts
+        oo::ShipGroup* thatGroup =
             (ship != nullptr ? ship->group()
-                             : static_cast<OOShipGroup*>(nullptr));
-        OOShipGroup* cxxThatGroup = thatGroup;
+                             : static_cast<oo::ShipGroup*>(nullptr));
+        oo::ShipGroup* cxxThatGroup = thatGroup;
         if (((cxxThatGroup != nullptr) ? cxxThatGroup->count() : 0) > 1 &&
             (((cxxThatGroup != nullptr) ? cxxThatGroup->leader() : nullptr) !=
                      nullptr
                  ? ((cxxThatGroup != nullptr) ? cxxThatGroup->leader()
                                               : nullptr)
                        ->escortGroup()
-                 : static_cast<OOShipGroup*>(nullptr)) ==
-                thatGroup)  // new escort already escorting!
-        {
+                 : static_cast<oo::ShipGroup*>(nullptr)) == thatGroup) {
+          // new escort already escorting!
           OOJSReportWarningForCaller(
               context, "ShipGroup", "addShip",
               "Ship %s cannot be assigned to two escort groups, ignoring.",
@@ -362,23 +365,26 @@ static JSValue ShipGroupAddShip(OOJS_NATIVE_ARGS) {
                     ? thisGroupLeader->acceptAsEscort(ship)
                     : false);
         }
-      } else  // [thisGroup count] == 1, default unescorted ship?
-      {
-        if ((thisGroupLeader != nullptr ? thisGroupLeader->escortGroup()
-                                        : static_cast<OOShipGroup*>(nullptr)) ==
-            (thisGroupLeader != nullptr ? thisGroupLeader->group()
-                                        : static_cast<OOShipGroup*>(nullptr))) {
+      } else {
+        // [thisGroup count] == 1, default unescorted ship?
+        if ((thisGroupLeader != nullptr
+                 ? thisGroupLeader->escortGroup()
+                 : static_cast<oo::ShipGroup*>(nullptr)) ==
+            (thisGroupLeader != nullptr
+                 ? thisGroupLeader->group()
+                 : static_cast<oo::ShipGroup*>(nullptr))) {
           // Default unescorted, unescortable, ship. Create new group and use
           // that instead.
           if (thisGroupLeader != nullptr)
             thisGroupLeader->setGroup(
-                (*new std::shared_ptr<OOShipGroup>(
-                     OOShipGroup::groupWithName(std::string("ship group"))))
-                    .get());  // +1 kept (a holder that is never deleted), as
-                              // [[OOShipGroup alloc] initWithName:] was
-          thisGroup =
-              (thisGroupLeader != nullptr ? thisGroupLeader->group()
-                                          : static_cast<OOShipGroup*>(nullptr));
+                (*new std::shared_ptr<oo::ShipGroup>(
+                     oo::ShipGroup::groupWithName(std::string("ship group"))))
+                    // +1 kept (a holder that is never deleted), as
+                    // [[OOShipGroup alloc] initWithName:] was
+                    .get());
+          thisGroup = (thisGroupLeader != nullptr
+                           ? thisGroupLeader->group()
+                           : static_cast<oo::ShipGroup*>(nullptr));
           cxxGroup = thisGroup;
         } else {
           // Unescorted ship with custom group. See if it accepts escorts.
@@ -389,11 +395,11 @@ static JSValue ShipGroupAddShip(OOJS_NATIVE_ARGS) {
       }
     }
     if (OK) {
-      OOJS_RETURN_BOOL(
-          cxxGroup != nullptr &&
-          cxxGroup->addShip(ship));  // if ship is there already, noop & YES
-    } else
+      // if ship is there already, noop & YES
+      OOJS_RETURN_BOOL(cxxGroup != nullptr && cxxGroup->addShip(ship));
+    } else {
       OOJS_RETURN_BOOL(false);
+    }
   }
 
   OOJS_NATIVE_EXIT
@@ -403,11 +409,11 @@ static JSValue ShipGroupAddShip(OOJS_NATIVE_ARGS) {
 static JSValue ShipGroupRemoveShip(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOShipGroup* cxxGroup = nullptr;
+  oo::ShipGroup* cxxGroup = nullptr;
   ShipEntity* ship = nullptr;
 
-  if (EXPECT_NOT(
-          !OOJSGetCxxPrivate(context, OOJS_THIS, sShipGroupClassID, &cxxGroup)))
+  if (!OOJSGetCxxPrivate(context, OOJS_THIS, sShipGroupClassID, &cxxGroup))
+      [[unlikely]]
     return OOJSNativeFailure(context);
 
   if (argc > 0) ship = oo::ToShip(OOJSEntityFromJSValue(context, OOJS_ARGV[0]));
@@ -415,8 +421,8 @@ static JSValue ShipGroupRemoveShip(OOJS_NATIVE_ARGS) {
     if (argc > 0 && JS_IsNull(OOJS_ARGV[0]))
       OOJS_RETURN_VOID;  // OK, do nothing for null ship.
 
-    OOJSReportBadArguments(context, "ShipGroup", "removeShip", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "ship");
+    OOJSReportBadArguments(context, "ShipGroup", "removeShip",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt, "ship");
     return OOJSNativeFailure(context);
   }
 
@@ -430,11 +436,11 @@ static JSValue ShipGroupRemoveShip(OOJS_NATIVE_ARGS) {
 static JSValue ShipGroupContainsShip(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOShipGroup* cxxGroup = nullptr;
+  oo::ShipGroup* cxxGroup = nullptr;
   ShipEntity* ship = nullptr;
 
-  if (EXPECT_NOT(
-          !OOJSGetCxxPrivate(context, OOJS_THIS, sShipGroupClassID, &cxxGroup)))
+  if (!OOJSGetCxxPrivate(context, OOJS_THIS, sShipGroupClassID, &cxxGroup))
+      [[unlikely]]
     return OOJSNativeFailure(context);
 
   if (argc > 0) ship = oo::ToShip(OOJSEntityFromJSValue(context, OOJS_ARGV[0]));
@@ -442,8 +448,8 @@ static JSValue ShipGroupContainsShip(OOJS_NATIVE_ARGS) {
     if (argc > 0 && JS_IsNull(OOJS_ARGV[0]))
       OOJS_RETURN_BOOL(false);  // OK, return false for null ship.
 
-    OOJSReportBadArguments(context, "ShipGroup", "containsShip", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "ship");
+    OOJSReportBadArguments(context, "ShipGroup", "containsShip",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt, "ship");
     return OOJSNativeFailure(context);
   }
 

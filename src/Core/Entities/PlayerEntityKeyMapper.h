@@ -31,23 +31,7 @@ MA 02110-1301, USA.
 /* The category PlayerEntity (KeyMapper) is members of PlayerEntity, declared
  * in PlayerEntity.h. This header stays for the files that include it.
  */
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
-#include <optional>
-#include <set>
-#include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
 #include "GuiDisplayGen.h"
 #include "MyOpenGLView.h"
@@ -86,5 +70,5 @@ inline constexpr std::string_view KEY_KC_DEFINITION = "keyDef";
 inline constexpr std::string_view KEY_KC_HEADER = "header";
 
 // Dictionary keys - used in the defaults file
-inline constexpr std::string_view KEYCONFIG_OVERRIDES =
-    "KeyConfigOverrides";  // preferences key (oo::Defaults)
+// preferences key (oo::Defaults)
+inline constexpr std::string_view KEYCONFIG_OVERRIDES = "KeyConfigOverrides";

@@ -22,13 +22,16 @@ MA 02110-1301, USA.
 
 */
 
+#include <memory>
+#include <string>
+
 #include "GameController.h"
-#include "OOLoggingExtended.h"
+#include "LoggingExtended.h"
 #include "OOVersion.h"
 #include "oofnd/AutoreleaseScope.hpp"
+#include "oofnd/Exception.hpp"
 #include "oofnd/Process.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOException.h"
 
 // gnustep-base's GSConfig.h gave these (used by the -help text below).
 #ifndef STRINGIFY
@@ -163,8 +166,8 @@ int main(int argc, char* argv[]) {
   std::string directory(result.data());
   const std::size_t lastSlash = directory.rfind('/');
   if (lastSlash != std::string::npos) {
-    directory.resize(
-        lastSlash);  // Chop off the executable name, leaving just the directory
+    // Chop off the executable name, leaving just the directory
+    directory.resize(lastSlash);
   }
   if (chdir(directory.c_str()) != 0) {
     // As before: if the executable's directory cannot be entered, the game
@@ -206,13 +209,13 @@ int main(int argc, char* argv[]) {
   // (Popped below, before applicationDidFinishLaunching.)
   std::optional<oo::AutoreleaseScope> pool;
   pool.emplace();
-  OOLoggingInit();
+  oo::LoggingInit();
 
   try {
     // dajt: allocate and set the NSApplication delegate manually because not
     // using NIB to do this
-    static std::shared_ptr<GameController>* controllerHolder =
-        nullptr;  // never deleted
+    // never deleted
+    static std::shared_ptr<GameController>* controllerHolder = nullptr;
     controllerHolder =
         new std::shared_ptr<GameController>(oo::makeShared<GameController>());
     controller = controllerHolder->get();  // never released (see above)
@@ -283,7 +286,7 @@ int main(int argc, char* argv[]) {
             "no\n"
 #endif
             "Built with "
-#if OOLITE_HAVE_CLANG
+#ifdef __clang__
             "Clang version " STRINGIFY(__clang_major__) "." STRINGIFY(
                 __clang_minor__) "." STRINGIFY(__clang_patchlevel__)
 #else
@@ -311,7 +314,7 @@ int main(int argc, char* argv[]) {
   } catch (...) {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
-    OO_LOG_ERR(kOOLogException,
+    OO_LOG_ERR(oo::kLogException,
                "Root exception handler hit - terminating. This is an internal "
                "error, please report it. Exception name: {}, reason: {}",
                exception->name(), exception->reason());

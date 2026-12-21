@@ -1,8 +1,7 @@
 // clang-format off
 /*	oofnd/Exception.hpp
         oo::Exception: the game's exception as a C++ type, the thing
-   OORaiseException() throws. (oofnd/objc/OOException.h only includes this
-   header.)
+   OORaiseException() throws.
 
             OOException                                     oofnd
             ----------------------------------------------  ----------------------------------------
@@ -55,17 +54,21 @@
 
 // Exception names. The text is Foundation's, so a name that reaches a log reads
 // as it did.
-extern const char* const OOGenericException;
-extern const char* const OOInvalidArgumentException;
-extern const char* const OORangeException;
-extern const char* const OOInternalInconsistencyException;
-extern const char* const OOMallocException;
+namespace oo {
+
+extern const char* const GenericException;
+extern const char* const InvalidArgumentException;
+extern const char* const RangeException;
+extern const char* const InternalInconsistencyException;
+extern const char* const MallocException;
 
 /*	+[OOException raise:name format:...] as a function: throws oo::Exception
    with the name and the printf-formatted reason. Never returns.
 */
-void OORaiseException(const char* name, const char* format, ...)
-    OO_PRINTF_FORMAT(2, 3) __attribute__((noreturn));
+[[noreturn]] void RaiseException(const char* name, const char* format, ...)
+    OO_PRINTF_FORMAT(2, 3);
+
+}  // namespace oo
 
 namespace oo {
 
@@ -77,6 +80,7 @@ class Exception : public std::exception {
 
   // UTF-8, owned by the exception: valid while it is alive.
   const char* name() const noexcept { return _name.c_str(); }
+
   const char* reason() const noexcept { return _reason.c_str(); }
 
   // The reason, as a standard exception reports it.
@@ -94,6 +98,7 @@ class CaughtOOException {
 
   // [exception name], [exception reason]: UTF-8, valid while the handler runs.
   const char* name() const { return _exception->name(); }
+
   const char* reason() const { return _exception->reason(); }
 
   // The exception itself, for an interface that still takes one.
@@ -114,6 +119,7 @@ template <typename Body>
 class Finally {
  public:
   explicit Finally(Body body) : _body(std::move(body)) {}
+
   ~Finally() noexcept(false) { _body(); }
 
   Finally(const Finally&) = delete;

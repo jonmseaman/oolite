@@ -31,48 +31,50 @@ MA 02110-1301, USA.
 #include <math.h>
 #include <stdint.h>
 
-#include "OOFunctionAttributes.h"
+#include <cstdint>
 
-typedef struct Random_Seed {
+#include "FunctionAttributes.h"
+
+struct Random_Seed {
   uint8_t a, /* 6c */
       b,     /* 6d */
       c,     /* 6e */
       d,     /* 6f */
       e,     /* 70 */
       f;     /* 71 */
-} Random_Seed;
+};
 
-typedef struct RNG_Seed {
+struct RNG_Seed {
   int32_t a, b, c, d;
-} RNG_Seed;
+};
 
-typedef struct RANROTSeed {
+struct RANROTSeed {
   uint32_t high, low;
-} RANROTSeed;
+};
 
-extern const Random_Seed kNilRandomSeed;
+inline constexpr Random_Seed kNilRandomSeed = {};
 
 // checksum stuff
-void clear_checksum(void);
-int16_t munge_checksum(long long value);
+void clear_checksum();
+int16_t munge_checksum(std::int64_t value);
 
 // cunning price rounding routine:
-double cunningFee(double value,
-                  double precision);  // precision is the fraction below which
-                                      // numbers become insignificant.
+double cunningFee(
+    double value,
+    // precision is the fraction below which numbers become insignificant.
+    double precision);
 
 // an implementation of RANROT
 // pseudo random number generator
 void ranrot_srand(uint32_t seed);
-unsigned Ranrot(void);
-#define ranrot_rand() \
-  (static_cast<int>(  \
-      Ranrot()))  // Some uses perform arithmetic that does weird things if
-                  // result is unsigned -- DustEntity.m, for instance.
-float randf(void);
+unsigned Ranrot();
+// Some uses perform arithmetic that does weird things if result is unsigned --
+// DustEntity.m, for instance.
+#define ranrot_rand() (static_cast<int>(Ranrot()))
+float randf();
 float bellf(int n);
 
-RANROTSeed RANROTGetFullSeed(void);
+RANROTSeed RANROTGetFullSeed();
 void RANROTSetFullSeed(RANROTSeed seed);
 
 RANROTSeed MakeRanrotSeed(uint32_t seed);
@@ -82,28 +84,35 @@ RANROTSeed RanrotSeedFromRandomSeed(Random_Seed seed);
 unsigned RanrotWithSeed(RANROTSeed* ioSeed);
 float randfWithSeed(RANROTSeed* ioSeed);
 
-OOINLINE double distanceBetweenPlanetPositions(int x1, int y1, int x2,
-                                               int y2) INLINE_CONST_FUNC;
-OOINLINE double accurateDistanceBetweenPlanetPositions(
-    int x1, int y1, int x2, int y2) INLINE_CONST_FUNC;
+inline double distanceBetweenPlanetPositions(int x1, int y1, int x2,
+                                             int y2) INLINE_CONST_FUNC;
+inline double accurateDistanceBetweenPlanetPositions(int x1, int y1, int x2,
+                                                     int y2) INLINE_CONST_FUNC;
 
 void seed_for_planet_description(Random_Seed s_seed);
 void seed_RNG_only_for_planet_description(Random_Seed s_seed);
-RNG_Seed currentRandomSeed(void);
+
+namespace oo {
+// A seed of six random bytes for seed_RNG_only_for_planet_description(): the
+// comms messages' and legacy scripts' "very random seed". From a
+// std::mt19937 seeded once by std::random_device. Game thread only.
+Random_Seed RandomDescriptionSeed();
+}  // namespace oo
+
+RNG_Seed currentRandomSeed();
 void setRandomSeed(RNG_Seed a_seed);
 
 // Range: 0..255
-int gen_rnd_number(void);
+int gen_rnd_number();
 
 void make_pseudo_random_seed(Random_Seed* seed_ptr);
 
-OOINLINE int is_nil_seed(Random_Seed a_seed) INLINE_CONST_FUNC;
+inline int is_nil_seed(Random_Seed a_seed) INLINE_CONST_FUNC;
 
 void rotate_seed(Random_Seed* seed_ptr);
-OOINLINE int rotate_byte_left(int x) INLINE_CONST_FUNC;
+inline int rotate_byte_left(int x) INLINE_CONST_FUNC;
 
-OOINLINE int equal_seeds(Random_Seed seed1,
-                         Random_Seed seed2) INLINE_CONST_FUNC;
+inline int equal_seeds(Random_Seed seed1, Random_Seed seed2) INLINE_CONST_FUNC;
 
 /*
         The "really really random" PRNG. This is a separate RANROT seed that is
@@ -116,60 +125,63 @@ OOINLINE int equal_seeds(Random_Seed seed1,
    thread.
 */
 
-uint32_t OOReallyRandom(void);
-void OOInitReallyRandom(uint64_t seed);
+namespace oo {
 
-void OOSetReallyRandomRANROTSeed(void);
-void OOSetReallyRandomRndSeed(void);
-void OOSetReallyRandomRANROTAndRndSeeds(void);
+uint32_t ReallyRandom();
+void InitReallyRandom(uint64_t seed);
+
+void SetReallyRandomRANROTSeed();
+void SetReallyRandomRndSeed();
+void SetReallyRandomRANROTAndRndSeeds();
 
 /*
         OOSaveRandomState()/OORestoreRandomState(): save and restore both the
    main RANROT seed and the rnd seed in one shot.
 */
-typedef struct {
+struct RandomState {
   RANROTSeed ranrot;
   RNG_Seed rnd;
-} OORandomState;
+};
 
-OORandomState OOSaveRandomState(void);
-void OORestoreRandomState(OORandomState state);
+RandomState SaveRandomState();
+void RestoreRandomState(RandomState state);
+
+}  // namespace oo
 
 /*** Only inline definitions beyond this point ***/
 
-OOINLINE int equal_seeds(Random_Seed seed1, Random_Seed seed2) {
+inline int equal_seeds(Random_Seed seed1, Random_Seed seed2) {
   return ((seed1.a == seed2.a) && (seed1.b == seed2.b) &&
           (seed1.c == seed2.c) && (seed1.d == seed2.d) &&
           (seed1.e == seed2.e) && (seed1.f == seed2.f));
 }
 
-OOINLINE int is_nil_seed(Random_Seed a_seed) {
+inline int is_nil_seed(Random_Seed a_seed) {
   return equal_seeds(a_seed, kNilRandomSeed);
 }
 
-OOINLINE int rotate_byte_left(int x) { return ((x << 1) | (x >> 7)) & 255; }
+inline int rotate_byte_left(int x) { return ((x << 1) | (x >> 7)) & 255; }
 
 // a method used to determine interplanetary distances,
 // if accurate, it has to scale distance down by a factor of 7.15:7.0
 // to allow routes navigable in the original!
-OOINLINE double distanceBetweenPlanetPositions(int x1, int y1, int x2, int y2) {
+inline double distanceBetweenPlanetPositions(int x1, int y1, int x2, int y2) {
   int dx = x1 - x2;
   int dy = (y1 - y2) / 2;
-  int dist = sqrt(
-      dx * dx + dy * dy);  // N.b. Rounding error due to truncation is desired.
+  // N.b. Rounding error due to truncation is desired.
+  int dist = static_cast<int>(sqrt(dx * dx + dy * dy));
   return 0.4 * dist;
 }
 
-OOINLINE double accurateDistanceBetweenPlanetPositions(int x1, int y1, int x2,
-                                                       int y2) {
+inline double accurateDistanceBetweenPlanetPositions(int x1, int y1, int x2,
+                                                     int y2) {
   double dx = x1 - x2;
   double dy = (y1 - y2) / 2.0;
   double dist = hypot(dx, dy);
   return 0.4 * dist;
 }
 
-OOINLINE double travelTimeBetweenPlanetPositions(int x1, int y1, int x2,
-                                                 int y2) {
+inline double travelTimeBetweenPlanetPositions(int x1, int y1, int x2, int y2) {
   double distance = distanceBetweenPlanetPositions(x1, y1, x2, y2);
   return distance * distance;
 }

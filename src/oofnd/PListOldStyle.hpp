@@ -84,6 +84,7 @@ inline constexpr unsigned char kWhitespace[32] = {
 constexpr bool isQuotable(unsigned char c) noexcept {
   return (kQuotables[c / 8] & (1u << (c % 8))) != 0;
 }
+
 constexpr bool isPListSpace(unsigned char c) noexcept {
   return (kWhitespace[c / 8] & (1u << (c % 8))) != 0;
 }
@@ -93,6 +94,7 @@ constexpr bool isHexDigit(std::uint32_t c) noexcept {
   return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
          (c >= 'A' && c <= 'F');
 }
+
 constexpr unsigned hexValue(std::uint32_t c) noexcept {
   return c <= '9' ? c - '0' : (c >= 'a' ? c - 'a' + 10 : c - 'A' + 10);
 }
@@ -119,8 +121,9 @@ inline bool decodeUtf8Strict(const unsigned char* p, std::size_t n,
     } else if (b >= 0xF0 && b <= 0xF4) {
       c = b & 0x07u;
       len = 4;
-    } else
+    } else {
       return false;
+    }
     if (i + len > n) return false;
     for (std::size_t k = 1; k < len; ++k) {
       if ((p[i + k] & 0xC0) != 0x80) return false;
@@ -166,17 +169,17 @@ inline std::optional<Data> decodeBase64IgnoringUnknown(const unsigned char* src,
   std::size_t i = 0;
   while (i < length) {
     int c = src[i++];
-    if (c >= 'A' && c <= 'Z')
+    if (c >= 'A' && c <= 'Z') {
       c -= 'A';
-    else if (c >= 'a' && c <= 'z')
+    } else if (c >= 'a' && c <= 'z') {
       c = c - 'a' + 26;
-    else if (c >= '0' && c <= '9')
+    } else if (c >= '0' && c <= '9') {
       c = c - '0' + 52;
-    else if (c == '/')
+    } else if (c == '/') {
       c = 63;
-    else if (c == '+')
+    } else if (c == '+') {
       c = 62;
-    else if (c == '=') {
+    } else if (c == '=') {
       while (i < length) {
         c = src[i++];
         if (c != '=') {
@@ -262,6 +265,7 @@ class OldStyleScanner {
   }
 
   const char* error() const noexcept { return err_; }
+
   bool usedGNUstepExtensions() const noexcept { return !old_; }
 
   std::string errorMessage() const {
@@ -392,7 +396,8 @@ class OldStyleScanner {
             escaped++;
           } else if (escaped > 1) {
             if (hex && isHexDigit(c)) {
-              pending = static_cast<char16_t>((pending << 4) | hexValue(c));
+              pending = static_cast<char16_t>(
+                  (static_cast<unsigned int>(pending << 4)) | hexValue(c));
               if (++escaped == 6) {
                 escaped = 0;
                 chars += pending;
@@ -582,11 +587,11 @@ class OldStyleScanner {
           result =
               PList::unsignedInteger(std::strtoull(buf.c_str(), nullptr, 10));
       } else if (type == 'B') {
-        if (buf[0] == 'Y')
+        if (buf[0] == 'Y') {
           result = PList(true);
-        else if (buf[0] == 'N')
+        } else if (buf[0] == 'N') {
           result = PList(false);
-        else {
+        } else {
           err_ = "bad value for bool";
           return std::nullopt;
         }

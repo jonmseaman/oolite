@@ -25,6 +25,11 @@ MA 02110-1301, USA.
 
 #include "OOJSWorldScripts.h"
 
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <vector>
+
 #include "OOJSPlayer.h"
 #include "OOJavaScriptEngine.h"
 #include "OOScript.h"
@@ -83,8 +88,8 @@ static std::optional<std::string> ScriptNameForPropertyID(JSContext* context,
 
 static int WorldScriptsGetOwnProperty(JSContext* context,
                                       JSPropertyDescriptor* desc,
-                                      JSValueConst object, JSAtom propID) {
-  OOJS_PROFILE_ENTER
+                                      JSValueConst /*object*/, JSAtom propID) {
+  OOJS_PROFILE_SCOPE();
 
   try {
     PlayerEntity* player = OOPlayerForScripting();
@@ -96,15 +101,12 @@ static int WorldScriptsGetOwnProperty(JSContext* context,
     if (scriptName.has_value()) {
       script = nullptr;
       const auto worldScripts =
-          (player != nullptr
-               ? player->worldScriptsByName()
-               : std::vector<std::pair<
-                     std::string, std::shared_ptr<OOScript>>>());  // kept while
-                                                                   // script is
-                                                                   // used
-      for (const auto& [name, scriptRef] :
-           worldScripts)  // the last of a name, as the dictionary kept
-      {
+          (player != nullptr ? player->worldScriptsByName()
+                             : std::vector<std::pair<
+                                   // kept while script is used
+                                   std::string, std::shared_ptr<OOScript>>>());
+      for (const auto& [name, scriptRef] : worldScripts) {
+        // the last of a name, as the dictionary kept
         if (name == *scriptName && scriptRef.get() != nullptr)
           script = scriptRef.get();
       }
@@ -129,15 +131,13 @@ static int WorldScriptsGetOwnProperty(JSContext* context,
     OOJSReportCurrentException(context);
     return -1;
   }
-
-  OOJS_PROFILE_EXIT
 }
 
 static int WorldScriptsGetOwnPropertyNames(JSContext* context,
                                            JSPropertyEnum** outTable,
                                            uint32_t* outCount,
-                                           JSValueConst object) {
-  OOJS_PROFILE_ENTER
+                                           JSValueConst /*object*/) {
+  OOJS_PROFILE_SCOPE();
 
   /*	In order to support enumeration of world scripts (e.g.,
           for (name in worldScripts) { ... }), report each name.
@@ -151,7 +151,7 @@ static int WorldScriptsGetOwnPropertyNames(JSContext* context,
     uint32_t i, count = static_cast<uint32_t>(names.size());
 
     JSPropertyEnum* table = static_cast<JSPropertyEnum*>(
-        js_malloc(context, sizeof *table * MAX(count, 1U)));
+        js_malloc(context, sizeof *table * std::max(count, 1U)));
     if (table == nullptr) return -1;
 
     for (i = 0; i < count; i++) {
@@ -170,6 +170,4 @@ static int WorldScriptsGetOwnPropertyNames(JSContext* context,
     OOJSReportCurrentException(context);
     return -1;
   }
-
-  OOJS_PROFILE_EXIT
 }

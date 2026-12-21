@@ -25,15 +25,19 @@ MA 02110-1301, USA.
 #include "OOScript.h"
 
 #include <format>
+#include <memory>
+#include <string>
 #include <typeinfo>
+#include <utility>
+#include <vector>
 
-#include "OODebugStandards.h"
-#include "OODemangle.h"
+#include "DebugStandards.h"
+#include "Demangle.h"
+#include "Logging.h"
 #include "OOJSScript.h"
 #include "OOJavaScriptEngine.h"
-#include "OOLogging.h"
-#include "OOPListParsing.h"
 #include "OOPListScript.h"
+#include "PListParsing.h"
 #include "ResourceManager.h"
 #include "Universe.h"
 #include "oofnd/AutoreleaseScope.hpp"
@@ -46,7 +50,7 @@ namespace {
 // its plist.wrongType line, which named the Foundation class, is not kept).
 static std::optional<std::vector<std::string>> StringsFromArrayFile(
     const std::string& path) {
-  const oo::PList list = OOPropertyListFromFile(path);
+  const oo::PList list = oo::PropertyListFromFile(path);
   const oo::PList::Array* array = list.getIf<oo::PList::Array>();
   if (array == nullptr) return std::nullopt;
   std::vector<std::string> result;
@@ -59,7 +63,7 @@ static std::optional<std::vector<std::string>> StringsFromArrayFile(
 
 // The C++ class's name.
 static std::string ClassName(const OOScript& script) {
-  std::string result = OODemangle(typeid(script).name());
+  std::string result = oo::Demangle(typeid(script).name());
   if (result.starts_with("cxx::")) result.erase(0, 5);
   return result;
 }
@@ -86,11 +90,11 @@ OOScript::worldScriptsAtPath(const std::string& path) {
   // Second, try to load a JavaScript.
   if (!result.has_value()) {
     filePath = oo::str::appendingPathComponent(path, "script.js");
-    if (OOOxzFileExistsAtPath(filePath))
+    if (oo::OxzFileExistsAtPath(filePath)) {
       foundScript = true;
-    else {
+    } else {
       filePath = oo::str::appendingPathComponent(path, "script.es");
-      if (OOOxzFileExistsAtPath(filePath)) foundScript = true;
+      if (oo::OxzFileExistsAtPath(filePath)) foundScript = true;
     }
     if (foundScript) {
       OO_LOG("script.load.javaScript", "Trying to load JavaScript script {}",
@@ -102,9 +106,10 @@ OOScript::worldScriptsAtPath(const std::string& path) {
         result = std::vector<std::shared_ptr<OOScript>>{script};
         OO_LOG("script.load.parseOK",
                "Successfully loaded JavaScript script {}", filePath);
-      } else
+      } else {
         OO_LOG_ERR("script.load.parseError",
                    "Failed to load JavaScript script {}", filePath);
+      }
 
       oo::log::outdentIf("script.load.javaScript");
     }
@@ -113,10 +118,10 @@ OOScript::worldScriptsAtPath(const std::string& path) {
   // Third, try to load a plist script.
   if (!result.has_value()) {
     filePath = oo::str::appendingPathComponent(path, "script.plist");
-    if (OOOxzFileExistsAtPath(filePath)) {
-      OOStandardsDeprecated(
+    if (oo::OxzFileExistsAtPath(filePath)) {
+      oo::StandardsDeprecated(
           std::format("Legacy script {} is deprecated", filePath));
-      if (!OOEnforceStandards()) {
+      if (!oo::EnforceStandards()) {
         foundScript = true;
         OO_LOG("script.load.pList", "Trying to load property list script {}",
                filePath);
@@ -178,7 +183,7 @@ std::vector<std::shared_ptr<OOScript>> OOScript::scriptsFromList(
 std::optional<std::vector<std::shared_ptr<OOScript>>>
 OOScript::scriptsFromFileAtPath(const std::string& filePath) {
   // OXZ-aware exists is false for directories
-  if (!OOOxzFileExistsAtPath(filePath)) return std::nullopt;
+  if (!oo::OxzFileExistsAtPath(filePath)) return std::nullopt;
 
   std::string extension = oo::str::lowercase(oo::str::pathExtension(filePath));
 
@@ -189,10 +194,11 @@ OOScript::scriptsFromFileAtPath(const std::string& filePath) {
     if (script != nullptr)
       result = std::vector<std::shared_ptr<OOScript>>{script};
     return result;
-  } else if (extension == "plist") {
-    OOStandardsDeprecated(
+  } else if (extension == "plist" || extension == "json5") {
+    // (pathForFileNamed finds <name>.json5 where <name>.plist was asked for)
+    oo::StandardsDeprecated(
         std::format("Legacy script {} is deprecated", filePath));
-    if (OOEnforceStandards()) {
+    if (oo::EnforceStandards()) {
       return std::nullopt;
     }
     return ::OOPListScript::scriptsInPListFile(filePath);
@@ -267,19 +273,19 @@ std::optional<std::string> OOScript::descriptionComponents() {
 }
 
 std::optional<std::string> OOScript::name() {
-  OO_LOG_ERR(kOOLogSubclassResponsibility, "{}",
+  OO_LOG_ERR(oo::kLogSubclassResponsibility, "{}",
              "OOScript should not be used directly!");
   return std::nullopt;
 }
 
 std::optional<std::string> OOScript::scriptDescription() {
-  OO_LOG_ERR(kOOLogSubclassResponsibility, "{}",
+  OO_LOG_ERR(oo::kLogSubclassResponsibility, "{}",
              "OOScript should not be used directly!");
   return std::nullopt;
 }
 
 std::optional<std::string> OOScript::version() {
-  OO_LOG_ERR(kOOLogSubclassResponsibility, "{}",
+  OO_LOG_ERR(oo::kLogSubclassResponsibility, "{}",
              "OOScript should not be used directly!");
   return std::nullopt;
 }
@@ -297,7 +303,7 @@ std::optional<std::string> OOScript::displayName() {
 bool OOScript::requiresTickle() { return false; }
 
 void OOScript::runWithTarget(Entity*) {
-  OO_LOG_ERR(kOOLogSubclassResponsibility, "{}",
+  OO_LOG_ERR(oo::kLogSubclassResponsibility, "{}",
              "OOScript should not be used directly!");
 }
 

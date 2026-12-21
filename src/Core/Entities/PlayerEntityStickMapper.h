@@ -31,23 +31,8 @@ MA 02110-1301, USA.
 /* The category PlayerEntity (StickMapper) is members of PlayerEntity, declared
  * in PlayerEntity.h. This header stays for the files that include it.
  */
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
-#include <optional>
-#include <set>
-#include <string>
+
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
 #include "GuiDisplayGen.h"
 #include "MyOpenGLView.h"
@@ -69,8 +54,8 @@ inline constexpr int GUI_ROW_FUNCEND =
 inline constexpr int GUI_ROW_INSTRUCT = 18;
 
 // Dictionary keys (of the oo::PList function entries)
-#define KEY_HEADER "header"
-#define KEY_GUIDESC "guiDesc"
-#define KEY_ALLOWABLE "allowable"
-#define KEY_AXISFN "axisfunc"
-#define KEY_BUTTONFN "buttonfunc"
+inline constexpr std::string_view KEY_HEADER = "header";
+inline constexpr std::string_view KEY_GUIDESC = "guiDesc";
+inline constexpr std::string_view KEY_ALLOWABLE = "allowable";
+inline constexpr std::string_view KEY_AXISFN = "axisfunc";
+inline constexpr std::string_view KEY_BUTTONFN = "buttonfunc";

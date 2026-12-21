@@ -23,8 +23,11 @@ MA 02110-1301, USA.
 
 #include "OOJSExhaustPlume.h"
 
+#include <optional>
+#include <string>
+
 #include "EntityOOJavaScriptExtensions.h"
-#include "OOExhaustPlumeEntity.h"
+#include "ExhaustPlumeEntity.h"
 #include "OOJSEntity.h"
 #include "OOJSVector.h"
 #include "OOJavaScriptEngine.h"
@@ -33,7 +36,7 @@ MA 02110-1301, USA.
 static JSClassID sExhaustPlumeClassID;
 
 static bool JSExhaustPlumeGetExhaustPlumeEntity(
-    JSContext* context, JSValueConst jsobj, OOExhaustPlumeEntity** outEntity);
+    JSContext* context, JSValueConst jsobj, oo::ExhaustPlumeEntity** outEntity);
 
 static JSValue ExhaustPlumeGetProperty(OOJS_GETTER_ARGS);
 static JSValue ExhaustPlumeSetProperty(OOJS_SETTER_ARGS);
@@ -42,8 +45,8 @@ static JSValue ExhaustPlumeRemove(OOJS_NATIVE_ARGS);
 
 static JSClassDef sExhaustPlumeClass = {
     .class_name = "ExhaustPlume",
-    .finalizer =
-        OOJSCxxObjectWrapperFinalize,  // the slot holds an OOJSEntityHolder
+    // the slot holds an OOJSEntityHolder
+    .finalizer = OOJSCxxObjectWrapperFinalize,
 };
 
 namespace {
@@ -85,8 +88,9 @@ void InitOOJSExhaustPlume(JSContext* context, JSValueConst global) {
 JSClassID JSExhaustPlumeClassID() { return sExhaustPlumeClassID; }
 
 static bool JSExhaustPlumeGetExhaustPlumeEntity(
-    JSContext* context, JSValueConst jsobj, OOExhaustPlumeEntity** outEntity) {
-  OOJS_PROFILE_ENTER
+    JSContext* context, JSValueConst jsobj,
+    oo::ExhaustPlumeEntity** outEntity) {
+  OOJS_PROFILE_SCOPE();
 
   bool result;
   Entity* entity = nullptr;  // the slot holds the C++ entity
@@ -98,13 +102,12 @@ static bool JSExhaustPlumeGetExhaustPlumeEntity(
   if (!result) return false;
 
   // A plume is the C++ OOExhaustPlumeEntity.
-  OOExhaustPlumeEntity* exhaust = dynamic_cast<OOExhaustPlumeEntity*>(entity);
+  oo::ExhaustPlumeEntity* exhaust =
+      dynamic_cast<oo::ExhaustPlumeEntity*>(entity);
   if (exhaust == nullptr) return false;
 
   *outEntity = exhaust;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // The bodies of OOExhaustPlumeEntity (OOJavaScriptExtensions), which the C++
@@ -118,7 +121,7 @@ bool OOJSExhaustPlumeIsVisibleToScripts() { return true; }
 static JSValue ExhaustPlumeGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOExhaustPlumeEntity* entity = nullptr;
+  oo::ExhaustPlumeEntity* entity = nullptr;
 
   if (!JSExhaustPlumeGetExhaustPlumeEntity(context, thisObj, &entity))
     return OOJSNativeFailure(context);
@@ -146,7 +149,7 @@ static JSValue ExhaustPlumeGetProperty(OOJS_GETTER_ARGS) {
 static JSValue ExhaustPlumeSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOExhaustPlumeEntity* entity = nullptr;
+  oo::ExhaustPlumeEntity* entity = nullptr;
   Vector vValue;
 
   if (!JSExhaustPlumeGetExhaustPlumeEntity(context, thisObj, &entity))
@@ -156,7 +159,9 @@ static JSValue ExhaustPlumeSetProperty(OOJS_SETTER_ARGS) {
   switch (static_cast<ExhaustPlumeProperty>(magic)) {
     using enum ExhaustPlumeProperty;
     case kSize:
-      if (JSValueToVector(context, value, &vValue)) {
+      if (const std::optional<Vector> converted =
+              JSValueToVector(context, value)) {
+        vValue = *converted;
         entity->setScale(vValue);
         return JS_UNDEFINED;
       }
@@ -178,18 +183,19 @@ static JSValue ExhaustPlumeSetProperty(OOJS_SETTER_ARGS) {
 
 // *** Methods ***
 
-#define GET_THIS_EXHAUSTPLUME(THISENT)                                      \
-  do {                                                                      \
-    if (EXPECT_NOT(!JSExhaustPlumeGetExhaustPlumeEntity(context, OOJS_THIS, \
-                                                        &(THISENT))))       \
-      return OOJSNativeFailure(context);            /* Exception */         \
-    if (OOIsStaleEntity(THISENT)) OOJS_RETURN_VOID; /* the C++ plume's */   \
+#define GET_THIS_EXHAUSTPLUME(THISENT)                                        \
+  do {                                                                        \
+    if (!JSExhaustPlumeGetExhaustPlumeEntity(context, OOJS_THIS, &(THISENT))) \
+        [[unlikely]]                                                          \
+      return OOJSNativeFailure(context);            /* Exception */           \
+    if (OOIsStaleEntity(THISENT)) OOJS_RETURN_VOID; /* the C++ plume's */     \
   } while (0)
 
-static JSValue ExhaustPlumeRemove(OOJS_NATIVE_ARGS) {
+static JSValue ExhaustPlumeRemove(JSContext* context, JSValueConst oojsThis,
+                                  int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  OOExhaustPlumeEntity* thisEnt = nullptr;
+  oo::ExhaustPlumeEntity* thisEnt = nullptr;
   GET_THIS_EXHAUSTPLUME(thisEnt);
 
   ShipEntity* parent = oo::ToShip(thisEnt->owner());  // the C++ member

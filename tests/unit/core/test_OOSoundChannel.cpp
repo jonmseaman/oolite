@@ -27,29 +27,35 @@
 #include <thread>
 #include <vector>
 
-#include "OOALBufferedSound.h"
-#include "OOALSound.h"
-#include "OOALSoundChannel.h"
-#include "OOALSoundDecoder.h"
-#include "OOALSoundMixer.h"
-#include "OOALStreamedSound.h"
-#include "oo_test.hpp"
+#include <gtest/gtest.h>
+
+#include "ALBufferedSound.h"
+#include "ALSound.h"
+#include "ALSoundChannel.h"
+#include "ALSoundDecoder.h"
+#include "ALSoundMixer.h"
+#include "ALStreamedSound.h"
 
 namespace stdfs = std::filesystem;
 
-void OOLogGenericSubclassResponsibilityForFunction(const char* inFunction) {
+namespace oo {
+
+void LogGenericSubclassResponsibilityForFunction(const char* inFunction) {
   (void)inFunction;
 }
 
+}  // namespace oo
+
+
 // The mixer, as the root's update() and the OpenAL controller's shutdown()
 // reach it: there is none (a C++ stand-in).
-OOSoundMixer* OOSoundMixer::sharedMixer() { return nullptr; }
-void OOSoundMixer::update() {}
-void OOSoundMixer::shutdown() {}
+oo::SoundMixer* oo::SoundMixer::sharedMixer() { return nullptr; }
+void oo::SoundMixer::update() {}
+void oo::SoundMixer::shutdown() {}
 
 // The decoder the root's cluster asks for: none, for every path (a C++
 // stand-in).
-std::shared_ptr<OOALSoundDecoder> OOALSoundDecoder::initWithPath(
+std::shared_ptr<oo::ALSoundDecoder> oo::ALSoundDecoder::initWithPath(
     const std::optional<std::string>& inPath) {
   (void)inPath;
   return nullptr;
@@ -57,27 +63,37 @@ std::shared_ptr<OOALSoundDecoder> OOALSoundDecoder::initWithPath(
 
 // The buffered sound the root's cluster names: a C++ stand-in. The decoder
 // above refuses every path, so none is made.
-std::shared_ptr<OOALBufferedSound> OOALBufferedSound::initWithDecoder(
-    OOALSoundDecoder* inDecoder) {
+std::shared_ptr<oo::ALBufferedSound> oo::ALBufferedSound::initWithDecoder(
+    oo::ALSoundDecoder* inDecoder) {
   (void)inDecoder;
   return nullptr;
 }
-OOALBufferedSound::~OOALBufferedSound() {}
-std::optional<std::string> OOALBufferedSound::name() { return _name; }
-ALuint OOALBufferedSound::soundBuffer() { return 0; }
+namespace oo {
+
+ALBufferedSound::~ALBufferedSound() {}
+
+}  // namespace oo
+
+std::optional<std::string> oo::ALBufferedSound::name() { return _name; }
+ALuint oo::ALBufferedSound::soundBuffer() { return 0; }
 
 // The streamed sound the root's cluster names: a C++ stand-in. None is made
 // here.
-std::shared_ptr<OOALStreamedSound> OOALStreamedSound::initWithDecoder(
-    OOALSoundDecoder* inDecoder) {
+std::shared_ptr<oo::ALStreamedSound> oo::ALStreamedSound::initWithDecoder(
+    oo::ALSoundDecoder* inDecoder) {
   (void)inDecoder;
   return nullptr;
 }
-OOALStreamedSound::~OOALStreamedSound() {}
-std::optional<std::string> OOALStreamedSound::name() { return _name; }
-void OOALStreamedSound::rewind() {}
-bool OOALStreamedSound::soundIncomplete() { return false; }
-ALuint OOALStreamedSound::soundBuffer() { return 0; }
+namespace oo {
+
+ALStreamedSound::~ALStreamedSound() {}
+
+}  // namespace oo
+
+std::optional<std::string> oo::ALStreamedSound::name() { return _name; }
+void oo::ALStreamedSound::rewind() {}
+bool oo::ALStreamedSound::soundIncomplete() { return false; }
+ALuint oo::ALStreamedSound::soundBuffer() { return 0; }
 
 /*	A sound of `chunks` buffers of `frames` frames of mono silence at 22050
    Hz: incomplete until the last has been made. Counts its buffers and rewinds.
@@ -85,7 +101,7 @@ ALuint OOALStreamedSound::soundBuffer() { return 0; }
 static int gLiveSounds = 0;
 
 // A C++ subclass of the root.
-class TestSound final : public OOSound {
+class TestSound final : public oo::Sound {
  public:
   TestSound() { gLiveSounds++; }
   ~TestSound() override { gLiveSounds--; }
@@ -117,15 +133,15 @@ class TestSound final : public OOSound {
 
 // The delegate: records each sound it is told has finished, and on which
 // channel.
-class TestDelegate final : public OOSoundChannelDelegate {
+class TestDelegate final : public oo::SoundChannelDelegate {
  public:
-  void channel(OOSoundChannel* inChannel, OOSound* inSound) override {
+  void channel(oo::SoundChannel* inChannel, oo::Sound* inSound) override {
     _lastChannel = inChannel;
     _finished.push_back(inSound);
   }
 
-  std::vector<OOSound*> _finished;  // compared by identity only
-  OOSoundChannel* _lastChannel = nullptr;
+  std::vector<oo::Sound*> _finished;  // compared by identity only
+  oo::SoundChannel* _lastChannel = nullptr;
 };
 
 namespace {
@@ -134,34 +150,34 @@ stdfs::path sRoot;
 
 void SetUp() {
   if (!sRoot.empty()) return;
-  OO_CHECK(::_putenv_s("ALSOFT_DRIVERS", "null") == 0);
+  EXPECT_TRUE(::_putenv_s("ALSOFT_DRIVERS", "null") == 0);
   sRoot = stdfs::temp_directory_path() /
           ("oo-test-soundchannel-" +
            std::to_string(static_cast<unsigned long>(::_getpid())));
   stdfs::remove_all(sRoot);
   stdfs::create_directories(sRoot);
-  OO_CHECK(::_putenv_s("HOMEPATH", sRoot.string().c_str()) == 0);
+  EXPECT_TRUE(::_putenv_s("HOMEPATH", sRoot.string().c_str()) == 0);
   stdfs::current_path(sRoot);
-  OO_CHECK(OOSound::setUp());
+  EXPECT_TRUE(oo::Sound::setUp());
 }
 
 }  // namespace
 
 struct OOSoundChannelTestAccess {
-  static ALuint Source(OOSoundChannel* channel) { return channel->_source; }
+  static ALuint Source(oo::SoundChannel* channel) { return channel->_source; }
 };
 
 namespace {
 
 // The channel's OpenAL source (its private _source).
-ALuint SourceOf(OOSoundChannel* channel) {
+ALuint SourceOf(oo::SoundChannel* channel) {
   return OOSoundChannelTestAccess::Source(channel);
 }
 
 // What [[OOSoundChannel alloc] init] made: a new channel, null when OpenAL
 // would not make its source.
-std::shared_ptr<OOSoundChannel> NewChannel() {
-  std::shared_ptr<OOSoundChannel> channel = oo::makeShared<OOSoundChannel>();
+std::shared_ptr<oo::SoundChannel> NewChannel() {
+  std::shared_ptr<oo::SoundChannel> channel = oo::makeShared<oo::SoundChannel>();
   if (!channel->init()) channel = nullptr;
   return channel;
 }
@@ -173,7 +189,7 @@ ALint SourceInt(ALuint source, ALenum what) {
 }
 
 // Updates the channel until its sound is gone (at most two seconds).
-bool UpdateUntilFinished(OOSoundChannel* channel) {
+bool UpdateUntilFinished(oo::SoundChannel* channel) {
   for (int i = 0; i < 400 && channel->sound() != nullptr; i++) {
     channel->update();
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -183,171 +199,171 @@ bool UpdateUntilFinished(OOSoundChannel* channel) {
 
 }  // namespace
 
-OO_TEST(aNewChannelHasARelativeSource) {
-  SetUp();
+TEST(OOSoundChannel, aNewChannelHasARelativeSource) {
+  ::SetUp();
   {
-    const std::shared_ptr<OOSoundChannel> channel = NewChannel();
-    OO_CHECK(channel != nullptr);
+    const std::shared_ptr<oo::SoundChannel> channel = NewChannel();
+    EXPECT_TRUE(channel != nullptr);
     const ALuint source = SourceOf(channel.get());
-    OO_CHECK(source != 0 && alIsSource(source));
-    OO_CHECK(SourceInt(source, AL_SOURCE_RELATIVE) == AL_TRUE);
-    OO_CHECK(channel->sound() == nullptr && channel->next() == nullptr);
+    EXPECT_TRUE(source != 0 && alIsSource(source));
+    EXPECT_TRUE(SourceInt(source, AL_SOURCE_RELATIVE) == AL_TRUE);
+    EXPECT_TRUE(channel->sound() == nullptr && channel->next() == nullptr);
     channel->update();  // nothing playing: nothing
     channel->stop();
-    OO_CHECK(channel->sound() == nullptr);
+    EXPECT_TRUE(channel->sound() == nullptr);
   }
 }
 
-OO_TEST(positionGainAndTheFreeList) {
-  SetUp();
+TEST(OOSoundChannel, positionGainAndTheFreeList) {
+  ::SetUp();
   {
-    const std::shared_ptr<OOSoundChannel> channel = NewChannel();
-    const std::shared_ptr<OOSoundChannel> other = NewChannel();
+    const std::shared_ptr<oo::SoundChannel> channel = NewChannel();
+    const std::shared_ptr<oo::SoundChannel> other = NewChannel();
     const ALuint source = SourceOf(channel.get());
 
     channel->setPosition(make_vector(1.0f, 2.0f, 3.0f));
     ALfloat x = 0, y = 0, z = 0;
     alGetSource3f(source, AL_POSITION, &x, &y, &z);
-    OO_CHECK(x == 1.0f && y == 2.0f && z == 3.0f);
+    EXPECT_TRUE(x == 1.0f && y == 2.0f && z == 3.0f);
 
     channel->setGain(0.5f);
     ALfloat gain = 0;
     alGetSourcef(source, AL_GAIN, &gain);
-    OO_CHECK(gain == 0.5f);
+    EXPECT_TRUE(gain == 0.5f);
 
     channel->setNext(other.get());
-    OO_CHECK(channel->next() == other.get() && other->next() == nullptr);
+    EXPECT_TRUE(channel->next() == other.get() && other->next() == nullptr);
     channel->setNext(nullptr);
-    OO_CHECK(channel->next() == nullptr);
+    EXPECT_TRUE(channel->next() == nullptr);
   }
 }
 
 // A sound plays, is retained while it plays, and when it ends the delegate
 // hears of it.
-OO_TEST(playsASoundToTheEnd) {
-  SetUp();
+TEST(OOSoundChannel, playsASoundToTheEnd) {
+  ::SetUp();
   TestDelegate delegate;
   {
-    const std::shared_ptr<OOSoundChannel> channel = NewChannel();
+    const std::shared_ptr<oo::SoundChannel> channel = NewChannel();
     channel->setDelegate(&delegate);
 
-    OO_CHECK(!channel->playSound(nullptr, false));
+    EXPECT_TRUE(!channel->playSound(nullptr, false));
 
     std::shared_ptr<TestSound> made = oo::makeShared<TestSound>();
     TestSound* sound = made.get();
-    OO_CHECK(channel->playSound(sound, false));
-    OO_CHECK(sound->_rewinds == 1 && sound->_made == 1);
-    OO_CHECK(channel->sound() == sound);
+    EXPECT_TRUE(channel->playSound(sound, false));
+    EXPECT_TRUE(sound->_rewinds == 1 && sound->_made == 1);
+    EXPECT_TRUE(channel->sound() == sound);
     const ALuint source = SourceOf(channel.get());
-    OO_CHECK(SourceInt(source, AL_BUFFERS_QUEUED) == 1);
+    EXPECT_TRUE(SourceInt(source, AL_BUFFERS_QUEUED) == 1);
     made = nullptr;              // [sound release]
-    OO_CHECK(gLiveSounds == 1);  // the channel keeps it
+    EXPECT_TRUE(gLiveSounds == 1);  // the channel keeps it
 
-    OO_CHECK(UpdateUntilFinished(channel.get()));
-    OO_CHECK(delegate._finished.size() == 1 && delegate._finished[0] == sound &&
+    EXPECT_TRUE(UpdateUntilFinished(channel.get()));
+    EXPECT_TRUE(delegate._finished.size() == 1 && delegate._finished[0] == sound &&
              delegate._lastChannel == channel.get());
-    OO_CHECK(SourceInt(source, AL_BUFFERS_QUEUED) == 0);
+    EXPECT_TRUE(SourceInt(source, AL_BUFFERS_QUEUED) == 0);
     channel->setDelegate(nullptr);  // unretained
   }
-  OO_CHECK(gLiveSounds == 0);
+  EXPECT_TRUE(gLiveSounds == 0);
 }
 
 // stop() ends the sound at once, and the delegate hears of it; a new sound
 // stops the old one.
-OO_TEST(stopAndReplace) {
-  SetUp();
+TEST(OOSoundChannel, stopAndReplace) {
+  ::SetUp();
   TestDelegate delegate;
   {
-    const std::shared_ptr<OOSoundChannel> channel = NewChannel();
+    const std::shared_ptr<oo::SoundChannel> channel = NewChannel();
     channel->setDelegate(&delegate);
 
     const std::shared_ptr<TestSound> first = oo::makeShared<TestSound>();
     first->_frames = 22050;  // a second: still playing when stopped
     const std::shared_ptr<TestSound> second = oo::makeShared<TestSound>();
     second->_frames = 22050;
-    OO_CHECK(channel->playSound(first.get(), false));
-    OO_CHECK(channel->playSound(second.get(), false));
-    OO_CHECK(delegate._finished.size() == 1 &&
+    EXPECT_TRUE(channel->playSound(first.get(), false));
+    EXPECT_TRUE(channel->playSound(second.get(), false));
+    EXPECT_TRUE(delegate._finished.size() == 1 &&
              delegate._finished[0] == first.get());
-    OO_CHECK(channel->sound() == second.get());
+    EXPECT_TRUE(channel->sound() == second.get());
 
     channel->stop();
-    OO_CHECK(delegate._finished.size() == 2 &&
+    EXPECT_TRUE(delegate._finished.size() == 2 &&
              delegate._finished[1] == second.get());
-    OO_CHECK(channel->sound() == nullptr);
-    OO_CHECK(SourceInt(SourceOf(channel.get()), AL_SOURCE_STATE) == AL_STOPPED);
-    OO_CHECK(SourceInt(SourceOf(channel.get()), AL_BUFFERS_QUEUED) == 0);
+    EXPECT_TRUE(channel->sound() == nullptr);
+    EXPECT_TRUE(SourceInt(SourceOf(channel.get()), AL_SOURCE_STATE) == AL_STOPPED);
+    EXPECT_TRUE(SourceInt(SourceOf(channel.get()), AL_BUFFERS_QUEUED) == 0);
     channel->setDelegate(nullptr);
   }
-  OO_CHECK(gLiveSounds == 0);
+  EXPECT_TRUE(gLiveSounds == 0);
 }
 
 // A streamed sound: the next buffer is made while it plays, until the sound is
 // complete.
-OO_TEST(streamsAnIncompleteSound) {
-  SetUp();
+TEST(OOSoundChannel, streamsAnIncompleteSound) {
+  ::SetUp();
   TestDelegate delegate;
   {
-    const std::shared_ptr<OOSoundChannel> channel = NewChannel();
+    const std::shared_ptr<oo::SoundChannel> channel = NewChannel();
     channel->setDelegate(&delegate);
 
     const std::shared_ptr<TestSound> sound = oo::makeShared<TestSound>();
     sound->_chunks = 4;
     sound->_frames = 2205;  // a tenth of a second each
-    OO_CHECK(channel->playSound(sound.get(), false));
-    OO_CHECK(UpdateUntilFinished(channel.get()));
-    OO_CHECK(sound->_made == 4);
-    OO_CHECK(delegate._finished.size() == 1);
+    EXPECT_TRUE(channel->playSound(sound.get(), false));
+    EXPECT_TRUE(UpdateUntilFinished(channel.get()));
+    EXPECT_TRUE(sound->_made == 4);
+    EXPECT_TRUE(delegate._finished.size() == 1);
     channel->setDelegate(nullptr);
   }
 }
 
 // A looped sound is rewound and played again when it is complete.
-OO_TEST(loopsASound) {
-  SetUp();
+TEST(OOSoundChannel, loopsASound) {
+  ::SetUp();
   {
-    const std::shared_ptr<OOSoundChannel> channel = NewChannel();
+    const std::shared_ptr<oo::SoundChannel> channel = NewChannel();
     const std::shared_ptr<TestSound> sound = oo::makeShared<TestSound>();
     sound->_frames = 2205;
-    OO_CHECK(channel->playSound(sound.get(), true));
+    EXPECT_TRUE(channel->playSound(sound.get(), true));
     for (int i = 0; i < 400 && sound->_rewinds < 3; i++) {
       channel->update();
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    OO_CHECK(sound->_rewinds >= 3);
-    OO_CHECK(channel->sound() == sound.get());
+    EXPECT_TRUE(sound->_rewinds >= 3);
+    EXPECT_TRUE(channel->sound() == sound.get());
     channel->stop();
-    OO_CHECK(channel->sound() == nullptr);
+    EXPECT_TRUE(channel->sound() == nullptr);
   }
 }
 
 // The C++ API: -init's failure is init()'s false; the free list holds C++
 // channels.
-OO_TEST(cxxApi) {
-  SetUp();
+TEST(OOSoundChannel, cxxApi) {
+  ::SetUp();
   TestDelegate delegate;
   {
-    const std::shared_ptr<OOSoundChannel> channel = oo::makeShared<OOSoundChannel>();
-    OO_CHECK(channel->init());
+    const std::shared_ptr<oo::SoundChannel> channel = oo::makeShared<oo::SoundChannel>();
+    EXPECT_TRUE(channel->init());
     const ALuint source = OOSoundChannelTestAccess::Source(channel.get());
-    OO_CHECK(source != 0 && alIsSource(source) &&
+    EXPECT_TRUE(source != 0 && alIsSource(source) &&
              SourceInt(source, AL_SOURCE_RELATIVE) == AL_TRUE);
 
-    const std::shared_ptr<OOSoundChannel> other = oo::makeShared<OOSoundChannel>();
-    OO_CHECK(other->init());
+    const std::shared_ptr<oo::SoundChannel> other = oo::makeShared<oo::SoundChannel>();
+    EXPECT_TRUE(other->init());
     channel->setNext(other.get());
-    OO_CHECK(channel->next() == other.get() && other->next() == nullptr);
+    EXPECT_TRUE(channel->next() == other.get() && other->next() == nullptr);
 
     channel->setDelegate(&delegate);
-    OO_CHECK(!channel->playSound(nullptr, false));
+    EXPECT_TRUE(!channel->playSound(nullptr, false));
     const std::shared_ptr<TestSound> sound = oo::makeShared<TestSound>();
     sound->_frames = 22050;
-    OO_CHECK(channel->playSound(sound.get(), false) &&
+    EXPECT_TRUE(channel->playSound(sound.get(), false) &&
              channel->sound() == sound.get());
     channel->stop();
-    OO_CHECK(channel->sound() == nullptr);
+    EXPECT_TRUE(channel->sound() == nullptr);
     // The delegate is told of the channel.
-    OO_CHECK(delegate._finished.size() == 1 &&
+    EXPECT_TRUE(delegate._finished.size() == 1 &&
              delegate._lastChannel == channel.get());
     channel->setDelegate(nullptr);
   }
@@ -355,26 +371,24 @@ OO_TEST(cxxApi) {
 
 // A channel released while it plays tells the delegate of itself (the
 // destructor does it).
-OO_TEST(releasedWhilePlayingTellsTheDelegate) {
-  SetUp();
+TEST(OOSoundChannel, releasedWhilePlayingTellsTheDelegate) {
+  ::SetUp();
   TestDelegate delegate;
-  OOSoundChannel* released = nullptr;
+  oo::SoundChannel* released = nullptr;
   TestSound* sound = nullptr;
   {
     const std::shared_ptr<TestSound> made =
         oo::makeShared<TestSound>();  // was autoreleased in this pool
-    std::shared_ptr<OOSoundChannel> channel = NewChannel();
+    std::shared_ptr<oo::SoundChannel> channel = NewChannel();
     sound = made.get();
     sound->_frames = 22050;
     channel->setDelegate(&delegate);
-    OO_CHECK(channel->playSound(sound, false));
+    EXPECT_TRUE(channel->playSound(sound, false));
     released = channel.get();
     channel = nullptr;  // the last reference
-    OO_CHECK(delegate._finished.size() == 1 && delegate._finished[0] == sound);
+    EXPECT_TRUE(delegate._finished.size() == 1 && delegate._finished[0] == sound);
   }
-  OO_CHECK(delegate._lastChannel ==
+  EXPECT_TRUE(delegate._lastChannel ==
            released);  // the channel itself, while it was destroyed
-  OO_CHECK(gLiveSounds == 0);
+  EXPECT_TRUE(gLiveSounds == 0);
 }
-
-OO_TEST_MAIN()

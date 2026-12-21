@@ -24,22 +24,23 @@ MA 02110-1301, USA.
 
 #include "OOJSPlayerShip.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "ConstToString.h"
+#include "EquipmentType.h"
 #include "GuiDisplayGen.h"
 #include "HeadUpDisplay.h"
 #include "OOConstToJSString.h"
-#include "OOConstToString.h"
-#include "OOEquipmentType.h"
-#include "OOFunctionAttributes.h"
 #include "OOJSEntity.h"
 #include "OOJSEquipmentInfo.h"
 #include "OOJSPlayer.h"
@@ -47,16 +48,16 @@ MA 02110-1301, USA.
 #include "OOJSShip.h"
 #include "OOJSVector.h"
 #include "OOJavaScriptEngine.h"
-#include "OOSystemDescriptionManager.h"
 #include "PlayerEntity.h"
 #include "PlayerEntityScriptMethods.h"
 #include "StationEntity.h"
+#include "SystemDescriptionManager.h"
 #include "Universe.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/Notification.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOAssert.h"
-#include "oofnd/objc/OOException.h"
+#include "oofnd/objc/Assert.h"
 
 static JSClassID sPlayerShipClassID;
 
@@ -69,7 +70,7 @@ namespace {
 
 // A colour's components as its -normalizedArray gave them to JavaScript:
 // floats, null for no colour.
-oo::PList NormalizedColorComponents(OOColor* color) {
+oo::PList NormalizedColorComponents(oo::Color* color) {
   if (color == nullptr) return oo::PList();
   oo::PList::Array components;
   for (float component : color->normalizedArray())
@@ -93,13 +94,13 @@ HeadUpDisplay* HudOf(PlayerEntity* player) {
                             : static_cast<HeadUpDisplay*>(nullptr));
 }
 
-std::shared_ptr<OOColor> HudReticleColor(PlayerEntity* player,
-                                         std::size_t idx) {
+std::shared_ptr<oo::Color> HudReticleColor(PlayerEntity* player,
+                                           std::size_t idx) {
   HeadUpDisplay* hud =
       (player != nullptr ? player->getHud()
                          : static_cast<HeadUpDisplay*>(nullptr));
   return (hud != nullptr) ? hud->reticleColorForIndex(idx)
-                          : std::shared_ptr<OOColor>();
+                          : std::shared_ptr<oo::Color>();
 }
 
 // A string, or null for none (what an NSString or nil gave JavaScript).
@@ -141,10 +142,10 @@ static JSValue PlayerShipShowHUDSelector(OOJS_NATIVE_ARGS);
 static JSValue PlayerShipSetCustomHUDDial(OOJS_NATIVE_ARGS);
 
 static bool ValidateContracts(JSContext* context, int argc, JSValueConst* argv,
-                              bool isCargo, OOSystemID* start,
-                              OOSystemID* destination, double* eta, double* fee,
-                              double* premium, const std::string& functionName,
-                              unsigned* risk);
+                              bool isCargo, oo::SystemID* start,
+                              oo::SystemID* destination, double* eta,
+                              double* fee, double* premium,
+                              const std::string& functionName, unsigned* risk);
 
 namespace {
 
@@ -197,11 +198,11 @@ enum class PlayerShipProperty : std::int16_t {
   kInjectorsEngaged,       // injectors in use, boolean, read-only
   kMassLockable,           // mass-lockability of player ship, read/write
   kMaxAftShield,           // maximum aft shield charge level, positive float,
-                           // read-only
-  kMaxForwardShield,       // maximum forward shield charge level,
-                           // positive float, read-only
-  kMessageGuiTextColor,    // message gui standard text color, array,
-                           // read/write
+  // read-only
+  kMaxForwardShield,          // maximum forward shield charge level,
+                              // positive float, read-only
+  kMessageGuiTextColor,       // message gui standard text color, array,
+                              // read/write
   kMessageGuiTextCommsColor,  // message gui incoming comms text
                               // color, array, read/write
   kMultiFunctionDisplays,     // mfd count, positive int, read-only
@@ -209,13 +210,13 @@ enum class PlayerShipProperty : std::int16_t {
   kMissilesOnline,            // bool (false for ident mode, true for missile
                               // mode)
   kPitch,                     // pitch (overrules Ship)
-  kPrice,               // idealised trade-in value decicredits, positive int,
-                        // read-only
-  kPrimedEquipment,     // currently primed equipment, string,
-                        // read/write
+  kPrice,            // idealised trade-in value decicredits, positive int,
+                     // read-only
+  kPrimedEquipment,  // currently primed equipment, string,
+  // read/write
   kRenovationCost,      // int read-only current renovation cost
   kReticleColorTarget,  // Reticle color for normal targets, array,
-                        // read/write
+  // read/write
   kReticleColorTargetSensitive,  // Reticle color for targets picked
                                  // up when sensitive mode is on,
                                  // array, read/write
@@ -457,18 +458,17 @@ void InitOOJSPlayerShip(JSContext* context, JSValueConst global) {
   OOJSRegisterObjectConverter(sPlayerShipClassID, OOJSEntityObjectConverter);
   OOJSRegisterSubclass(sPlayerShipClassID, JSShipClassID());
 
-  PlayerEntity* player =
-      PlayerEntity::sharedPlayer();  // NOTE: at time of writing, this creates
-                                     // the player entity. Don't use PLAYER
-                                     // here.
+  // NOTE: at time of writing, this creates the player entity. Don't use PLAYER
+  // here.
+  PlayerEntity* player = PlayerEntity::sharedPlayer();
 
   // Create ship object as a property of the player object.
   JSValue playerObject = JS_GetPropertyStr(context, global, "player");
   OOCAssert(JS_IsObject(playerObject),
             "Player must be initialized before PlayerShip.");
 
-  JSValue shipObject =
-      JS_NewObjectClass(context, static_cast<int>(sPlayerShipClassID));
+  JSValue shipObject = JS_NewObjectClass(
+      context, static_cast<JSClassID>(static_cast<int>(sPlayerShipClassID)));
   // The slot holds a weak reference to the C++ player, as every entity's JS
   // object's does.
   OOJSSetCxxPrivate(shipObject, oo::makeShared<OOJSEntityHolder>(player));
@@ -523,8 +523,8 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
           object that isn't player.ship, such as the this of a detached getter
           call) has no private weak reference to the player.
   */
-  if (EXPECT_NOT(OOIsPlayerStale() ||
-                 JS_GetOpaque(thisObj, sPlayerShipClassID) == nullptr)) {
+  if (OOIsPlayerStale() || JS_GetOpaque(thisObj, sPlayerShipClassID) == nullptr)
+      [[unlikely]] {
     return JS_UNDEFINED;
   }
 
@@ -534,8 +534,10 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
   switch (static_cast<PlayerShipProperty>(magic)) {
     using enum PlayerShipProperty;
     case kActiveMissile:
-      return JS_NewNumber(context,
-                          (player != nullptr ? player->getActiveMissile() : 0));
+      return JS_NewNumber(
+          context,
+          (player != nullptr ? static_cast<double>(player->getActiveMissile())
+                             : 0));
 
     case kFuelLeakRate:
       return JS_NewNumber(context,
@@ -577,7 +579,7 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
     case kGalacticHyperspaceBehaviour:
       return OOJSValueFromGalacticHyperspaceBehaviour(
           context, (player != nullptr ? player->getGalacticHyperspaceBehaviour()
-                                      : OOGalacticHyperspaceBehaviour{}));
+                                      : oo::GalacticHyperspaceBehaviour{}));
 
     case kGalacticHyperspaceFixedCoords:
       OOJS_RETURN_WITH_HELPER(
@@ -586,7 +588,7 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
                              : NSPoint{}));
 
     case kGalacticHyperspaceFixedCoordsInLY:
-      OOJS_RETURN_VECTOR(OOGalacticCoordinatesFromInternal(
+      OOJS_RETURN_VECTOR(oo::GalacticCoordinatesFromInternal(
           player != nullptr ? player->getGalacticHyperspaceFixedCoords()
                             : NSPoint{}));
 
@@ -635,7 +637,8 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
           (player != nullptr ? player->aftShieldRechargeRate() : 0.0f));
 
     case kMultiFunctionDisplays:
-      return JS_NewNumber(context, AskHud(player, &HeadUpDisplay::mfdCount));
+      return JS_NewNumber(context, static_cast<double>(AskHud(
+                                       player, &HeadUpDisplay::mfdCount)));
 
     case kMultiFunctionDisplayList: {
       oo::PList::Array list;  // [OONull null] for an inactive MFD
@@ -652,9 +655,9 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
           !(player != nullptr ? player->dialIdentEngaged() : false));
 
     case kChartHightlightMode:
-      result = oo::PList(OOStringFromLongRangeChartMode(
+      result = oo::PList(oo::StringFromLongRangeChartMode(
           player != nullptr ? player->getLongRangeChartMode()
-                            : OOLongRangeChartMode{}));
+                            : oo::LongRangeChartMode{}));
       break;
 
     case kGalaxyCoordinates:
@@ -663,7 +666,7 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
           (player != nullptr ? player->getGalaxy_coordinates() : NSPoint{}));
 
     case kGalaxyCoordinatesInLY:
-      OOJS_RETURN_VECTOR(OOGalacticCoordinatesFromInternal(
+      OOJS_RETURN_VECTOR(oo::GalacticCoordinatesFromInternal(
           player != nullptr ? player->getGalaxy_coordinates() : NSPoint{}));
 
     case kCursorCoordinates:
@@ -672,7 +675,7 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
           (player != nullptr ? player->getCursor_coordinates() : NSPoint{}));
 
     case kCursorCoordinatesInLY:
-      OOJS_RETURN_VECTOR(OOGalacticCoordinatesFromInternal(
+      OOJS_RETURN_VECTOR(oo::GalacticCoordinatesFromInternal(
           player != nullptr ? player->getCursor_coordinates() : NSPoint{}));
 
     case kTargetSystem:
@@ -692,16 +695,16 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
                          player != nullptr ? player->previousSystemID() : 0);
 
     case kRouteMode: {
-      OORouteType route =
-          (player != nullptr ? player->ANAMode() : OORouteType{});
+      oo::RouteType route =
+          (player != nullptr ? player->ANAMode() : oo::RouteType{});
       switch (route) {
-        case OORouteType::kTime:
+        case oo::RouteType::kTime:
           result = oo::PList("OPTIMIZED_BY_TIME");
           break;
-        case OORouteType::kJumps:
+        case oo::RouteType::kJumps:
           result = oo::PList("OPTIMIZED_BY_JUMPS");
           break;
-        case OORouteType::kNone:
+        case oo::RouteType::kNone:
           result = oo::PList("OPTIMIZED_BY_NONE");
           break;
       }
@@ -738,17 +741,16 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
 
     case kCompassTarget:
       result = oo::EntityObjectNode(
-          player != nullptr
-              ? player->getCompassTargetEntity()
-              : static_cast<Entity*>(
-                    nullptr));  // the C++ entity's node, the same object's
+          player != nullptr ? player->getCompassTargetEntity()
+                            // the C++ entity's node, the same object's
+                            : static_cast<Entity*>(nullptr));
       break;
 
     case kCompassType:
       result = oo::PList(
-          (OOStringFromCompassMode(player != nullptr ? player->getCompassMode()
-                                                     : OOCompassMode{}) ==
-           "COMPASS_MODE_BASIC")
+          (oo::StringFromCompassMode(
+               player != nullptr ? player->getCompassMode()
+                                 : oo::CompassMode{}) == "COMPASS_MODE_BASIC")
               ? "OO_COMPASSTYPE_BASIC"
               : "OO_COMPASSTYPE_ADVANCED");
       break;
@@ -756,7 +758,7 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
     case kCompassMode:
       return OOJSValueFromCompassMode(
           context,
-          (player != nullptr ? player->getCompassMode() : OOCompassMode{}));
+          (player != nullptr ? player->getCompassMode() : oo::CompassMode{}));
 
     case kHud:
       result = StringOrNull(AskHud(player, &HeadUpDisplay::getHudName));
@@ -780,7 +782,7 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
     case kViewDirection:
       return OOJSValueFromViewID(
           context,
-          (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{}));
+          (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{}));
 
     case kViewPositionAft:
       OOJS_RETURN_VECTOR(
@@ -799,22 +801,23 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
           (player != nullptr ? player->viewpointOffsetStarboard() : Vector{}));
 
     case kCurrentWeapon:
-      result = OOEquipmentTypeObjectNode(
+      result = oo::EquipmentTypeObjectNode(
           player != nullptr
               ? player->weaponTypeForFacing(
                     (player != nullptr ? player->getCurrentWeaponFacing()
-                                       : OOWeaponFacing{}),
+                                       : oo::WeaponFacing{}),
                     false)
-              : static_cast<OOEquipmentType*>(nullptr));
+              : static_cast<oo::EquipmentType*>(nullptr));
       break;
 
     case kPrice:
       return JS_NewNumber(
           context,
           (UNIVERSE != nullptr
-               ? UNIVERSE->tradeInValueForCommanderDictionary(
-                     (player != nullptr ? player->commanderDataDictionary()
-                                        : oo::PList()))
+               ? static_cast<double>(
+                     UNIVERSE->tradeInValueForCommanderDictionary(
+                         (player != nullptr ? player->commanderDataDictionary()
+                                            : oo::PList())))
                : 0));
 
     case kServiceLevel:
@@ -868,16 +871,17 @@ static JSValue PlayerShipGetProperty(OOJS_GETTER_ARGS) {
 static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(OOIsPlayerStale())) return JS_UNDEFINED;
+  if (OOIsPlayerStale()) [[unlikely]]
+    return JS_UNDEFINED;
 
   PlayerEntity* player = OOPlayerForScripting();
   double fValue;
   int bValue;
   int32_t iValue;
   std::optional<std::string> sValue;
-  OOGalacticHyperspaceBehaviour ghBehaviour;
+  oo::GalacticHyperspaceBehaviour ghBehaviour;
   Vector vValue;
-  std::shared_ptr<OOColor>
+  std::shared_ptr<oo::Color>
       colorForScript;        // the colours are converted (OOColor)
   Entity* eValue = nullptr;  // as JSValueToEntity() answers (the C++ entity)
 
@@ -885,7 +889,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
     using enum PlayerShipProperty;
     case kFuelLeakRate:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (player != nullptr) player->setFuelLeakRate(fValue);
+        if (player != nullptr)
+          player->setFuelLeakRate(static_cast<float>(fValue));
         return JS_UNDEFINED;
       }
       break;
@@ -908,16 +913,16 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
     case kChartHightlightMode:
       sValue = OOStringFromJSValue(context, value);
       if (sValue.has_value()) {
-        OOLongRangeChartMode chartMode =
-            OOLongRangeChartModeFromString(sValue.value_or(""));
-        if (chartMode > OOLongRangeChartMode::kUnknown) {
+        oo::LongRangeChartMode chartMode =
+            oo::LongRangeChartModeFromString(sValue.value_or(""));
+        if (chartMode > oo::LongRangeChartMode::kUnknown) {
           if (player != nullptr) player->setLongRangeChartMode(chartMode);
           if (player != nullptr)
             player->doScriptEvent(
                 OOJSID("chartHighlightModeChanged"),
-                {oo::PList(OOStringFromLongRangeChartMode(
+                {oo::PList(oo::StringFromLongRangeChartMode(
                     player != nullptr ? player->getLongRangeChartMode()
-                                      : OOLongRangeChartMode{}))});
+                                      : oo::LongRangeChartMode{}))});
           return JS_UNDEFINED;
         } else {
           OOJSReportError(
@@ -933,7 +938,7 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
     case kCompassMode:
       sValue = OOStringFromJSValue(context, value);
       if (sValue.has_value()) {
-        OOCompassMode mode = OOCompassModeFromJSValue(context, value);
+        oo::CompassMode mode = OOCompassModeFromJSValue(context, value);
         if (player != nullptr) player->setCompassMode(mode);
         if (player != nullptr) player->validateCompassTarget();
         return JS_UNDEFINED;
@@ -944,7 +949,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
       sValue = OOStringFromJSValue(context, value);
       if (sValue.has_value()) {
         if (*sValue == "OO_COMPASSTYPE_BASIC") {
-          if (player != nullptr) player->setCompassMode(OOCompassMode::kBasic);
+          if (player != nullptr)
+            player->setCompassMode(oo::CompassMode::kBasic);
         } else if (*sValue == "OO_COMPASSTYPE_ADVANCED") {
           if (!(player != nullptr
                     ? player->hasEquipmentItemProviding("EQ_ADVANCED_COMPASS")
@@ -955,7 +961,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
                 "not carry the EQ_ADVANCED_COMPASS equipment or has it "
                 "damaged.");
           }
-          if (player != nullptr) player->setCompassMode(OOCompassMode::kPlanet);
+          if (player != nullptr)
+            player->setCompassMode(oo::CompassMode::kPlanet);
         } else {
           OOJSReportError(context,
                           "Unknown compass type specified - must be either "
@@ -986,8 +993,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
         while ((player != nullptr ? player->getCompassTargetEntity()
                                   : nullptr) != current &&
                (player != nullptr ? player->getCompassTargetEntity()
-                                  : nullptr) != eValue)  // the C++ entities
-        {
+                                  : nullptr) != eValue) {
+          // the C++ entities
           if (player != nullptr) player->setNextCompassMode();
           if (player != nullptr) player->validateCompassTarget();
         }
@@ -1005,7 +1012,7 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kGalacticHyperspaceBehaviour:
       ghBehaviour = OOGalacticHyperspaceBehaviourFromJSValue(context, value);
-      if (ghBehaviour != OOGalacticHyperspaceBehaviour::kUnknown) {
+      if (ghBehaviour != oo::GalacticHyperspaceBehaviour::kUnknown) {
         if (player != nullptr)
           player->setGalacticHyperspaceBehaviour(ghBehaviour);
         return JS_UNDEFINED;
@@ -1013,7 +1020,9 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
       break;
 
     case kGalacticHyperspaceFixedCoords:
-      if (JSValueToVector(context, value, &vValue)) {
+      if (const std::optional<Vector> converted =
+              JSValueToVector(context, value)) {
+        vValue = *converted;
         NSPoint coords = {vValue.x, vValue.y};
         if (player != nullptr) player->setGalacticHyperspaceFixedCoords(coords);
         return JS_UNDEFINED;
@@ -1021,8 +1030,10 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
       break;
 
     case kGalacticHyperspaceFixedCoordsInLY:
-      if (JSValueToVector(context, value, &vValue)) {
-        NSPoint coords = OOInternalCoordinatesFromGalactic(vValue);
+      if (const std::optional<Vector> converted =
+              JSValueToVector(context, value)) {
+        vValue = *converted;
+        NSPoint coords = oo::InternalCoordinatesFromGalactic(vValue);
         if (player != nullptr) player->setGalacticHyperspaceFixedCoords(coords);
         return JS_UNDEFINED;
       }
@@ -1057,8 +1068,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kPitch:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (!isnan(fValue))  // guard against undefined
-        {
+        if (!isnan(fValue)) {
+          // guard against undefined
           if (player != nullptr)
             player->decrease_flight_pitch(
                 ((player != nullptr ? player->getFlightPitch() : 0.0f) +
@@ -1070,8 +1081,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kRoll:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (!isnan(fValue))  // guard against undefined
-        {
+        if (!isnan(fValue)) {
+          // guard against undefined
           if (player != nullptr)
             player->decrease_flight_roll((
                 (player != nullptr ? player->getFlightRoll() : 0.0f) + fValue));
@@ -1082,8 +1093,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kYaw:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (!isnan(fValue))  // guard against undefined
-        {
+        if (!isnan(fValue)) {
+          // guard against undefined
           if (player != nullptr)
             player->decrease_flight_yaw(
                 ((player != nullptr ? player->getFlightYaw() : 0.0f) + fValue));
@@ -1094,42 +1105,48 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kForwardShield:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (player != nullptr) player->setForwardShieldLevel(fValue);
+        if (player != nullptr)
+          player->setForwardShieldLevel(static_cast<GLfloat>(fValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kAftShield:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (player != nullptr) player->setAftShieldLevel(fValue);
+        if (player != nullptr)
+          player->setAftShieldLevel(static_cast<GLfloat>(fValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kMaxForwardShield:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (player != nullptr) player->setMaxForwardShieldLevel(fValue);
+        if (player != nullptr)
+          player->setMaxForwardShieldLevel(static_cast<float>(fValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kMaxAftShield:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (player != nullptr) player->setMaxAftShieldLevel(fValue);
+        if (player != nullptr)
+          player->setMaxAftShieldLevel(static_cast<float>(fValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kForwardShieldRechargeRate:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (player != nullptr) player->setForwardShieldRechargeRate(fValue);
+        if (player != nullptr)
+          player->setForwardShieldRechargeRate(static_cast<float>(fValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kAftShieldRechargeRate:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (player != nullptr) player->setAftShieldRechargeRate(fValue);
+        if (player != nullptr)
+          player->setAftShieldRechargeRate(static_cast<float>(fValue));
         return JS_UNDEFINED;
       }
       break;
@@ -1169,8 +1186,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
       sValue = OOStringFromJSValue(context, value);
       if (sValue.has_value()) {
         if (sValue.has_value() && player != nullptr)
-          player->switchHudTo(
-              *sValue);  // EMMSTRAN: logged error should be a JS warning.
+          // EMMSTRAN: logged error should be a JS warning.
+          player->switchHudTo(*sValue);
         return JS_UNDEFINED;
       } else {
         if (player != nullptr) player->resetHud();
@@ -1235,19 +1252,18 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
     case kTargetSystem:
       /* This first check is essential: if removed, it would be
        * possible to make jumps of arbitrary length - CIM */
-      if ((player != nullptr ? player->status() : OOEntityStatus{}) !=
-          OOEntityStatus::kEnteringWitchspace) {
+      if ((player != nullptr ? player->status() : oo::EntityStatus{}) !=
+          oo::EntityStatus::kEnteringWitchspace) {
         /* These checks though similar are less important. The
          * consequences of allowing jump destination to be set in
          * flight are not as severe and do not allow the 7LY limit to
          * be broken. Nevertheless, it is not allowed. - CIM */
         // (except when compiled in debugging mode)
 #ifndef OO_DUMP_PLANETINFO
-        if (EXPECT_NOT(
-                (player != nullptr ? player->status() : OOEntityStatus{}) !=
-                    OOEntityStatus::kDocked &&
-                (player != nullptr ? player->status() : OOEntityStatus{}) !=
-                    OOEntityStatus::kLaunching)) {
+        if ((player != nullptr ? player->status() : oo::EntityStatus{}) !=
+                oo::EntityStatus::kDocked &&
+            (player != nullptr ? player->status() : oo::EntityStatus{}) !=
+                oo::EntityStatus::kLaunching) [[unlikely]] {
           OOJSReportError(context,
                           "player.ship.targetSystem is read-only unless "
                           "called when docked.");
@@ -1257,7 +1273,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
         if (OOJSValueToInt32(context, value, &iValue)) {
           if (iValue >= 0 && iValue < OO_SYSTEMS_PER_GALAXY) {
-            if (player != nullptr) player->setTargetSystemID(iValue);
+            if (player != nullptr)
+              player->setTargetSystemID(static_cast<oo::SystemID>(iValue));
             return JS_UNDEFINED;
           } else {
             return OOJSNativeFailure(context);
@@ -1278,7 +1295,8 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
     case kInfoSystem:
       if (OOJSValueToInt32(context, value, &iValue)) {
         if (iValue >= 0 && iValue < OO_SYSTEMS_PER_GALAXY) {
-          if (player != nullptr) player->setInfoSystemID(iValue, true);
+          if (player != nullptr)
+            player->setInfoSystemID(static_cast<oo::SystemID>(iValue), true);
           return JS_UNDEFINED;
         } else {
           return OOJSNativeFailure(context);
@@ -1288,7 +1306,7 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kMessageGuiTextColor:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         UNIVERSE->messageGUI()->setTextColor(colorForScript.get());
         return JS_UNDEFINED;
@@ -1297,7 +1315,7 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kMessageGuiTextCommsColor:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         UNIVERSE->messageGUI()->setTextCommsColor(colorForScript.get());
         return JS_UNDEFINED;
@@ -1306,7 +1324,7 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kReticleColorTarget:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         if (!(HudOf(player) != nullptr &&
               HudOf(player)->setReticleColorForIndex(OO_RETICLE_COLOR_TARGET,
@@ -1318,7 +1336,7 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kReticleColorTargetSensitive:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         if (!(HudOf(player) != nullptr &&
               HudOf(player)->setReticleColorForIndex(
@@ -1330,7 +1348,7 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 
     case kReticleColorWormhole:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         if (!(HudOf(player) != nullptr &&
               HudOf(player)->setReticleColorForIndex(OO_RETICLE_COLOR_WORMHOLE,
@@ -1357,10 +1375,12 @@ static JSValue PlayerShipSetProperty(OOJS_SETTER_ARGS) {
 // *** Methods ***
 
 // launch()
-static JSValue PlayerShipLaunch(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipLaunch(JSContext* context, JSValueConst /*oojsThis*/,
+                                int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(OOIsPlayerStale())) OOJS_RETURN_VOID;
+  if (OOIsPlayerStale()) [[unlikely]]
+    OOJS_RETURN_VOID;
 
   if (PlayerEntity* player = OOPlayerForScripting())
     player->launchFromStation();
@@ -1370,10 +1390,13 @@ static JSValue PlayerShipLaunch(OOJS_NATIVE_ARGS) {
 }
 
 // removeAllCargo()
-static JSValue PlayerShipRemoveAllCargo(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipRemoveAllCargo(JSContext* context,
+                                        JSValueConst /*oojsThis*/, int /*argc*/,
+                                        JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(OOIsPlayerStale())) OOJS_RETURN_VOID;
+  if (OOIsPlayerStale()) [[unlikely]]
+    OOJS_RETURN_VOID;
 
   PlayerEntity* player = OOPlayerForScripting();
 
@@ -1390,18 +1413,21 @@ static JSValue PlayerShipRemoveAllCargo(OOJS_NATIVE_ARGS) {
 }
 
 // useSpecialCargo(name : String)
-static JSValue PlayerShipUseSpecialCargo(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipUseSpecialCargo(JSContext* context,
+                                         JSValueConst /*oojsThis*/, int argc,
+                                         JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(OOIsPlayerStale())) OOJS_RETURN_VOID;
+  if (OOIsPlayerStale()) [[unlikely]]
+    OOJS_RETURN_VOID;
 
   PlayerEntity* player = OOPlayerForScripting();
   std::optional<std::string> name;
 
   if (argc > 0) name = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!name.has_value())) {
+  if (!name.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "PlayerShip", "useSpecialCargo",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (special cargo description)");
     return OOJSNativeFailure(context);
   }
@@ -1415,20 +1441,26 @@ static JSValue PlayerShipUseSpecialCargo(OOJS_NATIVE_ARGS) {
 }
 
 // engageAutopilotToStation(stationForDocking : Station) : Boolean
-static JSValue PlayerShipEngageAutopilotToStation(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipEngageAutopilotToStation(JSContext* context,
+                                                  JSValueConst /*oojsThis*/,
+                                                  int argc,
+                                                  JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(OOIsPlayerStale())) OOJS_RETURN_VOID;
+  if (OOIsPlayerStale()) [[unlikely]]
+    OOJS_RETURN_VOID;
 
   PlayerEntity* player = OOPlayerForScripting();
   StationEntity* stationForDocking = nullptr;
 
   if (argc > 0)
-    stationForDocking = oo::ToStation(OOJSEntityFromJSValue(
-        context, OOJS_ARGV[0]));  // a station's object is a ship's
+    // a station's object is a ship's
+    stationForDocking =
+        oo::ToStation(OOJSEntityFromJSValue(context, OOJS_ARGV[0]));
   if (stationForDocking == nullptr) {
     OOJSReportBadArguments(context, "PlayerShip", "engageAutopilot",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt, "station");
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "station");
     return OOJSNativeFailure(context);
   }
 
@@ -1440,10 +1472,14 @@ static JSValue PlayerShipEngageAutopilotToStation(OOJS_NATIVE_ARGS) {
 }
 
 // disengageAutopilot()
-static JSValue PlayerShipDisengageAutopilot(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipDisengageAutopilot(JSContext* context,
+                                            JSValueConst /*oojsThis*/,
+                                            int /*argc*/,
+                                            JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(OOIsPlayerStale())) OOJS_RETURN_VOID;
+  if (OOIsPlayerStale()) [[unlikely]]
+    OOJS_RETURN_VOID;
 
   if (PlayerEntity* player = OOPlayerForScripting())
     player->disengageAutopilot();
@@ -1452,20 +1488,26 @@ static JSValue PlayerShipDisengageAutopilot(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue PlayerShipRequestDockingClearance(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipRequestDockingClearance(JSContext* context,
+                                                 JSValueConst /*oojsThis*/,
+                                                 int argc,
+                                                 JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(OOIsPlayerStale())) OOJS_RETURN_VOID;
+  if (OOIsPlayerStale()) [[unlikely]]
+    OOJS_RETURN_VOID;
 
   PlayerEntity* player = OOPlayerForScripting();
   StationEntity* stationForDocking = nullptr;
 
   if (argc > 0)
-    stationForDocking = oo::ToStation(OOJSEntityFromJSValue(
-        context, OOJS_ARGV[0]));  // a station's object is a ship's
+    // a station's object is a ship's
+    stationForDocking =
+        oo::ToStation(OOJSEntityFromJSValue(context, OOJS_ARGV[0]));
   if (stationForDocking == nullptr) {
     OOJSReportBadArguments(context, "PlayerShip", "requestDockingClearance",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt, "station");
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "station");
     return OOJSNativeFailure(context);
   }
 
@@ -1475,20 +1517,26 @@ static JSValue PlayerShipRequestDockingClearance(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue PlayerShipCancelDockingRequest(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipCancelDockingRequest(JSContext* context,
+                                              JSValueConst /*oojsThis*/,
+                                              int argc,
+                                              JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(OOIsPlayerStale())) OOJS_RETURN_VOID;
+  if (OOIsPlayerStale()) [[unlikely]]
+    OOJS_RETURN_VOID;
 
   PlayerEntity* player = OOPlayerForScripting();
   StationEntity* stationForDocking = nullptr;
 
   if (argc > 0)
-    stationForDocking = oo::ToStation(OOJSEntityFromJSValue(
-        context, OOJS_ARGV[0]));  // a station's object is a ship's
+    // a station's object is a ship's
+    stationForDocking =
+        oo::ToStation(OOJSEntityFromJSValue(context, OOJS_ARGV[0]));
   if (stationForDocking == nullptr) {
     OOJSReportBadArguments(context, "PlayerShip", "cancelDockingRequest",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt, "station");
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "station");
     return OOJSNativeFailure(context);
   }
 
@@ -1499,23 +1547,28 @@ static JSValue PlayerShipCancelDockingRequest(OOJS_NATIVE_ARGS) {
 }
 
 // awardEquipmentToCurrentPylon(externalTank: equipmentInfoExpression) : Boolean
-static JSValue PlayerShipAwardEquipmentToCurrentPylon(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipAwardEquipmentToCurrentPylon(JSContext* context,
+                                                      JSValueConst /*oojsThis*/,
+                                                      int argc,
+                                                      JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(OOIsPlayerStale())) OOJS_RETURN_VOID;
+  if (OOIsPlayerStale()) [[unlikely]]
+    OOJS_RETURN_VOID;
 
   PlayerEntity* player = OOPlayerForScripting();
   std::optional<std::string> key;
-  std::shared_ptr<OOEquipmentType>
+  std::shared_ptr<oo::EquipmentType>
       eqType;  // the equipment types are converted (OOEquipmentType)
 
   if (argc > 0) key = JSValueToEquipmentKey(context, OOJS_ARGV[0]);
   if (key.has_value())
-    eqType = OOEquipmentType::equipmentTypeWithIdentifier(*key);
-  if (EXPECT_NOT(!(eqType != nullptr && eqType->isMissileOrMine()))) {
-    OOJSReportBadArguments(
-        context, "PlayerShip", "awardEquipmentToCurrentPylon", MIN(argc, 1),
-        OOJS_ARGV, std::nullopt, "equipment type (external store)");
+    eqType = oo::EquipmentType::equipmentTypeWithIdentifier(*key);
+  if (!(eqType != nullptr && eqType->isMissileOrMine())) [[unlikely]] {
+    OOJSReportBadArguments(context, "PlayerShip",
+                           "awardEquipmentToCurrentPylon", std::min(argc, 1),
+                           OOJS_ARGV, std::nullopt,
+                           "equipment type (external store)");
     return OOJSNativeFailure(context);
   }
 
@@ -1528,12 +1581,14 @@ static JSValue PlayerShipAwardEquipmentToCurrentPylon(OOJS_NATIVE_ARGS) {
 
 // addPassenger(name: string, start: int, destination: int, ETA: double, fee:
 // double) : Boolean
-static JSValue PlayerShipAddPassenger(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipAddPassenger(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int argc,
+                                      JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
   std::optional<std::string> name;
-  OOSystemID start = 0, destination = 0;
+  oo::SystemID start = 0, destination = 0;
   double eta = 0.0, fee = 0.0, advance = 0.0;
   unsigned risk = 0;
 
@@ -1545,7 +1600,7 @@ static JSValue PlayerShipAddPassenger(OOJS_NATIVE_ARGS) {
   }
 
   name = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!name.has_value())) {
+  if (!name.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "PlayerShip", "addPassenger", 1,
                            &OOJS_ARGV[0], std::nullopt, "string");
     return OOJSNativeFailure(context);
@@ -1553,8 +1608,8 @@ static JSValue PlayerShipAddPassenger(OOJS_NATIVE_ARGS) {
 
   if (!ValidateContracts(context, argc, OOJS_ARGV, false, &start, &destination,
                          &eta, &fee, &advance, "addPassenger", &risk))
-    return OOJSNativeFailure(
-        context);  // always go through validate contracts (passenger)
+    // always go through validate contracts (passenger)
+    return OOJSNativeFailure(context);
 
   // Ensure there's space.
   if ((player != nullptr ? player->passengerCount() : 0) >=
@@ -1562,7 +1617,9 @@ static JSValue PlayerShipAddPassenger(OOJS_NATIVE_ARGS) {
     OOJS_RETURN_BOOL(false);
 
   bool OK = (player != nullptr
-                 ? player->addPassenger(name.value_or(""), start, destination,
+                 ? player->addPassenger(name.value_or(""),
+                                        static_cast<unsigned int>(start),
+                                        static_cast<unsigned int>(destination),
                                         eta, fee, advance, risk)
                  : false);
   OOJS_RETURN_BOOL(OK);
@@ -1571,7 +1628,9 @@ static JSValue PlayerShipAddPassenger(OOJS_NATIVE_ARGS) {
 }
 
 // removePassenger(name :string)
-static JSValue PlayerShipRemovePassenger(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipRemovePassenger(JSContext* context,
+                                         JSValueConst /*oojsThis*/, int argc,
+                                         JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1579,9 +1638,10 @@ static JSValue PlayerShipRemovePassenger(OOJS_NATIVE_ARGS) {
   bool OK = true;
 
   if (argc > 0) name = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!name.has_value())) {
+  if (!name.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "PlayerShip", "removePassenger",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt, "string");
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string");
     return OOJSNativeFailure(context);
   }
 
@@ -1597,12 +1657,14 @@ static JSValue PlayerShipRemovePassenger(OOJS_NATIVE_ARGS) {
 
 // addParcel(description: string, start: int, destination: int, ETA: double,
 // fee: double) : Boolean
-static JSValue PlayerShipAddParcel(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipAddParcel(JSContext* context,
+                                   JSValueConst /*oojsThis*/, int argc,
+                                   JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
   std::optional<std::string> name;
-  OOSystemID start = 0, destination = 0;
+  oo::SystemID start = 0, destination = 0;
   double eta = 0.0, fee = 0.0, premium = 0.0;
   unsigned risk = 0;
 
@@ -1613,7 +1675,7 @@ static JSValue PlayerShipAddParcel(OOJS_NATIVE_ARGS) {
   }
 
   name = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!name.has_value())) {
+  if (!name.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "PlayerShip", "addParcel", 1, &OOJS_ARGV[0],
                            std::nullopt, "string");
     return OOJSNativeFailure(context);
@@ -1621,14 +1683,16 @@ static JSValue PlayerShipAddParcel(OOJS_NATIVE_ARGS) {
 
   if (!ValidateContracts(context, argc, OOJS_ARGV, false, &start, &destination,
                          &eta, &fee, &premium, "addParcel", &risk))
-    return OOJSNativeFailure(context);  // always go through validate contracts
-                                        // (passenger/parcel mode)
+    // always go through validate contracts (passenger/parcel mode)
+    return OOJSNativeFailure(context);
 
   // Ensure there's space.
 
   bool OK = (player != nullptr
-                 ? player->addParcel(name.value_or(""), start, destination, eta,
-                                     fee, premium, risk)
+                 ? player->addParcel(name.value_or(""),
+                                     static_cast<unsigned int>(start),
+                                     static_cast<unsigned int>(destination),
+                                     eta, fee, premium, risk)
                  : false);
   OOJS_RETURN_BOOL(OK);
 
@@ -1636,7 +1700,9 @@ static JSValue PlayerShipAddParcel(OOJS_NATIVE_ARGS) {
 }
 
 // removeParcel(description :string)
-static JSValue PlayerShipRemoveParcel(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipRemoveParcel(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int argc,
+                                      JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1644,9 +1710,10 @@ static JSValue PlayerShipRemoveParcel(OOJS_NATIVE_ARGS) {
   bool OK = true;
 
   if (argc > 0) name = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!name.has_value())) {
-    OOJSReportBadArguments(context, "PlayerShip", "removeParcel", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "string");
+  if (!name.has_value()) [[unlikely]] {
+    OOJSReportBadArguments(context, "PlayerShip", "removeParcel",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string");
     return OOJSNativeFailure(context);
   }
 
@@ -1661,13 +1728,15 @@ static JSValue PlayerShipRemoveParcel(OOJS_NATIVE_ARGS) {
 
 // awardContract(quantity: int, commodity: string, start: int, destination: int,
 // eta: double, fee: double) : Boolean
-static JSValue PlayerShipAwardContract(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipAwardContract(JSContext* context,
+                                       JSValueConst /*oojsThis*/, int argc,
+                                       JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
   std::optional<std::string> key;
   int32_t qty = 0;
-  OOSystemID start = 0, destination = 0;
+  oo::SystemID start = 0, destination = 0;
   double eta = 0.0, fee = 0.0, premium = 0.0;
 
   if (argc < 6) {
@@ -1685,7 +1754,7 @@ static JSValue PlayerShipAwardContract(OOJS_NATIVE_ARGS) {
   }
 
   key = OOStringFromJSValue(context, OOJS_ARGV[1]);
-  if (EXPECT_NOT(!key.has_value())) {
+  if (!key.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "PlayerShip", "awardContract", 1,
                            &OOJS_ARGV[1], std::nullopt,
                            "string (commodity identifier)");
@@ -1694,20 +1763,25 @@ static JSValue PlayerShipAwardContract(OOJS_NATIVE_ARGS) {
 
   if (!ValidateContracts(context, argc, OOJS_ARGV, true, &start, &destination,
                          &eta, &fee, &premium, "awardContract", nullptr))
-    return OOJSNativeFailure(
-        context);  // always go through validate contracts (cargo)
+    // always go through validate contracts (cargo)
+    return OOJSNativeFailure(context);
 
   bool OK =
-      (player != nullptr ? player->awardContract(qty, key.value_or(""), start,
-                                                 destination, eta, fee, premium)
-                         : false);
+      (player != nullptr
+           ? player->awardContract(
+                 static_cast<unsigned int>(qty), key.value_or(""),
+                 static_cast<unsigned int>(start),
+                 static_cast<unsigned int>(destination), eta, fee, premium)
+           : false);
   OOJS_RETURN_BOOL(OK);
 
   OOJS_NATIVE_EXIT
 }
 
 // removeContract(commodity: string, destination: int)
-static JSValue PlayerShipRemoveContract(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipRemoveContract(JSContext* context,
+                                        JSValueConst /*oojsThis*/, int argc,
+                                        JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1722,7 +1796,7 @@ static JSValue PlayerShipRemoveContract(OOJS_NATIVE_ARGS) {
 
   key = OOStringFromJSValue(context, OOJS_ARGV[0]);
 
-  if (EXPECT_NOT(!key.has_value())) {
+  if (!key.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "PlayerShip", "removeContract", 1,
                            &OOJS_ARGV[0], std::nullopt,
                            "string (commodity identifier)");
@@ -1746,7 +1820,9 @@ static JSValue PlayerShipRemoveContract(OOJS_NATIVE_ARGS) {
 }
 
 // setCustomView(position:vector, orientation:quaternion [, weapon:string])
-static JSValue PlayerShipSetCustomView(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipSetCustomView(JSContext* context,
+                                       JSValueConst /*oojsThis*/, int argc,
+                                       JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1759,8 +1835,8 @@ static JSValue PlayerShipSetCustomView(OOJS_NATIVE_ARGS) {
   }
 
   // must be in custom view
-  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{}) !=
-      OOViewID::kCustom) {
+  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{}) !=
+      oo::ViewID::kCustom) {
     OOJSReportError(
         context,
         "PlayerShip.setCustomView only works when custom view is active.");
@@ -1769,25 +1845,26 @@ static JSValue PlayerShipSetCustomView(OOJS_NATIVE_ARGS) {
 
   oo::PList::Dict viewData;
 
-  Vector position = kZeroVector;
-  bool gotpos = JSValueToVector(context, OOJS_ARGV[0], &position);
-  if (!gotpos) {
+  const std::optional<Vector> gotpos = JSValueToVector(context, OOJS_ARGV[0]);
+  if (!gotpos.has_value()) {
     OOJSReportBadArguments(context, "PlayerShip", "setCustomView", argc,
                            OOJS_ARGV, std::nullopt,
                            "position, orientiation, [weapon]");
     return OOJSNativeFailure(context);
   }
+  const Vector position = *gotpos;
   std::string positionstr =
       std::format("{:f} {:f} {:f}", position.x, position.y, position.z);
 
-  Quaternion orientation = kIdentityQuaternion;
-  bool gotquat = JSValueToQuaternion(context, OOJS_ARGV[1], &orientation);
-  if (!gotquat) {
+  const std::optional<Quaternion> gotquat =
+      JSValueToQuaternion(context, OOJS_ARGV[1]);
+  if (!gotquat.has_value()) {
     OOJSReportBadArguments(context, "PlayerShip", "setCustomView", argc,
                            OOJS_ARGV, std::nullopt,
                            "position, orientiation, [weapon]");
     return OOJSNativeFailure(context);
   }
+  const Quaternion orientation = *gotquat;
   std::string orientationstr =
       std::format("{:f} {:f} {:f} {:f}", orientation.w, orientation.x,
                   orientation.y, orientation.z);
@@ -1800,9 +1877,9 @@ static JSValue PlayerShipSetCustomView(OOJS_NATIVE_ARGS) {
         OOStringFromJSValue(context, OOJS_ARGV[2]);
     // -setObject:forKey: raised on a nil facing (GNUstep 1.31.1's text).
     if (!facing.has_value())
-      OORaiseException(OOInvalidArgumentException,
-                       "Tried to add nil value for key '%s' to dictionary",
-                       "weapon_facing");
+      oo::RaiseException(oo::InvalidArgumentException,
+                         "Tried to add nil value for key '%s' to dictionary",
+                         "weapon_facing");
     viewData["weapon_facing"] = *facing;
   }
 
@@ -1810,21 +1887,24 @@ static JSValue PlayerShipSetCustomView(OOJS_NATIVE_ARGS) {
     player->setCustomViewDataFromDictionary(oo::PList(std::move(viewData)),
                                             false);
   if (player != nullptr)
-    player->noteSwitchToView(OOViewID::kCustom, OOViewID::kCustom);
+    player->noteSwitchToView(oo::ViewID::kCustom, oo::ViewID::kCustom);
 
   OOJS_RETURN_BOOL(true);
   OOJS_NATIVE_EXIT
 }
 
 // resetCustomView()
-static JSValue PlayerShipResetCustomView(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipResetCustomView(JSContext* context,
+                                         JSValueConst /*oojsThis*/,
+                                         int /*argc*/,
+                                         JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
 
   // must be in custom view
-  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{}) !=
-      OOViewID::kCustom) {
+  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{}) !=
+      oo::ViewID::kCustom) {
     OOJSReportError(
         context,
         "PlayerShip.setCustomView only works when custom view is active.");
@@ -1833,14 +1913,17 @@ static JSValue PlayerShipResetCustomView(OOJS_NATIVE_ARGS) {
 
   if (player != nullptr) player->resetCustomView();
   if (player != nullptr)
-    player->noteSwitchToView(OOViewID::kCustom, OOViewID::kCustom);
+    player->noteSwitchToView(oo::ViewID::kCustom, oo::ViewID::kCustom);
 
   OOJS_RETURN_BOOL(true);
   OOJS_NATIVE_EXIT
 }
 
 // resetScannerZoom()
-static JSValue PlayerShipResetScannerZoom(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipResetScannerZoom(JSContext* context,
+                                          JSValueConst /*oojsThis*/,
+                                          int /*argc*/,
+                                          JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1852,7 +1935,10 @@ static JSValue PlayerShipResetScannerZoom(OOJS_NATIVE_ARGS) {
 }
 
 // takeInternalDamage()
-static JSValue PlayerShipTakeInternalDamage(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipTakeInternalDamage(JSContext* context,
+                                            JSValueConst /*oojsThis*/,
+                                            int /*argc*/,
+                                            JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1864,7 +1950,10 @@ static JSValue PlayerShipTakeInternalDamage(OOJS_NATIVE_ARGS) {
 }
 
 // beginHyperspaceCountdown([int: spin_time])
-static JSValue PlayerShipBeginHyperspaceCountdown(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipBeginHyperspaceCountdown(JSContext* context,
+                                                  JSValueConst /*oojsThis*/,
+                                                  int argc,
+                                                  JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1892,8 +1981,8 @@ static JSValue PlayerShipBeginHyperspaceCountdown(OOJS_NATIVE_ARGS) {
     }
   }
   if ((player != nullptr ? player->hasHyperspaceMotor() : false) &&
-      (player != nullptr ? player->status() : OOEntityStatus{}) ==
-          OOEntityStatus::kInFlight &&
+      (player != nullptr ? player->status() : oo::EntityStatus{}) ==
+          oo::EntityStatus::kInFlight &&
       (player != nullptr ? player->witchJumpChecklist(false) : false)) {
     if (player != nullptr)
       player->beginWitchspaceCountdown(witchspaceSpinUpTime);
@@ -1904,15 +1993,18 @@ static JSValue PlayerShipBeginHyperspaceCountdown(OOJS_NATIVE_ARGS) {
 }
 
 // cancelHyperspaceCountdown()
-static JSValue PlayerShipCancelHyperspaceCountdown(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipCancelHyperspaceCountdown(JSContext* context,
+                                                   JSValueConst /*oojsThis*/,
+                                                   int /*argc*/,
+                                                   JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
 
   bool cancelled = false;
   if ((player != nullptr ? player->hasHyperspaceMotor() : false) &&
-      (player != nullptr ? player->status() : OOEntityStatus{}) ==
-          OOEntityStatus::kWitchspaceCountdown) {
+      (player != nullptr ? player->status() : oo::EntityStatus{}) ==
+          oo::EntityStatus::kWitchspaceCountdown) {
     if (player != nullptr) player->cancelWitchspaceCountdown();
     if (player != nullptr) player->setJumpType(false);
     cancelled = true;
@@ -1922,7 +2014,9 @@ static JSValue PlayerShipCancelHyperspaceCountdown(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue PlayerShipBeginGalacticHyperspaceCountdown(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipBeginGalacticHyperspaceCountdown(
+    JSContext* context, JSValueConst /*oojsThis*/, int argc,
+    JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1945,13 +2039,13 @@ static JSValue PlayerShipBeginGalacticHyperspaceCountdown(OOJS_NATIVE_ARGS) {
   }
   if ((player != nullptr ? player->hasEquipmentItemProviding("EQ_GAL_DRIVE")
                          : false) &&
-      (player != nullptr ? player->status() : OOEntityStatus{}) ==
-          OOEntityStatus::kInFlight &&
+      (player != nullptr ? player->status() : oo::EntityStatus{}) ==
+          oo::EntityStatus::kInFlight &&
       (player != nullptr ? player->witchJumpChecklist(true) : false)) {
     if (player != nullptr) player->setJumpType(true);
     if (player != nullptr) player->setWitchspaceCountdown(witchspaceSpinUpTime);
     if (player != nullptr)
-      player->setStatus(OOEntityStatus::kWitchspaceCountdown);
+      player->setStatus(oo::EntityStatus::kWitchspaceCountdown);
     if (player != nullptr) player->playGalacticHyperspace();
     // say it!
     if (UNIVERSE != nullptr)
@@ -1966,7 +2060,10 @@ static JSValue PlayerShipBeginGalacticHyperspaceCountdown(OOJS_NATIVE_ARGS) {
 }
 
 // setMultiFunctionDisplay(index,key)
-static JSValue PlayerShipSetMultiFunctionDisplay(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipSetMultiFunctionDisplay(JSContext* context,
+                                                 JSValueConst /*oojsThis*/,
+                                                 int argc,
+                                                 JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -1977,7 +2074,7 @@ static JSValue PlayerShipSetMultiFunctionDisplay(OOJS_NATIVE_ARGS) {
   if (argc > 0) {
     if (JS_ToUint32(context, &index, OOJS_ARGV[0]) != 0) {
       OOJSReportBadArguments(context, "PlayerShip", "setMultiFunctionDisplay",
-                             MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                             std::min(argc, 1), OOJS_ARGV, std::nullopt,
                              "number (index) [, string (key)]");
       return OOJSNativeFailure(context);
     }
@@ -1996,7 +2093,10 @@ static JSValue PlayerShipSetMultiFunctionDisplay(OOJS_NATIVE_ARGS) {
 }
 
 // setMultiFunctionText(key,value)
-static JSValue PlayerShipSetMultiFunctionText(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipSetMultiFunctionText(JSContext* context,
+                                              JSValueConst /*oojsThis*/,
+                                              int argc,
+                                              JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -2009,14 +2109,14 @@ static JSValue PlayerShipSetMultiFunctionText(OOJS_NATIVE_ARGS) {
   }
   if (!key.has_value()) {
     OOJSReportBadArguments(context, "PlayerShip", "setMultiFunctionText",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (key) [, string (text)]");
     return OOJSNativeFailure(context);
   }
   if (argc > 1) {
     value = OOStringFromJSValue(context, OOJS_ARGV[1]);
   }
-  if (argc > 2 && EXPECT_NOT((reflow = JS_ToBool(context, OOJS_ARGV[2])) < 0)) {
+  if (argc > 2 && ((reflow = JS_ToBool(context, OOJS_ARGV[2])) < 0)) {
     OOJSReportBadArguments(context, "setMultiFunctionText", "reflow", argc,
                            OOJS_ARGV, std::nullopt, "boolean");
     return OOJSNativeFailure(context);
@@ -2036,7 +2136,9 @@ static JSValue PlayerShipSetMultiFunctionText(OOJS_NATIVE_ARGS) {
 }
 
 // setPrimedEquipment(key, [noMessage])
-static JSValue PlayerShipSetPrimedEquipment(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipSetPrimedEquipment(JSContext* context,
+                                            JSValueConst /*oojsThis*/, int argc,
+                                            JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -2048,14 +2150,14 @@ static JSValue PlayerShipSetPrimedEquipment(OOJS_NATIVE_ARGS) {
   }
   if (!key.has_value()) {
     OOJSReportBadArguments(context, "PlayerShip", "setPrimedEquipment",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (key)");
     return OOJSNativeFailure(context);
   }
-  if (argc > 1 &&
-      EXPECT_NOT((showMsg = JS_ToBool(context, OOJS_ARGV[1])) < 0)) {
+  if (argc > 1 && ((showMsg = JS_ToBool(context, OOJS_ARGV[1])) < 0)) {
     OOJSReportBadArguments(context, "PlayerShip", "setPrimedEquipment",
-                           MIN(argc, 2), OOJS_ARGV, std::nullopt, "boolean");
+                           std::min(argc, 2), OOJS_ARGV, std::nullopt,
+                           "boolean");
     return OOJSNativeFailure(context);
   }
 
@@ -2069,7 +2171,9 @@ static JSValue PlayerShipSetPrimedEquipment(OOJS_NATIVE_ARGS) {
 }
 
 // setCustomHUDDial(key,value)
-static JSValue PlayerShipSetCustomHUDDial(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipSetCustomHUDDial(JSContext* context,
+                                          JSValueConst /*oojsThis*/, int argc,
+                                          JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -2081,7 +2185,7 @@ static JSValue PlayerShipSetCustomHUDDial(OOJS_NATIVE_ARGS) {
   }
   if (!key.has_value()) {
     OOJSReportBadArguments(context, "PlayerShip", "setCustomHUDDial",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (key), value]");
     return OOJSNativeFailure(context);
   }
@@ -2098,7 +2202,9 @@ static JSValue PlayerShipSetCustomHUDDial(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue PlayerShipHideHUDSelector(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipHideHUDSelector(JSContext* context,
+                                         JSValueConst /*oojsThis*/, int argc,
+                                         JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -2109,7 +2215,7 @@ static JSValue PlayerShipHideHUDSelector(OOJS_NATIVE_ARGS) {
   }
   if (!key.has_value()) {
     OOJSReportBadArguments(context, "PlayerShip", "hideHUDSelector",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (selector)");
     return OOJSNativeFailure(context);
   }
@@ -2121,7 +2227,9 @@ static JSValue PlayerShipHideHUDSelector(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue PlayerShipShowHUDSelector(OOJS_NATIVE_ARGS) {
+static JSValue PlayerShipShowHUDSelector(JSContext* context,
+                                         JSValueConst /*oojsThis*/, int argc,
+                                         JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -2132,7 +2240,7 @@ static JSValue PlayerShipShowHUDSelector(OOJS_NATIVE_ARGS) {
   }
   if (!key.has_value()) {
     OOJSReportBadArguments(context, "PlayerShip", "hideHUDSelector",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (selector)");
     return OOJSNativeFailure(context);
   }
@@ -2145,11 +2253,11 @@ static JSValue PlayerShipShowHUDSelector(OOJS_NATIVE_ARGS) {
 }
 
 static bool ValidateContracts(JSContext* context, int argc, JSValueConst* argv,
-                              bool isCargo, OOSystemID* start,
-                              OOSystemID* destination, double* eta, double* fee,
-                              double* premium, const std::string& functionName,
-                              unsigned* risk) {
-  OOJS_PROFILE_ENTER
+                              bool isCargo, oo::SystemID* start,
+                              oo::SystemID* destination, double* eta,
+                              double* fee, double* premium,
+                              const std::string& functionName, unsigned* risk) {
+  OOJS_PROFILE_SCOPE();
 
   OOCParameterAssert(context != nullptr && argv != nullptr &&
                      start != nullptr && destination != nullptr &&
@@ -2161,20 +2269,20 @@ static bool ValidateContracts(JSContext* context, int argc, JSValueConst* argv,
   int32_t iValue;
 
   if (!OOJSValueToInt32(context, argv[offset + 0], &iValue) || iValue < 0 ||
-      iValue > kOOMaximumSystemID) {
+      iValue > oo::kMaximumSystemID) {
     OOJSReportBadArguments(context, "PlayerShip", functionName, 1,
                            &argv[offset + 0], std::nullopt, "system ID");
     return false;
   }
-  *start = iValue;
+  *start = static_cast<oo::SystemID>(iValue);
 
   if (!OOJSValueToInt32(context, argv[offset + 1], &iValue) || iValue < 0 ||
-      iValue > kOOMaximumSystemID) {
+      iValue > oo::kMaximumSystemID) {
     OOJSReportBadArguments(context, "PlayerShip", functionName, 1,
                            &argv[offset + 1], std::nullopt, "system ID");
     return false;
   }
-  *destination = iValue;
+  *destination = static_cast<oo::SystemID>(iValue);
 
   if (JS_ToFloat64(context, &fValue, argv[offset + 2]) != 0 ||
       !isfinite(fValue) ||
@@ -2214,6 +2322,4 @@ static bool ValidateContracts(JSContext* context, int argc, JSValueConst* argv,
   }
 
   return true;
-
-  OOJS_PROFILE_EXIT
 }

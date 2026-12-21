@@ -24,27 +24,30 @@ MA 02110-1301, USA.
 
 #include "DustEntity.h"
 
+#include "DebugFlags.h"
+#include "GraphicsResetManager.h"
+#include "MacroOpenGL.h"
+#include "Maths.h"
 #include "MyOpenGLView.h"
-#include "OODebugFlags.h"
-#include "OOGraphicsResetManager.h"
-#include "OOMacroOpenGL.h"
-#include "OOMaths.h"
 #include "Universe.h"
 #include "oofnd/Process.hpp"
 
 #if OO_SHADERS
-#include "OOShaderProgram.h"
-#include "OOShaderUniform.h"
-#include "OOShaderUniformMethodType.h"
+#include "ShaderProgram.h"
+#include "ShaderUniform.h"
+#include "ShaderUniformMethodType.h"
 #endif
 
 #include <cstring>
 #include <format>
+#include <memory>
+#include <string>
+#include <utility>
 
 #include "PlayerEntity.h"
 
-#define FAR_PLANE (DUST_SCALE * 0.50f)
-#define NEAR_PLANE (DUST_SCALE * 0.25f)
+constexpr auto FAR_PLANE = (DUST_SCALE * 0.50f);
+constexpr auto NEAR_PLANE = (DUST_SCALE * 0.25f);
 
 #if OO_SHADERS
 constexpr int kShaderModeOff = 0;
@@ -59,12 +62,13 @@ constexpr int kShaderModeUnknown = kShaderModeOn + 1;
 */
 namespace {
 
-void DustWarpVectorBinding(oo::Object* target, OOShaderBindingValue& outValue) {
+void DustWarpVectorBinding(oo::Object* target,
+                           oo::ShaderBindingValue& outValue) {
   outValue.v = static_cast<DustEntity*>(target)->warpVector();
 }
 
 void DustOffsetPlayerPositionBinding(oo::Object* target,
-                                     OOShaderBindingValue& outValue) {
+                                     oo::ShaderBindingValue& outValue) {
   outValue.v = static_cast<DustEntity*>(target)->offsetPlayerPosition();
 }
 
@@ -72,7 +76,7 @@ void DustOffsetPlayerPositionBinding(oo::Object* target,
 #endif
 
 DustEntity::~DustEntity() {
-  OOGraphicsResetManager::sharedManager()->unregisterCxxClient(this);
+  oo::GraphicsResetManager::sharedManager()->unregisterCxxClient(this);
 }
 
 void DustEntity::init() {
@@ -90,8 +94,8 @@ void DustEntity::init() {
     vertices[vi].z = (ranrot_rand() % DUST_SCALE) - DUST_SCALE / 2;
 
     // Set up element index array for warp mode.
-    indices[vi * 2] = vi;
-    indices[vi * 2 + 1] = vi + DUST_N_PARTICLES;
+    indices[vi * 2] = static_cast<GLushort>(vi);
+    indices[vi * 2 + 1] = static_cast<GLushort>(vi + DUST_N_PARTICLES);
 
 #if OO_SHADERS
     vertices[vi + DUST_N_PARTICLES] = vertices[vi];
@@ -106,36 +110,36 @@ void DustEntity::init() {
 
   drawDust = !oo::process::hasArgument("-nodust");
 
-  dust_color = OOColor::colorWithRed(0.5, 1.0, 1.0, 1.0);
-  setStatus(OOEntityStatus::kActive);
+  dust_color = oo::Color::colorWithRed(0.5, 1.0, 1.0, 1.0);
+  setStatus(oo::EntityStatus::kActive);
 
-  hasPointSprites = OOOpenGLExtensionManager::sharedManager()->haveExtension(
+  hasPointSprites = oo::OpenGLExtensionManager::sharedManager()->haveExtension(
       "GL_ARB_point_sprite");
 
   if (hasPointSprites) {
-    texture = OOTexture::textureWithName(
+    texture = oo::Texture::textureWithName(
         "oolite-particle-dust.png", "Textures",
-        OOTextureFlags::kMinFilterMipMap | OOTextureFlags::kMagFilterLinear |
-            OOTextureFlags::kAlphaMask,
+        oo::TextureFlags::kMinFilterMipMap |
+            oo::TextureFlags::kMagFilterLinear | oo::TextureFlags::kAlphaMask,
         kOOTextureDefaultAnisotropy / 2.0, 0.0);
   }
 
   collision_radius = DUST_SCALE;  // for draw pass calculations
 
-  OOGraphicsResetManager::sharedManager()->registerCxxClient(this);
+  oo::GraphicsResetManager::sharedManager()->registerCxxClient(this);
 }
 
 // The destructor unregisters this from the graphics reset manager. The members
 // release the colour, texture, shader and uniforms.
 
-void DustEntity::setDustColor(OOColor* color) {
+void DustEntity::setDustColor(oo::Color* color) {
   dust_color = oo::share(color);
   // A message to a nil colour did nothing.
   if (dust_color != nullptr)
     dust_color->getRed(&color_fv[0], &color_fv[1], &color_fv[2], &color_fv[3]);
 }
 
-OOColor* DustEntity::dustColor() { return dust_color.get(); }
+oo::Color* DustEntity::dustColor() { return dust_color.get(); }
 
 bool DustEntity::canCollide() { return false; }
 
@@ -143,17 +147,18 @@ void DustEntity::updateCameraRelativePosition() {
   HPVector c_pos =
       (PLAYER != nullptr ? PLAYER->viewpointPosition() : HPVector{});
   cameraRelativePosition =
-      make_vector(static_cast<OOScalar>(-fmod(c_pos.x, DUST_SCALE)),
-                  static_cast<OOScalar>(-fmod(c_pos.y, DUST_SCALE)),
-                  static_cast<OOScalar>(-fmod(c_pos.z, DUST_SCALE)));
+      make_vector(static_cast<oo::Scalar>(-fmod(c_pos.x, DUST_SCALE)),
+                  static_cast<oo::Scalar>(-fmod(c_pos.y, DUST_SCALE)),
+                  static_cast<oo::Scalar>(-fmod(c_pos.z, DUST_SCALE)));
 }
 
-void DustEntity::update(OOTimeDelta /*delta_t*/) {
+void DustEntity::update(oo::TimeDelta /*delta_t*/) {
   // [self setPosition:position];
   zero_distance = 0.0;
 
 #if OO_SHADERS
-  if (EXPECT_NOT(shaderMode == kShaderModeUnknown)) checkShaderMode();
+  if (shaderMode == kShaderModeUnknown) [[unlikely]]
+    checkShaderMode();
 
   // Shader takes care of repositioning.
   if (shaderMode == kShaderModeOn) return;
@@ -178,7 +183,7 @@ void DustEntity::update(OOTimeDelta /*delta_t*/) {
 }
 
 #if OO_SHADERS
-OOShaderProgram* DustEntity::getShader() {
+oo::ShaderProgram* DustEntity::getShader() {
   if (shader == nullptr) {
     std::string prefix = std::format(
         "#define OODUST_SCALE_MAX    (float({:g}))\n"
@@ -189,24 +194,25 @@ OOShaderProgram* DustEntity::getShader() {
 
     // Reuse tangent attribute ID for "warpiness", as we don't need a tangent.
     oo::PList::Dict attributes;
-    attributes["aWarpiness"] =
-        oo::PList::signedInteger(kTangentAttributeIndex);  // +numberWithInt:
+    // +numberWithInt:
+    attributes["aWarpiness"] = oo::PList::signedInteger(kTangentAttributeIndex);
 
-    shader = OOShaderProgram::shaderProgramWithVertexShaderName(
+    shader = oo::ShaderProgram::shaderProgramWithVertexShaderName(
         "oolite-dust.vertex", "oolite-dust.fragment",
         std::optional<std::string>(std::move(prefix)),
         oo::PList(std::move(attributes)));
 
     uniforms.clear();
-    std::shared_ptr<OOShaderUniform> uWarp = OOShaderUniform::initWithName(
+    std::shared_ptr<oo::ShaderUniform> uWarp = oo::ShaderUniform::initWithName(
         "uWarp", shader.get(), this, "warpVector",
-        kOOShaderUniformTypeVector,  // -warpVector's return type
-        DustWarpVectorBinding, OOUniformConvertOptions::kNone);
-    std::shared_ptr<OOShaderUniform> uOffsetPlayerPosition =
-        OOShaderUniform::initWithName(
+        oo::kShaderUniformTypeVector,  // -warpVector's return type
+        DustWarpVectorBinding, oo::UniformConvertOptions::kNone);
+    std::shared_ptr<oo::ShaderUniform> uOffsetPlayerPosition =
+        oo::ShaderUniform::initWithName(
             "uOffsetPlayerPosition", shader.get(), this, "offsetPlayerPosition",
-            kOOShaderUniformTypeVector,  // -offsetPlayerPosition's return type
-            DustOffsetPlayerPositionBinding, OOUniformConvertOptions::kNone);
+            // -offsetPlayerPosition's return type
+            oo::kShaderUniformTypeVector, DustOffsetPlayerPositionBinding,
+            oo::UniformConvertOptions::kNone);
 
     uniforms.push_back(uWarp);
     uniforms.push_back(uOffsetPlayerPosition);
@@ -219,9 +225,10 @@ Vector DustEntity::offsetPlayerPosition() {
   // used as shader uniform, so needs to be low precision
   HPVector c_pos =
       (PLAYER != nullptr ? PLAYER->viewpointPosition() : HPVector{});
-  Vector offset = make_vector(static_cast<OOScalar>(fmod(c_pos.x, DUST_SCALE)),
-                              static_cast<OOScalar>(fmod(c_pos.y, DUST_SCALE)),
-                              static_cast<OOScalar>(fmod(c_pos.z, DUST_SCALE)));
+  Vector offset =
+      make_vector(static_cast<oo::Scalar>(fmod(c_pos.x, DUST_SCALE)),
+                  static_cast<oo::Scalar>(fmod(c_pos.y, DUST_SCALE)),
+                  static_cast<oo::Scalar>(fmod(c_pos.z, DUST_SCALE)));
   return vector_subtract(
       offset,
       make_vector(DUST_SCALE * 0.5f, DUST_SCALE * 0.5f, DUST_SCALE * 0.5f));
@@ -229,9 +236,10 @@ Vector DustEntity::offsetPlayerPosition() {
 
 void DustEntity::checkShaderMode() {
   shaderMode = kShaderModeOff;
-  if ((UNIVERSE != nullptr ? UNIVERSE->getDetailLevel() : OOGraphicsDetail{}) >=
-      OOGraphicsDetail::kShaders) {
-    if (OOOpenGLExtensionManager::sharedManager()->useDustShader()) {
+  if ((UNIVERSE != nullptr
+           ? UNIVERSE->getDetailLevel()
+           : oo::GraphicsDetail{}) >= oo::GraphicsDetail::kShaders) {
+    if (oo::OpenGLExtensionManager::sharedManager()->useDustShader()) {
       shaderMode = kShaderModeOn;
     }
   }
@@ -254,28 +262,29 @@ void DustEntity::drawImmediate(bool /*immediate*/, bool translucent) {
   assert(player != nullptr);
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kNoDust)) return;
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kNoDust)) return;
 #endif
 
 #if OO_SHADERS
-  if (EXPECT_NOT(shaderMode == kShaderModeUnknown)) checkShaderMode();
+  if (shaderMode == kShaderModeUnknown) [[unlikely]]
+    checkShaderMode();
   bool useShader = (shaderMode == kShaderModeOn);
 #endif
 
   GLfloat* fogcolor =
       (UNIVERSE != nullptr ? UNIVERSE->getSkyClearColor() : nullptr);
-  float idealDustSize =
+  float idealDustSize = static_cast<float>(
       (UNIVERSE != nullptr && UNIVERSE->getGameView() != nullptr
            ? UNIVERSE->getGameView()->getViewSize()
            : NSSize{})
           .width /
-      800.0f;
+      800.0f);
 
   bool warp_stars = (player != nullptr ? player->atHyperspeed() : false);
   float dustIntensity;
 
   OO_ENTER_OPENGL();
-  OOSetOpenGLState(OOOpenGLStateID::kOpaque);
+  OOSetOpenGLState(oo::OpenGLStateID::kOpaque);
   OOGL(glDisableClientState(GL_NORMAL_ARRAY));
 
   if (!warp_stars) {
@@ -283,18 +292,19 @@ void DustEntity::drawImmediate(bool /*immediate*/, bool translucent) {
     float dustPointSize = ceil(idealDustSize);
     if (dustPointSize < 1.0f) dustPointSize = 1.0f;
     OOGL(GLScaledPointSize(dustPointSize));
-    dustIntensity = OOClamp_0_1_f(idealDustSize / dustPointSize);
+    dustIntensity = oo::Clamp_0_1_f(idealDustSize / dustPointSize);
   } else {
     // Draw lines.
     float idealLineSize = idealDustSize * 0.5f;
     float dustLineSize = ceil(idealLineSize);
     if (dustLineSize < 1.0f) dustLineSize = 1.0f;
     GLScaledLineWidth(dustLineSize);
-    dustIntensity = OOClamp_0_1_f(idealLineSize / dustLineSize);
+    dustIntensity = oo::Clamp_0_1_f(idealLineSize / dustLineSize);
   }
   if (fogcolor[3] > 0.0) {
     // fade out dust when entering atmosphere (issue #100)
-    dustIntensity = OOClamp_0_1_f(dustIntensity - (fogcolor[3] * 3.0));
+    dustIntensity = oo::Clamp_0_1_f(
+        static_cast<float>(dustIntensity - (fogcolor[3] * 3.0)));
   }
 
   if (dustIntensity > 0.0) {
@@ -308,11 +318,14 @@ void DustEntity::drawImmediate(bool /*immediate*/, bool translucent) {
 #if OO_SHADERS
     if (useShader) {
       // A message to a nil program did nothing.
-      OOShaderProgram* program = getShader();
+      oo::ShaderProgram* program = getShader();
       if (program != nullptr) program->apply();
       // A message to a nil uniform (the initialiser answered nil) did nothing.
-      for (const std::shared_ptr<OOShaderUniform>& uniform : uniforms)
-        if (uniform != nullptr) uniform->apply();
+      for (const std::shared_ptr<oo::ShaderUniform>& uniform : uniforms) {
+        if (uniform != nullptr) {
+          uniform->apply();
+        }
+      }
     } else
 #endif
     {
@@ -355,7 +368,6 @@ void DustEntity::drawImmediate(bool /*immediate*/, bool translucent) {
       }
 #endif
       OOGL(glEnable(GL_TEXTURE_2D));
-
     } else {
       if (hasPointSprites) {
 #if OO_SHADERS
@@ -381,7 +393,7 @@ void DustEntity::drawImmediate(bool /*immediate*/, bool translucent) {
     // reapply normal conditions
 #if OO_SHADERS
     if (useShader) {
-      OOShaderProgram::applyNone();
+      oo::ShaderProgram::applyNone();
     } else
 #endif
     {
@@ -395,7 +407,7 @@ void DustEntity::drawImmediate(bool /*immediate*/, bool translucent) {
   OOGL(glEnableClientState(GL_NORMAL_ARRAY));
 
   OOVerifyOpenGLState();
-  OOCheckOpenGLErrors([&]() -> std::string {
+  oo::CheckOpenGLErrors([&]() -> std::string {
     return "DustEntity after drawing " + oo::EntityDescription(this);
   });
 }

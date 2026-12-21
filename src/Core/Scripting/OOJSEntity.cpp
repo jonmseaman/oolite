@@ -53,8 +53,8 @@ static JSValue EntityDumpState(OOJS_NATIVE_ARGS);
 
 static JSClassDef sEntityClass = {
     .class_name = "Entity",
-    .finalizer =
-        OOJSCxxObjectWrapperFinalize,  // the slot holds an OOJSEntityHolder
+    // the slot holds an OOJSEntityHolder
+    .finalizer = OOJSCxxObjectWrapperFinalize,
 };
 
 namespace {
@@ -170,7 +170,8 @@ std::optional<std::string> OOJSEntityHolder::jsDescription() {
   return (held != nullptr) ? held->jsDescription() : std::nullopt;
 }
 
-JSValue OOJSEntityToString(OOJS_NATIVE_ARGS) {
+JSValue OOJSEntityToString(JSContext* context, JSValueConst oojsThis,
+                           int /*argc*/, JSValueConst* /*oojsArgv*/) {
   return OOJSCxxObjectWrapperToString(context, OOJS_THIS, sEntityClassID);
 }
 
@@ -225,17 +226,17 @@ bool EntityFromArgumentList(JSContext* context,
                             const std::optional<std::string>& function,
                             int argc, JSValueConst* argv, Entity** outEntity,
                             int* outConsumed) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   // Sanity checks.
   if (outConsumed != nullptr) *outConsumed = 0;
-  if (EXPECT_NOT(argc == 0 || argv == nullptr || outEntity == nullptr)) {
+  if (argc == 0 || argv == nullptr || outEntity == nullptr) [[unlikely]] {
     OOLogGenericParameterError();
     return false;
   }
 
   // Get value, if possible.
-  if (EXPECT_NOT(!JSValueToEntity(context, argv[0], outEntity))) {
+  if (!JSValueToEntity(context, argv[0], outEntity)) [[unlikely]] {
     // Failed; report bad parameters, if given a class and function.
     if (scriptClass.has_value() && function.has_value()) {
       // The argument described as +stringWithJavaScriptParameters:count:1
@@ -252,8 +253,6 @@ bool EntityFromArgumentList(JSContext* context,
   // Success.
   if (outConsumed != nullptr) *outConsumed = 1;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 static JSValue EntityGetProperty(OOJS_GETTER_ARGS) {
@@ -262,7 +261,7 @@ static JSValue EntityGetProperty(OOJS_GETTER_ARGS) {
   Entity* cxxEntity = nullptr;
   Entity* result = nullptr;
 
-  if (EXPECT_NOT(!OOJSEntityGetEntity(context, thisObj, &cxxEntity)))
+  if (!OOJSEntityGetEntity(context, thisObj, &cxxEntity)) [[unlikely]]
     return JS_EXCEPTION;
   if (OOIsStaleEntity(cxxEntity)) {
     if (static_cast<EntityProperty>(magic) == EntityProperty::kIsValid)
@@ -298,8 +297,8 @@ static JSValue EntityGetProperty(OOJS_GETTER_ARGS) {
       return JS_NewFloat64(context, cxxEntity->getMass());
 
     case kOwner:
-      result = cxxEntity->ownerEntity();  // the owner's C++ entity (-owner
-                                          // answered its object)
+      // the owner's C++ entity (-owner answered its object)
+      result = cxxEntity->ownerEntity();
       if (result == cxxEntity) result = nullptr;
       break;
 
@@ -310,7 +309,8 @@ static JSValue EntityGetProperty(OOJS_GETTER_ARGS) {
       return JS_NewFloat64(context, cxxEntity->getMaxEnergy());
 
     case kIsValid:
-      return cxxEntity->status() == OOEntityStatus::kDead ? JS_FALSE : JS_TRUE;
+      return cxxEntity->status() == oo::EntityStatus::kDead ? JS_FALSE
+                                                            : JS_TRUE;
 
     case kIsInSpace:
       return OOJSValueFromBOOL(cxxEntity->isInSpace());
@@ -375,7 +375,7 @@ static JSValue EntitySetProperty(OOJS_SETTER_ARGS) {
   HPVector hpvValue;
   Quaternion qValue;
 
-  if (EXPECT_NOT(!OOJSEntityGetEntity(context, thisObj, &cxxEntity)))
+  if (!OOJSEntityGetEntity(context, thisObj, &cxxEntity)) [[unlikely]]
     return JS_EXCEPTION;
   if (OOIsStaleEntity(cxxEntity)) return JS_UNDEFINED;
   // The C++ members the properties call.
@@ -383,7 +383,9 @@ static JSValue EntitySetProperty(OOJS_SETTER_ARGS) {
   switch (static_cast<EntityProperty>(magic)) {
     using enum EntityProperty;
     case kPosition:
-      if (JSValueToHPVector(context, value, &hpvValue)) {
+      if (const std::optional<HPVector> converted =
+              JSValueToHPVector(context, value)) {
+        hpvValue = *converted;
         cxxEntity->setPosition(hpvValue);
         if (cxxEntity->getIsShip()) {
           if (oo::ToShip(cxxEntity) != nullptr)
@@ -396,7 +398,9 @@ static JSValue EntitySetProperty(OOJS_SETTER_ARGS) {
       break;
 
     case kOrientation:
-      if (JSValueToQuaternion(context, value, &qValue)) {
+      if (const std::optional<Quaternion> converted =
+              JSValueToQuaternion(context, value)) {
+        qValue = *converted;
         cxxEntity->setNormalOrientation(qValue);
         return JS_UNDEFINED;
       }
@@ -404,8 +408,8 @@ static JSValue EntitySetProperty(OOJS_SETTER_ARGS) {
 
     case kEnergy:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        fValue = OOClamp_0_max_d(fValue, cxxEntity->getMaxEnergy());
-        cxxEntity->setEnergy(fValue);
+        fValue = oo::Clamp_0_max_d(fValue, cxxEntity->getMaxEnergy());
+        cxxEntity->setEnergy(static_cast<GLfloat>(fValue));
         return JS_UNDEFINED;
       }
       JS_FreeValue(context, JS_GetException(context));
@@ -417,7 +421,7 @@ static JSValue EntitySetProperty(OOJS_SETTER_ARGS) {
           OOJSReportError(context, "entity.maxEnergy must be positive.");
           return JS_EXCEPTION;
         }
-        cxxEntity->setMaxEnergy(fValue);
+        cxxEntity->setMaxEnergy(static_cast<GLfloat>(fValue));
         return JS_UNDEFINED;
       }
       JS_FreeValue(context, JS_GetException(context));
@@ -425,13 +429,13 @@ static JSValue EntitySetProperty(OOJS_SETTER_ARGS) {
 
     case kScanClass:
       if (cxxEntity->getIsShip() && !cxxEntity->getIsPlayer()) {
-        OOScanClass newClass = OOScanClassFromJSValue(context, value);
-        if (newClass == OOScanClass::kNotSet ||
-            newClass == OOScanClass::kNoDraw ||
-            newClass == OOScanClass::kTarget ||
-            newClass == OOScanClass::kWormhole ||
-            newClass == OOScanClass::kPlayer ||
-            newClass == OOScanClass::kVisualEffect) {
+        oo::ScanClass newClass = OOScanClassFromJSValue(context, value);
+        if (newClass == oo::ScanClass::kNotSet ||
+            newClass == oo::ScanClass::kNoDraw ||
+            newClass == oo::ScanClass::kTarget ||
+            newClass == oo::ScanClass::kWormhole ||
+            newClass == oo::ScanClass::kPlayer ||
+            newClass == oo::ScanClass::kVisualEffect) {
           OOJSReportError(context,
                           "entity.scanClass cannot be set to that value.");
           return JS_EXCEPTION;
@@ -457,15 +461,14 @@ static JSValue EntitySetProperty(OOJS_SETTER_ARGS) {
 }
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-static JSValue EntityDumpState(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue EntityDumpState(JSContext* context, JSValueConst oojsThis,
+                               int /*argc*/, JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   Entity* thisEnt = nullptr;
   OOJSEntityGetEntity(context, OOJS_THIS, &thisEnt);
   if (thisEnt != nullptr) thisEnt->dumpState();  // the C++ member
 
   OOJS_RETURN_VOID;
-
-  OOJS_PROFILE_EXIT
 }
 #endif

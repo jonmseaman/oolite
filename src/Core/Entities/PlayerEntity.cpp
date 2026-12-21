@@ -27,11 +27,14 @@ MA 02110-1301, USA.
 #include <assert.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -40,52 +43,53 @@ MA 02110-1301, USA.
 #include <vector>
 
 #include "AI.h"
+#include "CacheManager.h"
 #include "CollisionRegion.h"
+#include "Color.h"
+#include "ConstToString.h"
+#include "Description.h"
+#include "EntityFilterPredicate.h"
+#include "EquipmentType.h"
+#include "FullScreenController.h"
 #include "GameController.h"
 #include "HeadUpDisplay.h"
+#include "JoystickManager.h"
+#include "LaserShotEntity.h"
+#include "Maths.h"
+#include "Mesh.h"
+#include "MusicController.h"
 #include "MyOpenGLView.h"
-#include "OOCacheManager.h"
-#include "OOColor.h"
 #include "OOConstToJSString.h"
-#include "OOConstToString.h"
-#include "OODescription.h"
-#include "OOEntityFilterPredicate.h"
-#include "OOEquipmentType.h"
-#include "OOFullScreenController.h"
 #include "OOJSEngineTimeManagement.h"
 #include "OOJSGuiScreenKeyDefinition.h"
 #include "OOJSInterfaceDefinition.h"
 #include "OOJSPlayerShip.h"
-#include "OOJoystickManager.h"
-#include "OOLaserShotEntity.h"
-#include "OOMaths.h"
-#include "OOMesh.h"
-#include "OOMusicController.h"
-#include "OOOXZManager.h"
-#include "OOOpenGLExtensionManager.h"
-#include "OOPListGameTypes.h"
-#include "OOPlanetEntity.h"
-#include "OOQuiriumCascadeEntity.h"
 #include "OOScriptTimer.h"
-#include "OOShipRegistry.h"
-#include "OOStringExpander.h"
-#include "OOStringParsing.h"
-#include "OOSunEntity.h"
-#include "OOSystemDescriptionManager.h"
-#include "OOTrumble.h"
 #include "OOVersion.h"
+#include "OXZManager.h"
+#include "OpenGLExtensionManager.h"
+#include "PListGameTypes.h"
+#include "PlanetEntity.h"
 #include "PlayerEntityContracts.h"
 #include "PlayerEntityLegacyScriptEngine.h"
 #include "PlayerEntityLoadSave.h"
 #include "PlayerEntityStickProfile.h"
 #include "ProxyPlayerEntity.h"
+#include "QuiriumCascadeEntity.h"
 #include "ResourceManager.h"
 #include "ShipEntityAI.h"
+#include "ShipRegistry.h"
 #include "StationEntity.h"
+#include "StringExpander.h"
+#include "StringParsing.h"
+#include "SunEntity.h"
+#include "SystemDescriptionManager.h"
+#include "Trumble.h"
 #include "Universe.h"
 #include "WormholeEntity.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/Defaults.hpp"
+#include "oofnd/Exception.hpp"
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/PListGet.hpp"
@@ -93,8 +97,7 @@ MA 02110-1301, USA.
 #include "oofnd/Process.hpp"
 #include "oofnd/ResourcePaths.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOAssert.h"
-#include "oofnd/objc/OOException.h"
+#include "oofnd/objc/Assert.h"
 
 static constexpr std::string_view PLAYER_DEFAULT_NAME = "Jameson";
 
@@ -130,12 +133,12 @@ NSPoint PointFromCoordinates(const oo::PList& coordinates) {
 Vector VectorForKey(const oo::PList& dict, std::string_view key,
                     Vector fallback = kZeroVector) {
   const oo::PList* value = dict.find(key);
-  return OOVectorFromPList(value, fallback);
+  return oo::VectorFromPList(value, fallback);
 }
 
 Quaternion QuaternionForKey(const oo::PList& dict, std::string_view key) {
   const oo::PList* value = dict.find(key);
-  return OOQuaternionFromPList(value, kIdentityQuaternion);
+  return oo::QuaternionFromPList(value, kIdentityQuaternion);
 }
 
 // -objectForKey: on a saved game: the value, or a null PList when absent.
@@ -175,9 +178,9 @@ unsigned char CoordinateAt(const std::vector<std::string>& tokens,
 // expanded is "". Exemplar: OOShipLibraryDescriptions.cpp ExpandCategoryKey.
 std::string ExpandKeyWithSeed(Random_Seed seed, const std::string& key,
                               const oo::PList::Dict& args) {
-  return OOExpandDescriptionString(
+  return oo::ExpandDescriptionString(
              seed, key, args.empty() ? oo::PList() : oo::PList(args),
-             oo::PList(), std::nullopt, OOExpandOptions::kKey)
+             oo::PList(), std::nullopt, oo::ExpandOptions::kKey)
       .value_or(std::string());
 }
 
@@ -203,7 +206,7 @@ std::size_t IndexOfGood(const std::vector<std::string>& goods,
 // in GNUstep (probed on gnustep-base: ties keep their order). They read the
 // market's C++ part; a null market answers as a nil one did (no name, 0).
 int marketSorterByName(const std::string& a, const std::string& b,
-                       OOCommodityMarket* market) {
+                       oo::CommodityMarket* market) {
   // (-compare: on a nil name: goods always have names)
   const std::optional<std::string> nameA =
       (market != nullptr) ? market->nameForGood(a) : std::nullopt;
@@ -214,7 +217,7 @@ int marketSorterByName(const std::string& a, const std::string& b,
 }
 
 int marketSorterByPrice(const std::string& a, const std::string& b,
-                        OOCommodityMarket* market) {
+                        oo::CommodityMarket* market) {
   int result = (market != nullptr)
                    ? static_cast<int>(market->priceForGood(a)) -
                          static_cast<int>(market->priceForGood(b))
@@ -223,7 +226,7 @@ int marketSorterByPrice(const std::string& a, const std::string& b,
 }
 
 int marketSorterByQuantity(const std::string& a, const std::string& b,
-                           OOCommodityMarket* market) {
+                           oo::CommodityMarket* market) {
   int result = (market != nullptr)
                    ? static_cast<int>(market->quantityForGood(a)) -
                          static_cast<int>(market->quantityForGood(b))
@@ -232,7 +235,7 @@ int marketSorterByQuantity(const std::string& a, const std::string& b,
 }
 
 int marketSorterByMassUnit(const std::string& a, const std::string& b,
-                           OOCommodityMarket* market) {
+                           oo::CommodityMarket* market) {
   int result = (market != nullptr)
                    ? static_cast<int>(market->massUnitForGood(a)) -
                          static_cast<int>(market->massUnitForGood(b))
@@ -265,10 +268,10 @@ int RoleFlagCount(const oo::PList::Dict& flags, const std::string& role) {
 
 // The recently visited systems as saved: an array of signed integers
 // (+numberWithInt:).
-oo::PList SystemListPList(const std::vector<OOSystemID>& systems) {
+oo::PList SystemListPList(const std::vector<oo::SystemID>& systems) {
   oo::PList::Array result;
   result.reserve(systems.size());
-  for (OOSystemID system : systems)
+  for (oo::SystemID system : systems)
     result.push_back(oo::PList::signedInteger(system));
   return oo::PList(std::move(result));
 }
@@ -288,12 +291,12 @@ std::vector<std::string> RowOf(const std::optional<std::string>& first,
 // An equipment-list row: [text, availability, colour], ending at the first nil
 // as arrayWithObjects: did.
 oo::PList EquipmentRow(const std::optional<std::string>& text, bool available,
-                       OOColor* color) {
+                       oo::Color* color) {
   oo::PList::Array row;
   if (text.has_value()) {
     row.push_back(oo::PList(*text));
     row.push_back(oo::PList(available));  // +numberWithBool:
-    if (color != nullptr) row.push_back(OOColorObjectNode(color));
+    if (color != nullptr) row.push_back(oo::ColorObjectNode(color));
   }
   return oo::PList(std::move(row));
 }
@@ -350,10 +353,11 @@ std::optional<std::string> OoliteInfoString(std::string_view key) {
   catch (...) {                                                               \
     const auto exception = oo::CurrentOOException();                          \
     if (!exception) throw; /* not an OOException: it goes on up, as before */ \
-    OO_LOG(                                                                   \
-        kOOLogException, "***** Exception during [{}] in {} : {} : {} *****", \
-        std::string_view(updateStage), std::string_view(__PRETTY_FUNCTION__), \
-        exception->name(), exception->reason());                              \
+    OO_LOG(oo::kLogException,                                                 \
+           "***** Exception during [{}] in {} : {} : {} *****",               \
+           std::string_view(updateStage),                                     \
+           std::string_view(__PRETTY_FUNCTION__), exception->name(),          \
+           exception->reason());                                              \
     throw;                                                                    \
   }                                                                           \
   }
@@ -370,10 +374,12 @@ std::optional<std::string> OoliteInfoString(std::string_view key) {
   } while (0);
 #endif
 
-#define VELOCITY_CLEANUP_MIN 2000.0f  // Minimum speed for "power braking".
-#define VELOCITY_CLEANUP_FULL \
-  5000.0f  // Speed at which full "power braking" factor is used.
-#define VELOCITY_CLEANUP_RATE 0.001f  // Factor for full "power braking".
+// Minimum speed for "power braking".
+constexpr float VELOCITY_CLEANUP_MIN = 2000.0f;
+// Speed at which full "power braking" factor is used.
+#define VELOCITY_CLEANUP_FULL 5000.0f
+// Factor for full "power braking".
+constexpr float VELOCITY_CLEANUP_RATE = 0.001f;
 
 /////////////////////////////////////////////////////////////////////
 
@@ -431,10 +437,10 @@ PlayerEntity::PlayerEntity() = default;
 PlayerEntity::~PlayerEntity() = default;
 
 PlayerEntity* PlayerEntity::sharedPlayer() {
-  if (EXPECT_NOT(gOOPlayer == nullptr)) {
+  if (gOOPlayer == nullptr) [[unlikely]] {
     // kept for the process: a heap std::shared_ptr that is never deleted
-    static std::shared_ptr<::ShipEntity>* gOOPlayerHolder =
-        nullptr;  // never deleted
+    // never deleted
+    static std::shared_ptr<::ShipEntity>* gOOPlayerHolder = nullptr;
     gOOPlayerHolder = new std::shared_ptr<::ShipEntity>(newPlayerObject());
     gOOPlayer = static_cast<PlayerEntity*>(gOOPlayerHolder->get());
   }
@@ -466,13 +472,13 @@ void PlayerEntity::deferredInit() {
   fov_delta = 2.0;  // multiply by 2 each second
 #endif
 
-  compassMode = OOCompassMode::kBasic;
+  compassMode = oo::CompassMode::kBasic;
 
   afterburnerSoundLooping = false;
 
   isPlayer = true;
 
-  setStatus(OOEntityStatus::kStartGame);
+  setStatus(oo::EntityStatus::kStartGame);
 
   int i;
   for (i = 0; i < PLAYER_MAX_MISSILES; i++) {
@@ -520,18 +526,23 @@ void PlayerEntity::willDealloc() {
   int i;
   for (i = 0; i < PLAYER_MAX_MISSILES; i++) missile_entity[i] = nullptr;
   for (i = 0; i < PLAYER_MAX_TRUMBLES; i++)
-    trumble[i] = std::shared_ptr<OOTrumble>();
+    trumble[i] = std::shared_ptr<oo::Trumble>();
 }
 
 /*	Members named for an ivar the player keeps (alertCondition, legalStatus,
    suppressTargetLost): the ship's virtual members answer with the getters.
 */
-OOAlertCondition PlayerEntity::alertCondition() { return getAlertCondition(); }
+oo::AlertCondition PlayerEntity::alertCondition() {
+  return getAlertCondition();
+}
+
 int PlayerEntity::legalStatus() { return getLegalStatus(); }
+
 void PlayerEntity::suppressTargetLost() { getSuppressTargetLost(); }
 
 // The player's JS class name.
 JSClassID PlayerEntity::jsClassID() { return JSPlayerShipClassID(); }
+
 std::optional<std::string> PlayerEntity::jsClassName() {
   return OOJSPlayerShipJSClassName();
 }
@@ -547,8 +558,8 @@ GLfloat PlayerEntity::baseMass() {
   if (sBaseMass <= 0.0) {
     // First call with initialised mass (in [UNIVERSE setUpInitialUniverse]) is
     // always to the cobra 3, even when starting with a savegame.
-    if (getMass() > 0.0)  // bootstrap the base mass.
-    {
+    if (getMass() > 0.0) {
+      // bootstrap the base mass.
       OO_LOG("fuelPrices", "Setting Cobra3 base mass to: {:.2f} ", getMass());
       sBaseMass = getMass();
     } else {
@@ -565,13 +576,14 @@ GLfloat PlayerEntity::baseMass() {
 }
 
 void PlayerEntity::unloadAllCargoPodsForType(const std::string& type,
-                                             ::OOCommodityMarket* manifest) {
-  std::ptrdiff_t i, cargoCount = cargo.size();
+                                             ::oo::CommodityMarket* manifest) {
+  std::ptrdiff_t i, cargoCount = static_cast<std::ptrdiff_t>(cargo.size());
   if (cargoCount == 0) return;
 
   // step through the cargo pods adding in the quantities
   for (i = cargoCount - 1; i >= 0; i--) {
-    ::ShipEntity* cargoItem = oo::ToShip(cargo[i].get());
+    ::ShipEntity* cargoItem =
+        oo::ToShip(cargo[static_cast<std::size_t>(i)].get());
     const std::optional<std::string> commodityType =
         (cargoItem != nullptr ? cargoItem->commodityType()
                               : std::optional<std::string>());
@@ -580,8 +592,8 @@ void PlayerEntity::unloadAllCargoPodsForType(const std::string& type,
         // transfer
         manifest->addQuantity(
             (cargoItem != nullptr ? cargoItem->commodityAmount() : 0), type);
-      } else  // undefined
-      {
+      } else {
+        // undefined
         OO_LOG("player.badCargoPod",
                "Cargo pod {} has bad commodity type, rejecting.",
                oo::EntityDescription(cargoItem));
@@ -593,18 +605,18 @@ void PlayerEntity::unloadAllCargoPodsForType(const std::string& type,
 }
 
 void PlayerEntity::unloadCargoPodsForType(const std::string& type,
-                                          OOCargoQuantity quantity) {
-  std::ptrdiff_t i, n_cargo = cargo.size();
+                                          oo::CargoQuantity quantity) {
+  std::ptrdiff_t i, n_cargo = static_cast<std::ptrdiff_t>(cargo.size());
   if (n_cargo == 0) return;
 
   ::ShipEntity* cargoItem = nullptr;
   std::optional<std::string> co_type;
-  OOCargoQuantity amount;
-  OOCargoQuantity cargoToGo = quantity;
+  oo::CargoQuantity amount;
+  oo::CargoQuantity cargoToGo = quantity;
 
   // step through the cargo pods removing pods or quantities
   for (i = n_cargo - 1; (i >= 0 && cargoToGo > 0); i--) {
-    cargoItem = oo::ToShip(cargo[i].get());
+    cargoItem = oo::ToShip(cargo[static_cast<std::size_t>(i)].get());
     co_type = (cargoItem != nullptr ? cargoItem->commodityType()
                                     : std::optional<std::string>());
     if (!co_type.has_value() || *co_type == type) {
@@ -619,8 +631,8 @@ void PlayerEntity::unloadCargoPodsForType(const std::string& type,
             cargoItem->setCommodity(*co_type, (amount - cargoToGo));
           cargoToGo = 0;
         }
-      } else  // undefined
-      {
+      } else {
+        // undefined
         OO_LOG("player.badCargoPod",
                "Cargo pod {} has bad commodity type (COMMODITY_UNDEFINED), "
                "rejecting.",
@@ -660,13 +672,13 @@ void PlayerEntity::unloadCargoPods() {
 // TODO: better feedback on the log as to why failing to create player cargo
 // pods causes a CTD?
 void PlayerEntity::createCargoPodWithType(const std::string& type,
-                                          OOCargoQuantity amount) {
+                                          oo::CargoQuantity amount) {
   std::shared_ptr<::ShipEntity> container =
       (UNIVERSE != nullptr ? UNIVERSE->newShipWithRole("1t-cargopod")
                            : nullptr);
   if (container) {
-    if (container != nullptr) container->setScanClass(OOScanClass::kCargo);
-    if (container != nullptr) container->setStatus(OOEntityStatus::kInHold);
+    if (container != nullptr) container->setScanClass(oo::ScanClass::kCargo);
+    if (container != nullptr) container->setStatus(oo::EntityStatus::kInHold);
     if (container != nullptr) container->setCommodity(type, amount);
     cargo.emplace_back(container);
     container.reset();
@@ -674,32 +686,32 @@ void PlayerEntity::createCargoPodWithType(const std::string& type,
     OO_LOG_ERR("player.loadCargoPods.noContainer", "{}",
                "couldn't create a container in [PlayerEntity loadCargoPods]");
     // throw an exception here...
-    OORaiseException(OOLITE_EXCEPTION_FATAL,
-                     "[PlayerEntity loadCargoPods] failed to create a "
-                     "container for cargo with role 'cargopod'");
+    oo::RaiseException(kOoliteExceptionFatal,
+                       "[PlayerEntity loadCargoPods] failed to create a "
+                       "container for cargo with role 'cargopod'");
   }
 }
 
 void PlayerEntity::loadCargoPodsForType(const std::string& type,
-                                        ::OOCommodityMarket* manifest) {
+                                        ::oo::CommodityMarket* manifest) {
   // load commodities from the ships manifest into individual cargo pods
   unsigned j;
 
-  OOCargoQuantity quantity = manifest->quantityForGood(type);
-  OOMassUnit units = manifest->massUnitForGood(type);
+  oo::CargoQuantity quantity = manifest->quantityForGood(type);
+  oo::MassUnit units = manifest->massUnitForGood(type);
 
   if (quantity > 0) {
-    if (units == OOMassUnit::kTons) {
+    if (units == oo::MassUnit::kTons) {
       // easy case
       for (j = 0; j < quantity; j++) {
         createCargoPodWithType(type, 1);  // or CTD if unsuccesful (!)
       }
       manifest->setQuantity(0, type);
     } else {
-      OOCargoQuantity podsRequiredForQuantity, amountToLoadInCargopod,
+      oo::CargoQuantity podsRequiredForQuantity, amountToLoadInCargopod,
           tmpQuantity;
       // reserve up to 1/2 ton of each commodity for the safe
-      if (units == OOMassUnit::kKilograms) {
+      if (units == oo::MassUnit::kKilograms) {
         if (quantity <= MAX_KILOGRAMS_IN_SAFE) {
           tmpQuantity = quantity;
           quantity = 0;
@@ -730,8 +742,8 @@ void PlayerEntity::loadCargoPodsForType(const std::string& type,
             // last pod gets the dregs. :)
             amountToLoadInCargopod = quantity;
           }
-          createCargoPodWithType(
-              type, amountToLoadInCargopod);  // or CTD if unsuccesful (!)
+          // or CTD if unsuccesful (!)
+          createCargoPodWithType(type, amountToLoadInCargopod);
           quantity -= amountToLoadInCargopod;
         }
         // adjust manifest for this commodity
@@ -742,17 +754,20 @@ void PlayerEntity::loadCargoPodsForType(const std::string& type,
 }
 
 void PlayerEntity::loadCargoPodsForType(const std::string& type,
-                                        OOCargoQuantity quantity) {
-  OOMassUnit unit =
+                                        oo::CargoQuantity quantity) {
+  oo::MassUnit unit =
       (shipCommodityData != nullptr ? shipCommodityData->massUnitForGood(type)
-                                    : OOMassUnit::kTons);
+                                    : oo::MassUnit::kTons);
 
   while (quantity) {
-    if (unit != OOMassUnit::kTons) {
-      int amount_per_container =
-          (unit == OOMassUnit::kKilograms) ? KILOGRAMS_PER_POD : GRAMS_PER_POD;
+    if (unit != oo::MassUnit::kTons) {
+      int amount_per_container = (unit == oo::MassUnit::kKilograms)
+                                     ? KILOGRAMS_PER_POD
+                                     : GRAMS_PER_POD;
       while (quantity > 0) {
-        int smaller_quantity = 1 + ((quantity - 1) % amount_per_container);
+        int smaller_quantity = static_cast<int>(
+            1 + ((quantity - 1) %
+                 static_cast<oo::CargoQuantity>(amount_per_container)));
         if (cargo.size() < maxAvailableCargoSpace()) {
           std::shared_ptr<::ShipEntity> container =
               (UNIVERSE != nullptr ? UNIVERSE->newShipWithRole("1t-cargopod")
@@ -761,30 +776,33 @@ void PlayerEntity::loadCargoPodsForType(const std::string& type,
             // the cargopod ship is just being set up. If ejected,  will call
             // UNIVERSE addEntity
             if (container != nullptr)
-              container->setStatus(OOEntityStatus::kInHold);
+              container->setStatus(oo::EntityStatus::kInHold);
             if (container != nullptr)
-              container->setScanClass(OOScanClass::kCargo);
+              container->setScanClass(oo::ScanClass::kCargo);
             if (container != nullptr)
-              container->setCommodity(type, smaller_quantity);
+              container->setCommodity(
+                  type, static_cast<oo::CargoQuantity>(smaller_quantity));
             cargo.emplace_back(container);
             container.reset();
           }
         } else {
           // try to squeeze any surplus, up to half a ton, in the manifest.
-          int amount = (shipCommodityData != nullptr
-                            ? shipCommodityData->quantityForGood(type)
-                            : 0) +
-                       smaller_quantity;
-          if (amount > MAX_GRAMS_IN_SAFE && unit == OOMassUnit::kGrams)
+          int amount = static_cast<int>(
+              (shipCommodityData != nullptr
+                   ? shipCommodityData->quantityForGood(type)
+                   : 0) +
+              static_cast<oo::CargoQuantity>(smaller_quantity));
+          if (amount > MAX_GRAMS_IN_SAFE && unit == oo::MassUnit::kGrams)
             amount = MAX_GRAMS_IN_SAFE;
           else if (amount > MAX_KILOGRAMS_IN_SAFE &&
-                   unit == OOMassUnit::kKilograms)
+                   unit == oo::MassUnit::kKilograms)
             amount = MAX_KILOGRAMS_IN_SAFE;
 
           if (shipCommodityData != nullptr)
-            shipCommodityData->setQuantity(amount, type);
+            shipCommodityData->setQuantity(
+                static_cast<oo::CargoQuantity>(amount), type);
         }
-        quantity -= smaller_quantity;
+        quantity -= static_cast<oo::CargoQuantity>(smaller_quantity);
       }
     } else {
       // put each ton in a separate container
@@ -797,9 +815,9 @@ void PlayerEntity::loadCargoPodsForType(const std::string& type,
             // the cargopod ship is just being set up. If ejected, will call
             // UNIVERSE addEntity
             if (container != nullptr)
-              container->setScanClass(OOScanClass::kCargo);
+              container->setScanClass(oo::ScanClass::kCargo);
             if (container != nullptr)
-              container->setStatus(OOEntityStatus::kInHold);
+              container->setStatus(oo::EntityStatus::kInHold);
             if (container != nullptr) container->setCommodity(type, 1);
             cargo.emplace_back(container);
             container.reset();
@@ -822,17 +840,17 @@ void PlayerEntity::loadCargoPods() {
   cargo_dump_time = 0;
 }
 
-::OOCommodityMarket* PlayerEntity::getShipCommodityData() {
+::oo::CommodityMarket* PlayerEntity::getShipCommodityData() {
   return shipCommodityData.get();
 }
 
-OOCreditsQuantity PlayerEntity::deciCredits() { return credits; }
+oo::CreditsQuantity PlayerEntity::deciCredits() { return credits; }
 
 int PlayerEntity::random_factor() { return market_rnd; }
 
 void PlayerEntity::setRandom_factor(int rf) { market_rnd = rf; }
 
-OOGalaxyID PlayerEntity::galaxyNumber() { return galaxy_number; }
+oo::GalaxyID PlayerEntity::galaxyNumber() { return galaxy_number; }
 
 NSPoint PlayerEntity::getGalaxy_coordinates() { return galaxy_coordinates; }
 
@@ -847,30 +865,32 @@ NSPoint PlayerEntity::getChart_centre_coordinates() {
   return chart_centre_coordinates;
 }
 
-OOScalar PlayerEntity::getChart_zoom() {
-  if (_missionBackgroundSpecial == OOGUIBackgroundSpecial::kShort ||
-      _missionBackgroundSpecial == OOGUIBackgroundSpecial::kShortAnaQuickest ||
-      _missionBackgroundSpecial == OOGUIBackgroundSpecial::kShortAnaShortest) {
+oo::Scalar PlayerEntity::getChart_zoom() {
+  if (_missionBackgroundSpecial == oo::GUIBackgroundSpecial::kShort ||
+      _missionBackgroundSpecial ==
+          oo::GUIBackgroundSpecial::kShortAnaQuickest ||
+      _missionBackgroundSpecial ==
+          oo::GUIBackgroundSpecial::kShortAnaShortest) {
     return 1.0;
-  } else if (_missionBackgroundSpecial == OOGUIBackgroundSpecial::kLong ||
+  } else if (_missionBackgroundSpecial == oo::GUIBackgroundSpecial::kLong ||
              _missionBackgroundSpecial ==
-                 OOGUIBackgroundSpecial::kLongAnaShortest ||
+                 oo::GUIBackgroundSpecial::kLongAnaShortest ||
              _missionBackgroundSpecial ==
-                 OOGUIBackgroundSpecial::kLongAnaQuickest) {
+                 oo::GUIBackgroundSpecial::kLongAnaQuickest) {
     return CHART_MAX_ZOOM;
-  } else if (_missionBackgroundSpecial == OOGUIBackgroundSpecial::kCustom ||
+  } else if (_missionBackgroundSpecial == oo::GUIBackgroundSpecial::kCustom ||
              _missionBackgroundSpecial ==
-                 OOGUIBackgroundSpecial::kCustomAnaQuickest ||
+                 oo::GUIBackgroundSpecial::kCustomAnaQuickest ||
              _missionBackgroundSpecial ==
-                 OOGUIBackgroundSpecial::kCustomAnaShortest) {
+                 oo::GUIBackgroundSpecial::kCustomAnaShortest) {
     return custom_chart_zoom;
   }
   return chart_zoom;
 }
 
-OOScalar PlayerEntity::getCustom_chart_zoom() { return custom_chart_zoom; }
+oo::Scalar PlayerEntity::getCustom_chart_zoom() { return custom_chart_zoom; }
 
-void PlayerEntity::setCustomChartZoom(OOScalar zoom) {
+void PlayerEntity::setCustomChartZoom(oo::Scalar zoom) {
   custom_chart_zoom = zoom;
 }
 
@@ -884,27 +904,31 @@ void PlayerEntity::setCustomChartCentre(NSPoint coords) {
 }
 
 NSPoint PlayerEntity::adjusted_chart_centre() {
-  NSPoint acc;        // adjusted chart centre
-  double scroll_pos;  // cursor coordinate at which we'd want to scoll chart in
-                      // the direction we're currently considering
-  double ecc;  // chart centre coordinate we'd want if the cursor was on the
-               // edge of the galaxy in the current direction
+  NSPoint acc;  // adjusted chart centre
+  // cursor coordinate at which we'd want to scoll chart in the direction we're
+  // currently considering
+  double scroll_pos;
+  // chart centre coordinate we'd want if the cursor was on the edge of the
+  // galaxy in the current direction
+  double ecc;
 
-  if (_missionBackgroundSpecial == OOGUIBackgroundSpecial::kShort ||
-      _missionBackgroundSpecial == OOGUIBackgroundSpecial::kShortAnaQuickest ||
-      _missionBackgroundSpecial == OOGUIBackgroundSpecial::kShortAnaShortest) {
+  if (_missionBackgroundSpecial == oo::GUIBackgroundSpecial::kShort ||
+      _missionBackgroundSpecial ==
+          oo::GUIBackgroundSpecial::kShortAnaQuickest ||
+      _missionBackgroundSpecial ==
+          oo::GUIBackgroundSpecial::kShortAnaShortest) {
     return galaxy_coordinates;
-  } else if (_missionBackgroundSpecial == OOGUIBackgroundSpecial::kLong ||
+  } else if (_missionBackgroundSpecial == oo::GUIBackgroundSpecial::kLong ||
              _missionBackgroundSpecial ==
-                 OOGUIBackgroundSpecial::kLongAnaQuickest ||
+                 oo::GUIBackgroundSpecial::kLongAnaQuickest ||
              _missionBackgroundSpecial ==
-                 OOGUIBackgroundSpecial::kLongAnaShortest) {
+                 oo::GUIBackgroundSpecial::kLongAnaShortest) {
     return NSMakePoint(128.0, 128.0);
-  } else if (_missionBackgroundSpecial == OOGUIBackgroundSpecial::kCustom ||
+  } else if (_missionBackgroundSpecial == oo::GUIBackgroundSpecial::kCustom ||
              _missionBackgroundSpecial ==
-                 OOGUIBackgroundSpecial::kCustomAnaQuickest ||
+                 oo::GUIBackgroundSpecial::kCustomAnaQuickest ||
              _missionBackgroundSpecial ==
-                 OOGUIBackgroundSpecial::kCustomAnaShortest) {
+                 oo::GUIBackgroundSpecial::kCustomAnaShortest) {
     return custom_chart_centre_coordinates;
   }
   // When fully zoomed in we want to centre chart on chart_centre_coordinates.
@@ -968,11 +992,11 @@ NSPoint PlayerEntity::adjusted_chart_centre() {
   return acc;
 }
 
-OORouteType PlayerEntity::ANAMode() { return ANA_mode; }
+oo::RouteType PlayerEntity::ANAMode() { return ANA_mode; }
 
-OOSystemID PlayerEntity::systemID() { return system_id; }
+oo::SystemID PlayerEntity::systemID() { return system_id; }
 
-void PlayerEntity::setSystemID(OOSystemID sid) {
+void PlayerEntity::setSystemID(oo::SystemID sid) {
   system_id = sid;
   galaxy_coordinates = PointFromCoordinates(
       ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr) != nullptr
@@ -983,18 +1007,18 @@ void PlayerEntity::setSystemID(OOSystemID sid) {
   target_chart_centre = chart_centre_coordinates;
 }
 
-OOSystemID PlayerEntity::previousSystemID() { return previous_system_id; }
+oo::SystemID PlayerEntity::previousSystemID() { return previous_system_id; }
 
-void PlayerEntity::setPreviousSystemID(OOSystemID sid) {
+void PlayerEntity::setPreviousSystemID(oo::SystemID sid) {
   previous_system_id = sid;
 }
 
 // Target, next-hop and info systems, the wormhole, the commander data
 // dictionary (save). (Sends to self are member calls.)
 
-OOSystemID PlayerEntity::targetSystemID() { return target_system_id; }
+oo::SystemID PlayerEntity::targetSystemID() { return target_system_id; }
 
-void PlayerEntity::setTargetSystemID(OOSystemID sid) {
+void PlayerEntity::setTargetSystemID(oo::SystemID sid) {
   target_system_id = sid;
   cursor_coordinates = PointFromCoordinates(
       ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr) != nullptr
@@ -1008,13 +1032,13 @@ void PlayerEntity::setTargetSystemID(OOSystemID sid) {
 }
 
 // just return target system id if no valid next hop
-OOSystemID PlayerEntity::nextHopTargetSystemID() {
+oo::SystemID PlayerEntity::nextHopTargetSystemID() {
   // not available if no ANA
   if (!hasEquipmentItemProviding("EQ_ADVANCED_NAVIGATIONAL_ARRAY")) {
     return target_system_id;
   }
   // not available if ANA is turned off
-  if (ANA_mode == OORouteType::kNone) {
+  if (ANA_mode == oo::RouteType::kNone) {
     return target_system_id;
   }
   // easy case
@@ -1030,21 +1054,21 @@ OOSystemID PlayerEntity::nextHopTargetSystemID() {
     return target_system_id;
   }
   const oo::PList* route = routeInfo.get<oo::PList::Array>("route");
-  return (route != nullptr) ? route->at<int>(1) : 0;
+  return (route != nullptr) ? static_cast<oo::SystemID>(route->at<int>(1)) : 0;
 }
 
-OOSystemID PlayerEntity::infoSystemID() { return info_system_id; }
+oo::SystemID PlayerEntity::infoSystemID() { return info_system_id; }
 
-void PlayerEntity::setInfoSystemID(OOSystemID sid, bool moveChart) {
+void PlayerEntity::setInfoSystemID(oo::SystemID sid, bool moveChart) {
   if (sid != info_system_id) {
-    OOSystemID old = info_system_id;
+    oo::SystemID old = info_system_id;
     info_system_id = sid;
     JSContext* context = OOJSAcquireContext();
     ShipScriptEvent(context, this, "infoSystemWillChange",
                     OOJSValueFromDouble(context, info_system_id),
                     OOJSValueFromDouble(context, old));
-    if (gui_screen == OOGUIScreenID::kLongRangeChart ||
-        gui_screen == OOGUIScreenID::kShortRangeChart) {
+    if (gui_screen == oo::GUIScreenID::kLongRangeChart ||
+        gui_screen == oo::GUIScreenID::kShortRangeChart) {
       if (moveChart) {
         target_chart_focus =
             ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr) !=
@@ -1054,7 +1078,7 @@ void PlayerEntity::setInfoSystemID(OOSystemID sid, bool moveChart) {
                  : NSMakePoint(0, 0));
       }
     } else {
-      if (gui_screen == OOGUIScreenID::kSystemData) {
+      if (gui_screen == oo::GUIScreenID::kSystemData) {
         setGuiToSystemDataScreenRefreshBackground(true);
       }
       if (moveChart) {
@@ -1077,7 +1101,7 @@ void PlayerEntity::setInfoSystemID(OOSystemID sid, bool moveChart) {
 }
 
 void PlayerEntity::nextInfoSystem() {
-  if (ANA_mode == OORouteType::kNone) {
+  if (ANA_mode == oo::RouteType::kNone) {
     setInfoSystemID(target_system_id, true);
     return;
   }
@@ -1094,7 +1118,8 @@ void PlayerEntity::nextInfoSystem() {
   for (i = 0; i < route->count(); i++) {
     if (route->at<int>(i) == info_system_id) {
       if (i + 1 < route->count()) {
-        setInfoSystemID(route->at<unsigned int>(i + 1), true);
+        setInfoSystemID(
+            static_cast<oo::SystemID>(route->at<unsigned int>(i + 1)), true);
         return;
       }
       break;
@@ -1105,7 +1130,7 @@ void PlayerEntity::nextInfoSystem() {
 }
 
 void PlayerEntity::previousInfoSystem() {
-  if (ANA_mode == OORouteType::kNone) {
+  if (ANA_mode == oo::RouteType::kNone) {
     setInfoSystemID(system_id, true);
     return;
   }
@@ -1122,7 +1147,8 @@ void PlayerEntity::previousInfoSystem() {
   for (i = 0; i < route->count(); i++) {
     if (route->at<int>(i) == info_system_id) {
       if (i > 0) {
-        setInfoSystemID(route->at<unsigned int>(i - 1), true);
+        setInfoSystemID(
+            static_cast<oo::SystemID>(route->at<unsigned int>(i - 1)), true);
         return;
       }
       break;
@@ -1221,16 +1247,18 @@ oo::PList PlayerEntity::commanderDataDictionary() {
       result["current_system_name"] = oo::PList(*systemName);
     const oo::PList systemData =
         (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList());
-    OOGovernmentID government =
-        systemData.get<int>(std::string(KEY_GOVERNMENT));
-    OOTechLevelID techlevel = systemData.get<int>(std::string(KEY_TECHLEVEL));
-    OOEconomyID economy = systemData.get<int>(std::string(KEY_ECONOMY));
+    oo::GovernmentID government =
+        static_cast<oo::GovernmentID>(systemData.get<int>(KEY_GOVERNMENT));
+    oo::TechLevelID techlevel =
+        static_cast<oo::TechLevelID>(systemData.get<int>(KEY_TECHLEVEL));
+    oo::EconomyID economy =
+        static_cast<oo::EconomyID>(systemData.get<int>(KEY_ECONOMY));
     result["current_system_government"] =
-        oo::PList::unsignedInteger(static_cast<unsigned short>(government));
+        oo::PList::unsignedInteger(static_cast<std::uint16_t>(government));
     result["current_system_techlevel"] =
         oo::PList::unsignedInteger(static_cast<std::size_t>(techlevel));
     result["current_system_economy"] =
-        oo::PList::unsignedInteger(static_cast<unsigned short>(economy));
+        oo::PList::unsignedInteger(static_cast<std::uint16_t>(economy));
   }
 
   if (const std::optional<std::string> value = commanderName())
@@ -1248,13 +1276,13 @@ oo::PList PlayerEntity::commanderDataDictionary() {
      to be good enough for anybody. Besides, we display credits with double
           precision anyway.
           -- Ahruman 2011-02-15
+  // oo_setFloat: was +numberWithDouble:
   */
-  result["credits"] = oo::PList(
-      static_cast<double>(credits));  // oo_setFloat: was +numberWithDouble:
-  result["fuel"] = oo::PList::unsignedInteger(static_cast<unsigned long>(fuel));
+  result["credits"] = oo::PList(static_cast<double>(credits));
+  result["fuel"] = oo::PList::unsignedInteger(static_cast<std::uint64_t>(fuel));
 
   result["galaxy_number"] =
-      oo::PList::signedInteger(static_cast<long>(galaxy_number));
+      oo::PList::signedInteger(static_cast<std::int64_t>(galaxy_number));
 
   result["weapons_online"] = oo::PList(weaponsOnline());
 
@@ -1286,12 +1314,13 @@ oo::PList PlayerEntity::commanderDataDictionary() {
   if (const std::optional<std::string> subentities = serializeShipSubEntities())
     result["subentities_status"] = oo::PList(*subentities);
   if (hud != nullptr && hud->nonlinearScanner()) {
+    // oo_setFloat:
     result["ship_scanner_zoom"] =
-        oo::PList(static_cast<double>(hud->scannerZoom()));  // oo_setFloat:
+        oo::PList(static_cast<double>(hud->scannerZoom()));
   }
 
-  result["max_cargo"] = oo::PList::signedInteger(
-      static_cast<long>(max_cargo + PASSENGER_BERTH_SPACE * max_passengers));
+  result["max_cargo"] = oo::PList::signedInteger(static_cast<std::int64_t>(
+      max_cargo + PASSENGER_BERTH_SPACE * max_passengers));
 
   result["shipCommodityData"] =
       (shipCommodityData != nullptr ? shipCommodityData->savePlayerAmounts()
@@ -1313,18 +1342,19 @@ oo::PList PlayerEntity::commanderDataDictionary() {
   }
   result["missile_roles"] = oo::PList(std::move(missileRoles));
 
-  result["missiles"] = oo::PList::signedInteger(static_cast<long>(missiles));
+  result["missiles"] =
+      oo::PList::signedInteger(static_cast<std::int64_t>(missiles));
 
   result["legal_status"] =
-      oo::PList::signedInteger(static_cast<long>(legalStatusValue));
+      oo::PList::signedInteger(static_cast<std::int64_t>(legalStatusValue));
   result["market_rnd"] =
-      oo::PList::signedInteger(static_cast<long>(market_rnd));
+      oo::PList::signedInteger(static_cast<std::int64_t>(market_rnd));
   result["ship_kills"] =
-      oo::PList::signedInteger(static_cast<long>(ship_kills));
+      oo::PList::signedInteger(static_cast<std::int64_t>(ship_kills));
 
   // ship depreciation
   result["ship_trade_in_factor"] =
-      oo::PList::signedInteger(static_cast<long>(ship_trade_in_factor));
+      oo::PList::signedInteger(static_cast<std::int64_t>(ship_trade_in_factor));
 
   // mission variables
   if (!mission_variables.isNull()) {
@@ -1337,13 +1367,13 @@ oo::PList PlayerEntity::commanderDataDictionary() {
     result["comm_log"] = oo::PList(oo::PList::Array(log->begin(), log->end()));
 
   result["entity_personality"] = oo::PList::unsignedInteger(
-      static_cast<unsigned long>(entity_personality));
+      static_cast<std::uint64_t>(entity_personality));
 
   // extra equipment flags
   oo::PList::Dict equipment;
   for (const std::string& eqDesc : equipmentKeys()) {
-    equipment[eqDesc] =
-        oo::PList::signedInteger(static_cast<long>(countEquipmentItem(eqDesc)));
+    equipment[eqDesc] = oo::PList::signedInteger(
+        static_cast<std::int64_t>(countEquipmentItem(eqDesc)));
   }
   if (!equipment.empty()) {
     result["extra_equipment"] = oo::PList(equipment);
@@ -1387,7 +1417,7 @@ oo::PList PlayerEntity::commanderDataDictionary() {
 
   // passengers
   result["max_passengers"] =
-      oo::PList::signedInteger(static_cast<long>(max_passengers));
+      oo::PList::signedInteger(static_cast<std::int64_t>(max_passengers));
   result["passengers"] = oo::PList(passengers);
   result["passenger_record"] = oo::PList(passenger_record);
 
@@ -1429,23 +1459,23 @@ oo::PList PlayerEntity::commanderDataDictionary() {
   if (const std::optional<std::string> value = shipDataKey())
     result["ship_desc"] = oo::PList(*value);
   if (const std::optional<std::string> value =
-          StringForKey(shipInfoDictionary(), std::string(KEY_NAME)))
+          StringForKey(shipInfoDictionary(), KEY_NAME))
     result["ship_name"] = oo::PList(*value);
 
   // custom view no.
   result["custom_view_index"] =
-      oo::PList::unsignedInteger(static_cast<unsigned long>(_customViewIndex));
+      oo::PList::unsignedInteger(static_cast<std::uint64_t>(_customViewIndex));
 
   // escape pod rescue time
-  result["escape_pod_rescue_time"] =
-      oo::PList(escapePodRescueTime());  // oo_setFloat:
+  // oo_setFloat:
+  result["escape_pod_rescue_time"] = oo::PList(escapePodRescueTime());
 
   // local market for main station
   ::StationEntity* mainStation =
       (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr);
-  OOCommodityMarket* mainStationMarket =
+  oo::CommodityMarket* mainStationMarket =
       (mainStation != nullptr ? mainStation->getLocalMarket()
-                              : static_cast<OOCommodityMarket*>(nullptr));
+                              : static_cast<oo::CommodityMarket*>(nullptr));
   if (mainStationMarket)
     result["localMarket"] = mainStationMarket->saveStationAmounts();
 
@@ -1507,9 +1537,9 @@ oo::PList PlayerEntity::commanderDataDictionary() {
   //	munge_checksum(galaxy_seed.a);	munge_checksum(galaxy_seed.b);
   // munge_checksum(galaxy_seed.c); 	munge_checksum(galaxy_seed.d);
   // munge_checksum(galaxy_seed.e);	munge_checksum(galaxy_seed.f);
-  munge_checksum(galaxy_coordinates.x);
-  munge_checksum(galaxy_coordinates.y);
-  munge_checksum(credits);
+  munge_checksum(static_cast<std::int64_t>(galaxy_coordinates.x));
+  munge_checksum(static_cast<std::int64_t>(galaxy_coordinates.y));
+  munge_checksum(static_cast<std::int64_t>(credits));
   munge_checksum(fuel);
   munge_checksum(max_cargo);
   munge_checksum(missiles);
@@ -1520,18 +1550,20 @@ oo::PList PlayerEntity::commanderDataDictionary() {
   if (!mission_variables.isNull()) {
     // the length of the dictionary's -description, as before (the same GNUstep
     // text)
-    munge_checksum(oo::str::length(oo::DescriptionOf(mission_variables)));
+    munge_checksum(static_cast<std::int64_t>(
+        oo::str::length(oo::DescriptionOf(mission_variables))));
   }
   // the equipment dictionary always existed: the length of its -description, as
   // above
-  munge_checksum(oo::str::length(oo::DescriptionOf(oo::PList(equipment))));
+  munge_checksum(static_cast<std::int64_t>(
+      oo::str::length(oo::DescriptionOf(oo::PList(equipment)))));
 
-  int final_checksum =
-      munge_checksum(oo::str::length(shipDataKey().value_or(std::string())));
+  int final_checksum = munge_checksum(static_cast<std::int64_t>(
+      oo::str::length(shipDataKey().value_or(std::string()))));
 
   // set checksum
   result["checksum"] =
-      oo::PList::signedInteger(static_cast<long>(final_checksum));
+      oo::PList::signedInteger(static_cast<std::int64_t>(final_checksum));
 
   return oo::PList(std::move(result));
 }
@@ -1585,7 +1617,7 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
   const std::optional<std::string> shipDataKey = this->shipDataKey();
   const oo::PList shipDict =
       shipDataKey.has_value()
-          ? OOShipRegistry::sharedRegistry()->shipInfoForKey(*shipDataKey)
+          ? oo::ShipRegistry::sharedRegistry()->shipInfoForKey(*shipDataKey)
           : oo::PList();
   if (shipDict.isNull()) return false;
   if (!setUpShipFromDictionary(shipDict)) return false;
@@ -1597,13 +1629,14 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
 
   // newer savegames use galaxy_id
   if (StringForKey(dict, "galaxy_id").has_value()) {
-    galaxy_number = dict.get<std::size_t>("galaxy_id");
+    galaxy_number =
+        static_cast<oo::GalaxyID>(dict.get<std::size_t>("galaxy_id"));
     if (galaxy_number >= OO_GALAXIES_AVAILABLE) {
       return false;
     }
     if (UNIVERSE != nullptr) UNIVERSE->setGalaxyTo(galaxy_number, true);
 
-    system_id = dict.get<int>("system_id");
+    system_id = static_cast<oo::SystemID>(dict.get<int>("system_id"));
     if (system_id < 0 || system_id >= OO_SYSTEMS_PER_GALAXY) {
       return false;
     }
@@ -1624,16 +1657,18 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
     chart_zoom = dict.get<float>("chart_zoom", 1.0);
     target_chart_zoom = chart_zoom;
     saved_chart_zoom = chart_zoom;
-    ANA_mode = static_cast<OORouteType>(
-        dict.get<int>("chart_ana_mode", oo::ToUnderlying(OORouteType::kNone)));
-    longRangeChartMode = static_cast<OOLongRangeChartMode>(
+    ANA_mode = static_cast<oo::RouteType>(dict.get<int>(
+        "chart_ana_mode", oo::ToUnderlying(oo::RouteType::kNone)));
+    longRangeChartMode = static_cast<oo::LongRangeChartMode>(
         dict.get<int>("chart_colour_mode",
-                      oo::ToUnderlying(OOLongRangeChartMode::kSunColor)));
-    if (longRangeChartMode == OOLongRangeChartMode::kUnknown)
-      longRangeChartMode = OOLongRangeChartMode::kSunColor;
+                      oo::ToUnderlying(oo::LongRangeChartMode::kSunColor)));
+    if (longRangeChartMode == oo::LongRangeChartMode::kUnknown)
+      longRangeChartMode = oo::LongRangeChartMode::kSunColor;
 
-    target_system_id = dict.get<int>("target_id", system_id);
-    previous_system_id = dict.get<int>("previous_system_id", system_id);
+    target_system_id =
+        static_cast<oo::SystemID>(dict.get<int>("target_id", system_id));
+    previous_system_id = static_cast<oo::SystemID>(
+        dict.get<int>("previous_system_id", system_id));
     info_system_id = target_system_id;
     coord_vals = CoordinateTokens(
         ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr) !=
@@ -1647,11 +1682,12 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
     chart_focus_coordinates = chart_centre_coordinates;
     target_chart_focus = chart_focus_coordinates;
 
-    found_system_id = dict.get<int>("found_system_id", -1);
-  } else
-  // compatibility for loading 1.80 savegames
-  {
-    galaxy_number = dict.get<std::size_t>("galaxy_number");
+    found_system_id =
+        static_cast<oo::SystemID>(dict.get<int>("found_system_id", -1));
+  } else {
+    // compatibility for loading 1.80 savegames
+    galaxy_number =
+        static_cast<oo::GalaxyID>(dict.get<std::size_t>("galaxy_number"));
 
     if (UNIVERSE != nullptr) UNIVERSE->setGalaxyTo(galaxy_number, true);
 
@@ -1665,7 +1701,7 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
     chart_zoom = 1.0;
     target_chart_zoom = 1.0;
     saved_chart_zoom = 1.0;
-    ANA_mode = OORouteType::kNone;
+    ANA_mode = oo::RouteType::kNone;
 
     const std::optional<std::string> keyStringValue =
         StringForKey(dict, "target_coordinates");
@@ -1751,8 +1787,8 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
   oo::PList::Dict equipment = (savedEquipment != nullptr)
                                   ? *savedEquipment->getIf<oo::PList::Dict>()
                                   : oo::PList::Dict();
-  const oo::PList one =
-      oo::PList::signedInteger(1);  // oo_setInteger:1 (+numberWithLong:)
+  // oo_setInteger:1 (+numberWithLong:)
+  const oo::PList one = oo::PList::signedInteger(1);
 
   // Equipment flags	(deprecated in favour of equipment dictionary, keep for
   // compatibility)
@@ -1768,16 +1804,16 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
 
   // Legacy energy unit type -> energy unit equipment item
   if (dict.get<bool>("has_energy_unit") &&
-      installedEnergyUnitType() == OOEnergyUnitType::kNone) {
-    OOEnergyUnitType eType = static_cast<OOEnergyUnitType>(dict.get<int>(
-        "energy_unit", oo::ToUnderlying(OOEnergyUnitType::kNormal)));
+      installedEnergyUnitType() == oo::EnergyUnitType::kNone) {
+    oo::EnergyUnitType eType = static_cast<oo::EnergyUnitType>(dict.get<int>(
+        "energy_unit", oo::ToUnderlying(oo::EnergyUnitType::kNormal)));
     switch (eType) {
       // look for NEU first!
-      case OOEnergyUnitType::kOldNaval:
+      case oo::EnergyUnitType::kOldNaval:
         equipment["EQ_NAVAL_ENERGY_UNIT"] = one;
         break;
 
-      case OOEnergyUnitType::kOldNormal:
+      case oo::EnergyUnitType::kOldNormal:
         equipment["EQ_ENERGY_UNIT"] = one;
         break;
 
@@ -1798,7 +1834,7 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
   const auto energyBomb = equipment.find("EQ_ENERGY_BOMB");
   if (energyBomb != equipment.end() &&
       oo::PListGet<bool>::from(&energyBomb->second, false) &&
-      OOEquipmentType::equipmentTypeWithIdentifier("EQ_ENERGY_BOMB").get() ==
+      oo::EquipmentType::equipmentTypeWithIdentifier("EQ_ENERGY_BOMB").get() ==
           nullptr) {
     energyBombCompensation = true;
     equipment.erase(energyBomb);
@@ -1808,24 +1844,23 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
   addEquipmentFromCollection(oo::PList(equipment));
   primedEquipment = eqScriptIndexForKey(
       StringForKey(dict, "primed_equipment")
-          .value_or(
-              ""));  // if key not found primedEquipment is set to primed-none
+          // if key not found primedEquipment is set to primed-none
+          .value_or(""));
 
   setFastEquipmentA(
       StringForKey(dict, "primed_equipment_a").value_or("EQ_CLOAKING_DEVICE"));
-  setFastEquipmentB(
-      StringForKey(dict, "primed_equipment_b")
-          .value_or("EQ_ENERGY_BOMB"));  // even though there isn't one, for
-                                         // compatibility.
+  setFastEquipmentB(StringForKey(dict, "primed_equipment_b")
+                        // even though there isn't one, for compatibility.
+                        .value_or("EQ_ENERGY_BOMB"));
 
   if (hasEquipmentItemProviding("EQ_ADVANCED_COMPASS"))
-    compassMode = OOCompassMode::kPlanet;
+    compassMode = oo::CompassMode::kPlanet;
   else
-    compassMode = OOCompassMode::kBasic;
+    compassMode = oo::CompassMode::kBasic;
   compassTarget.reset();
 
   // speech
-  isSpeechOn = static_cast<OOSpeechSettings>(dict.get<int>("speech_on"));
+  isSpeechOn = static_cast<oo::SpeechSettings>(dict.get<int>("speech_on"));
 #if OOLITE_ESPEAK
   voice_gender_m = dict.get<bool>("speech_gender", true);
   const std::optional<std::string> speechVoice =
@@ -1850,7 +1885,8 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
 
   // passengers and contracts
 
-  max_passengers = dict.get<int>("max_passengers", 0);
+  max_passengers =
+      static_cast<unsigned int>(dict.get<int>("max_passengers", 0));
   const oo::PList& savedPassengers = ValueForKey(dict, "passengers");
   passengers = savedPassengers.isArray()
                    ? *savedPassengers.getIf<oo::PList::Array>()
@@ -1869,22 +1905,21 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
   // iterate downwards; lets us remove invalid ones as we go
   for (std::ptrdiff_t i = static_cast<std::ptrdiff_t>(contracts.size()) - 1;
        i >= 0; i--) {
-    oo::PList contractInfo =
-        contracts[i].isDict() ? contracts[i] : oo::PList(oo::PList::Dict());
-    const oo::PList* cargoType = contractInfo.find(std::string(CARGO_KEY_TYPE));
+    oo::PList contractInfo = contracts[static_cast<std::size_t>(i)].isDict()
+                                 ? contracts[static_cast<std::size_t>(i)]
+                                 : oo::PList(oo::PList::Dict());
+    const oo::PList* cargoType = contractInfo.find(CARGO_KEY_TYPE);
     // if the trade good ID is an int
     if (cargoType != nullptr && cargoType->isNumber()) {
       // look it up, and replace with a string
-      std::size_t legacy_type =
-          contractInfo.get<std::size_t>(std::string(CARGO_KEY_TYPE));
+      std::size_t legacy_type = contractInfo.get<std::size_t>(CARGO_KEY_TYPE);
       (*contractInfo.getIf<oo::PList::Dict>())[std::string(CARGO_KEY_TYPE)] =
           oo::PList(
-              OOCommodities::legacyCommodityType(legacy_type).value_or(""));
-      contracts[i] = std::move(contractInfo);
+              oo::Commodities::legacyCommodityType(legacy_type).value_or(""));
+      contracts[static_cast<std::size_t>(i)] = std::move(contractInfo);
     } else {
       // -oo_stringForKey: (nil when absent)
-      const oo::PList* typeValue =
-          contractInfo.find(std::string(CARGO_KEY_TYPE));
+      const oo::PList* typeValue = contractInfo.find(CARGO_KEY_TYPE);
       const std::optional<std::string> new_type =
           (typeValue != nullptr && typeValue->isString())
               ? std::optional<std::string>(*typeValue->getIf<std::string>())
@@ -1926,11 +1961,11 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
           : std::nullopt;
 
   // mission destinations
-  const oo::PList legacyDestinations =
-      ValueForKey(dict, "missionDestinations");  // used only if an array
+  // used only if an array
+  const oo::PList legacyDestinations = ValueForKey(dict, "missionDestinations");
 
-  const oo::PList newDestinations =
-      ValueForKey(dict, "mission_destinations");  // used only if a dictionary
+  // used only if a dictionary
+  const oo::PList newDestinations = ValueForKey(dict, "mission_destinations");
   initialiseMissionDestinations(newDestinations, legacyDestinations);
 
   // shipyard
@@ -1980,11 +2015,13 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
     for (std::ptrdiff_t i = static_cast<std::ptrdiff_t>(passengers.size()) - 1;
          i >= max_passengers; i--) {
       const oo::PList* passengerName =
-          passengers[i].find(std::string(PASSENGER_KEY_NAME));
+          passengers[static_cast<std::size_t>(i)].find(PASSENGER_KEY_NAME);
       if (passengerName != nullptr &&
           (passengerName->isString() || passengerName->isNumber()))
-        passenger_record.erase(passengers[i].get<std::string>(
-            std::string(PASSENGER_KEY_NAME)));  // -oo_stringForKey:
+        // -oo_stringForKey:
+        passenger_record.erase(
+            passengers[static_cast<std::size_t>(i)].get<std::string>(
+                PASSENGER_KEY_NAME));
       passengers.erase(passengers.begin() + i);
     }
   }
@@ -2000,10 +2037,11 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
                 getName().value_or("(null)"), cargoQuantityOnBoard(),
                 static_cast<unsigned>(maxAvailableCargoSpace()));
 
-    OOMassUnit units;
-    OOCargoQuantity oldAmount, toRemove;
+    oo::MassUnit units;
+    oo::CargoQuantity oldAmount, toRemove;
 
-    OOCargoQuantity remainingExcess = static_cast<OOCargoQuantity>(excessCargo);
+    oo::CargoQuantity remainingExcess =
+        static_cast<oo::CargoQuantity>(excessCargo);
 
     // manifest always contains entries for all 17 commodities, even if their
     // quantity is 0.
@@ -2012,27 +2050,27 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
                                        : std::vector<std::string>())) {
       units = (shipCommodityData != nullptr
                    ? shipCommodityData->massUnitForGood(type)
-                   : OOMassUnit::kTons);
+                   : oo::MassUnit::kTons);
 
       oldAmount = (shipCommodityData != nullptr
                        ? shipCommodityData->quantityForGood(type)
                        : 0);
       bool roundedTon =
-          (units != OOMassUnit::kTons) &&
-          ((units == OOMassUnit::kKilograms &&
+          (units != oo::MassUnit::kTons) &&
+          ((units == oo::MassUnit::kKilograms &&
             oldAmount > MAX_KILOGRAMS_IN_SAFE) ||
-           (units == OOMassUnit::kGrams && oldAmount > MAX_GRAMS_IN_SAFE));
-      if (roundedTon || (units == OOMassUnit::kTons && oldAmount > 0)) {
+           (units == oo::MassUnit::kGrams && oldAmount > MAX_GRAMS_IN_SAFE));
+      if (roundedTon || (units == oo::MassUnit::kTons && oldAmount > 0)) {
         // let's remove stuff
-        OOCargoQuantity partAmount = oldAmount;
+        oo::CargoQuantity partAmount = oldAmount;
         toRemove = 0;
         while (remainingExcess > 0 && partAmount > 0) {
-          if (EXPECT_NOT(roundedTon && ((units == OOMassUnit::kKilograms &&
-                                         partAmount > MAX_KILOGRAMS_IN_SAFE) ||
-                                        (units == OOMassUnit::kGrams &&
-                                         partAmount > MAX_GRAMS_IN_SAFE)))) {
+          if (roundedTon && ((units == oo::MassUnit::kKilograms &&
+                              partAmount > MAX_KILOGRAMS_IN_SAFE) ||
+                             (units == oo::MassUnit::kGrams &&
+                              partAmount > MAX_GRAMS_IN_SAFE))) [[unlikely]] {
             toRemove +=
-                (units == OOMassUnit::kKilograms)
+                (units == oo::MassUnit::kKilograms)
                     ? (partAmount > (KILOGRAMS_PER_POD + MAX_KILOGRAMS_IN_SAFE)
                            ? KILOGRAMS_PER_POD
                            : partAmount - MAX_KILOGRAMS_IN_SAFE)
@@ -2057,46 +2095,46 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
 
   {
     const oo::PList creditsValue = ValueForKey(dict, "credits");
-    credits = OODeciCreditsFromPList(&creditsValue);
+    credits = oo::DeciCreditsFromPList(&creditsValue);
   }
 
-  fuel = dict.get<unsigned int>("fuel", fuel);
-  galaxy_number = dict.get<int>("galaxy_number");
+  fuel = static_cast<oo::FuelQuantity>(dict.get<unsigned int>("fuel", fuel));
+  galaxy_number = static_cast<oo::GalaxyID>(dict.get<int>("galaxy_number"));
   //
   const oo::PList shipyard_info =
       shipDataKey.has_value()
-          ? OOShipRegistry::sharedRegistry()->shipyardInfoForKey(*shipDataKey)
+          ? oo::ShipRegistry::sharedRegistry()->shipyardInfoForKey(*shipDataKey)
           : oo::PList();
-  OOWeaponFacingSet available_facings = shipyard_info.get<unsigned int>(
-      std::string(KEY_WEAPON_FACINGS), weaponFacings());
+  oo::WeaponFacingSet available_facings = static_cast<oo::WeaponFacingSet>(
+      shipyard_info.get<unsigned int>(KEY_WEAPON_FACINGS, weaponFacings()));
 
-  if (OOWeaponFacingIsIn(available_facings, OOWeaponFacing::kForward))
-    forward_weapon_type = OOWeaponTypeFromEquipmentIdentifierLegacy(
+  if (oo::WeaponFacingIsIn(available_facings, oo::WeaponFacing::kForward))
+    forward_weapon_type = oo::WeaponTypeFromEquipmentIdentifierLegacy(
         StringForKey(dict, "forward_weapon").value_or(""));
   else
     forward_weapon_type =
-        OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
+        oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
 
-  if (OOWeaponFacingIsIn(available_facings, OOWeaponFacing::kAft))
-    aft_weapon_type = OOWeaponTypeFromEquipmentIdentifierLegacy(
+  if (oo::WeaponFacingIsIn(available_facings, oo::WeaponFacing::kAft))
+    aft_weapon_type = oo::WeaponTypeFromEquipmentIdentifierLegacy(
         StringForKey(dict, "aft_weapon").value_or(""));
   else
     aft_weapon_type =
-        OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
+        oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
 
-  if (OOWeaponFacingIsIn(available_facings, OOWeaponFacing::kPort))
-    port_weapon_type = OOWeaponTypeFromEquipmentIdentifierLegacy(
+  if (oo::WeaponFacingIsIn(available_facings, oo::WeaponFacing::kPort))
+    port_weapon_type = oo::WeaponTypeFromEquipmentIdentifierLegacy(
         StringForKey(dict, "port_weapon").value_or(""));
   else
     port_weapon_type =
-        OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
+        oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
 
-  if (OOWeaponFacingIsIn(available_facings, OOWeaponFacing::kStarboard))
-    starboard_weapon_type = OOWeaponTypeFromEquipmentIdentifierLegacy(
+  if (oo::WeaponFacingIsIn(available_facings, oo::WeaponFacing::kStarboard))
+    starboard_weapon_type = oo::WeaponTypeFromEquipmentIdentifierLegacy(
         StringForKey(dict, "starboard_weapon").value_or(""));
   else
     starboard_weapon_type =
-        OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
+        oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
 
   setWeaponDataFromType(forward_weapon_type);
 
@@ -2108,7 +2146,7 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
 
   legalStatusValue = dict.get<int>("legal_status");
   market_rnd = dict.get<int>("market_rnd");
-  ship_kills = dict.get<int>("ship_kills");
+  ship_kills = static_cast<unsigned int>(dict.get<int>("ship_kills"));
 
   ship_clock = dict.get<double>("ship_clock", PLAYER_SHIP_CLOCK_START);
   fps_check_time = ship_clock;
@@ -2142,14 +2180,16 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
   for (size_t systemIndex = 0;
        savedSystems.isArray() && systemIndex < savedSystems.count();
        systemIndex++) {
-    roleSystemList.push_back(savedSystems.at<int>(systemIndex));  // -intValue
+    // -intValue
+    roleSystemList.push_back(
+        static_cast<oo::SystemID>(savedSystems.at<int>(systemIndex)));
   }
 
   // mission_variables
   mission_variables = ValueForKey(dict, "mission_variables");
   if (!mission_variables.isDict())
-    mission_variables =
-        oo::PList(oo::PList::Dict{});  // absent or not a dictionary: empty
+    // absent or not a dictionary: empty
+    mission_variables = oo::PList(oo::PList::Dict{});
 
   // persistant UNIVERSE info
   const oo::PList* planetInfoOverrides =
@@ -2175,8 +2215,9 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
   commLog.reserve(kCommLogTrimThreshold);
 
   const oo::PList savedCommLog = ValueForKey(dict, "comm_log");
+  // oo_arrayForKey:
   const std::size_t commCount =
-      savedCommLog.isArray() ? savedCommLog.count() : 0;  // oo_arrayForKey:
+      savedCommLog.isArray() ? savedCommLog.count() : 0;
   for (std::size_t i = 0; i < commCount; i++) {
     const std::string* savedMessage =
         savedCommLog.at(i)
@@ -2194,7 +2235,7 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
           -- Ahruman 2009-09-13
   */
   entity_personality =
-      dict.get<unsigned short>("entity_personality", entity_personality);
+      dict.get<std::uint16_t>("entity_personality", entity_personality);
 
   // set up missiles
   setActiveMissile(0);
@@ -2215,7 +2256,8 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
                                  : nullptr);
         if (amiss) {
           missile_list[missileCount] =
-              OOEquipmentType::equipmentTypeWithIdentifier(*missile_desc).get();
+              oo::EquipmentType::equipmentTypeWithIdentifier(*missile_desc)
+                  .get();
           missile_entity[missileCount] = amiss;
           missileCount++;
         } else {
@@ -2228,16 +2270,16 @@ bool PlayerEntity::setCommanderDataFromDictionary(const oo::PList& dict) {
       }
       missiles = missileCount;
     }
-  } else  // no missile_roles
-  {
+  } else {
+    // no missile_roles
     for (std::size_t i = 0; i < missiles; i++) {
       missile_list[i] =
-          OOEquipmentType::equipmentTypeWithIdentifier("EQ_MISSILE").get();
+          oo::EquipmentType::equipmentTypeWithIdentifier("EQ_MISSILE").get();
       missile_entity[i] =
           (UNIVERSE != nullptr ? UNIVERSE->newShipWithRole("EQ_MISSILE")
-                               : nullptr);  // should be okay
-                                            // as long as we keep a missile with
-                                            // this role in the base package.
+                               // should be okay as long as we keep a missile
+                               // with this role in the base package.
+                               : nullptr);
     }
   }
 
@@ -2354,10 +2396,10 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
     if (gc != nullptr) gc->stopAnimationTimer();
   }  // start of critical section
 
-  if (EXPECT_NOT(!OOJavaScriptEngine::sharedEngine()->reset() &&
-                 stopOnError))  // always (try to) reset the engine, then find
-                                // out if we need to stop.
-  {
+  if (!OOJavaScriptEngine::sharedEngine()->reset() && stopOnError)
+      [[unlikely]] {
+    // always (try to) reset the engine, then find
+    // out if we need to stop.
     /*
             Occasionally there's a racing condition between timers being deleted
             and the js engine needing to be reset: the engine reset stops the
@@ -2378,11 +2420,11 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
 
     // set up OOEntityStatus::kDead
     setDockedStation(nullptr);  // needed for OOEntityStatus::kDead
-    setStatus(OOEntityStatus::kDead);
+    setStatus(oo::EntityStatus::kDead);
     OO_LOG("script.javascript.init.error", "{}",
            "Scheduling new JavaScript reset.");
-    shot_time =
-        kDeadResetTime - 0.02f;  // schedule reinit 20 milliseconds from now.
+    // schedule reinit 20 milliseconds from now.
+    shot_time = kDeadResetTime - 0.02f;
 
     if (!(gc != nullptr ? gc->inFullScreenMode() : false)) {
       if (gc != nullptr) gc->startAnimationTimer();
@@ -2396,14 +2438,15 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
   }
 
   // Load locale script before any regular scripts.
+  // (nothing keeps it)
   OOScriptAutorelease(OOScript::jsScriptFromFileNamed(
-      "oolite-locale-functions.js", oo::PList()));  // (nothing keeps it)
+      "oolite-locale-functions.js", oo::PList()));
 
   ::GameController::sharedController()->logProgress(OO_DESC("loading-scripts"));
 
   if (UNIVERSE != nullptr)
-    UNIVERSE->setBlockJSPlayerShipProps(
-        false);  // full access to player.ship properties!
+    // full access to player.ship properties!
+    UNIVERSE->setBlockJSPlayerShipProps(false);
   worldScripts.clear();
   worldScriptsRequiringTickle.reset();
   commodityScripts.clear();
@@ -2451,7 +2494,7 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
 
   switchHudTo("hud.plist");
   scanner_zoom_rate = 0.0f;
-  longRangeChartMode = OOLongRangeChartMode::kSunColor;
+  longRangeChartMode = oo::LongRangeChartMode::kSunColor;
 
   mission_variables = oo::PList(oo::PList::Dict{});
 
@@ -2535,8 +2578,8 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
 
   // The time of day from the game's clock: the local time for the windowed
   // game, the seed's for a headless one.
-  const long long secondOfDay =
-      static_cast<long long>(::GameController::currentClock().timeOfDay());
+  const std::int64_t secondOfDay =
+      static_cast<std::int64_t>(::GameController::currentClock().timeOfDay());
   ship_clock = PLAYER_SHIP_CLOCK_START;
   ship_clock += static_cast<int>(secondOfDay / 3600) * 3600.0;
   ship_clock += static_cast<int>(secondOfDay / 60 % 60) * 60.0;
@@ -2545,11 +2588,13 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
   ship_clock_adjust = 0.0;
   escape_pod_rescue_time = 0.0;
 
-  isSpeechOn = OOSpeechSettings::kOff;
+  isSpeechOn = oo::SpeechSettings::kOff;
 #if OOLITE_ESPEAK
   voice_gender_m = true;
   voice_no =
-      (UNIVERSE != nullptr ? UNIVERSE->setVoice(-1, voice_gender_m) : 0u);
+      (UNIVERSE != nullptr
+           ? UNIVERSE->setVoice(static_cast<unsigned int>(-1), voice_gender_m)
+           : 0u);
 #endif
 
   _customViews.clear();
@@ -2586,16 +2631,16 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
 
   ecm_in_operation = false;
   last_ecm_time = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
-  compassMode = OOCompassMode::kBasic;
+  compassMode = oo::CompassMode::kBasic;
   ident_engaged = false;
 
   max_cargo = 20;  // will be reset later
-  marketFilterMode = OOMarketFilterMode::kOff;
+  marketFilterMode = oo::MarketFilterMode::kOff;
 
   shipCommodityData =
       ((UNIVERSE != nullptr ? UNIVERSE->getCommodities() : nullptr) != nullptr
            ? UNIVERSE->getCommodities()->generateManifestForPlayer()
-           : std::shared_ptr<OOCommodityMarket>());
+           : std::shared_ptr<oo::CommodityMarket>());
 
   // set up missiles
   missiles = PLAYER_STARTING_MISSILES;
@@ -2626,7 +2671,7 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
   chart_zoom = 1.0;
   target_chart_zoom = 1.0;
   saved_chart_zoom = 1.0;
-  ANA_mode = OORouteType::kNone;
+  ANA_mode = oo::RouteType::kNone;
 
   scripted_misjump = false;
   _scriptedMisjumpRange = 0.5;
@@ -2641,11 +2686,11 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
   forward_shield = maxForwardShieldLevel();
   aft_shield = maxAftShieldLevel();
 
-  scanClass = OOScanClass::kPlayer;
+  scanClass = oo::ScanClass::kPlayer;
 
   if (UNIVERSE != nullptr) UNIVERSE->clearGUIs();
 
-  dockingClearanceStatus = OODockingClearanceStatus::kGranted;
+  dockingClearanceStatus = oo::DockingClearanceStatus::kGranted;
   targetDockStation = nullptr;
 
   setDockedStation((UNIVERSE != nullptr ? UNIVERSE->station() : nullptr));
@@ -2661,7 +2706,7 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
   starboardViewOffset = kZeroVector;
   customViewOffset = kZeroVector;
 
-  currentWeaponFacing = OOWeaponFacing::kForward;
+  currentWeaponFacing = oo::WeaponFacing::kForward;
   currentWeaponStats();
 
   save_path.reset();
@@ -2676,10 +2721,10 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
 
   dockingReport.clear();
 
-  shipAI =
-      ::AI::newWithStateMachine(std::string(PLAYER_DOCKING_AI_NAME),
-                                "GLOBAL");  // [shipAI release]; [[AI alloc]
-                                            // initWithStateMachine:andState:]
+  shipAI = ::AI::newWithStateMachine(
+      std::string(PLAYER_DOCKING_AI_NAME),
+      // [shipAI release]; [[AI alloc] initWithStateMachine:andState:]
+      "GLOBAL");
   resetAutopilotAI();
 
   lastScriptAlertCondition = getAlertCondition();
@@ -2708,10 +2753,10 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
 
   cloaking_device_active = false;
 
-  oo::LeakHold(demoShip);  // dropped without a release, as assigning nil to the
-                           // raw pointer did
+  // dropped without a release, as assigning nil to the raw pointer did
+  oo::LeakHold(demoShip);
 
-  OOMusicController::sharedController()->justStop();
+  oo::MusicController::sharedController()->justStop();
   stickProfileScreen = oo::makeShared<StickProfileScreen>();
   return true;
 }
@@ -2719,7 +2764,7 @@ bool PlayerEntity::setUpAndConfirmOK(bool stopOnError, bool saveGame) {
 void PlayerEntity::completeSetUp() { completeSetUpAndSetTarget(true); }
 
 void PlayerEntity::completeSetUpAndSetTarget(bool /*setTarget*/) {
-  ::OOSoundSource::stopAll();
+  ::oo::SoundSource::stopAll();
 
   setDockedStation((UNIVERSE != nullptr ? UNIVERSE->station() : nullptr));
   setLastAegisLock((UNIVERSE != nullptr ? UNIVERSE->planet()
@@ -2736,10 +2781,11 @@ void PlayerEntity::completeSetUpAndSetTarget(bool /*setTarget*/) {
   {
     const oo::PList startLimit =
         oo::Defaults::standard().object("start-script-limit-value");
-    doWorldScriptEvent(OOJSID("startUp"), context, nullptr, 0,
-                       MAX(0.0, oo::PListGet<float>::from(
-                                    startLimit.isNull() ? nullptr : &startLimit,
-                                    kOOJSLongTimeLimit)));
+    doWorldScriptEvent(
+        OOJSID("startUp"), context, nullptr, 0,
+        std::max(0.0f, oo::PListGet<float>::from(
+                           startLimit.isNull() ? nullptr : &startLimit,
+                           kOOJSLongTimeLimit)));
   }
   OOJSRelinquishContext(context);
 }
@@ -2754,8 +2800,8 @@ void PlayerEntity::startUpComplete() {
 bool PlayerEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
   compassTarget.reset();
   if (UNIVERSE != nullptr)
-    UNIVERSE->setBlockJSPlayerShipProps(
-        false);  // full access to player.ship properties!
+    // full access to player.ship properties!
+    UNIVERSE->setBlockJSPlayerShipProps(false);
 
   if (!ShipEntity::setUpFromDictionary(shipDict)) return false;
 
@@ -2796,7 +2842,7 @@ bool PlayerEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
   }
   for (i = 0; i < missiles; i++) {
     missile_list[i] =
-        OOEquipmentType::equipmentTypeWithIdentifier("EQ_MISSILE").get();
+        oo::EquipmentType::equipmentTypeWithIdentifier("EQ_MISSILE").get();
     missile_entity[i] =
         (UNIVERSE != nullptr ? UNIVERSE->newShipWithRole("EQ_MISSILE")
                              : nullptr);
@@ -2809,7 +2855,7 @@ bool PlayerEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
   // set view offsets
   setDefaultViewOffsets();
 
-  if (EXPECT(_scaleFactor == 1.0f)) {
+  if (_scaleFactor == 1.0f) [[likely]] {
     forwardViewOffset =
         VectorForKey(shipDict, "view_position_forward", forwardViewOffset);
     aftViewOffset = VectorForKey(shipDict, "view_position_aft", aftViewOffset);
@@ -2869,11 +2915,11 @@ void PlayerEntity::warnAboutHostiles() { playHostileWarning(); }
 
 bool PlayerEntity::canCollide() {
   switch (status()) {
-    case OOEntityStatus::kStartGame:
-    case OOEntityStatus::kDocking:
-    case OOEntityStatus::kDocked:
-    case OOEntityStatus::kDead:
-    case OOEntityStatus::kEscapeSequence:
+    case oo::EntityStatus::kStartGame:
+    case oo::EntityStatus::kDocking:
+    case oo::EntityStatus::kDocked:
+    case oo::EntityStatus::kDead:
+    case oo::EntityStatus::kEscapeSequence:
       return false;
 
     default:
@@ -2883,38 +2929,40 @@ bool PlayerEntity::canCollide() {
 
 // Sun glare, the atmosphere, update:. (Sends to self are member calls.)
 
-OOComparisonResult PlayerEntity::compareZeroDistance(Entity* /*otherEntity*/) {
-  return OOComparisonResult::kDescending;  // always the most near
+oo::ComparisonResult PlayerEntity::compareZeroDistance(
+    Entity* /*otherEntity*/) {
+  return oo::ComparisonResult::kDescending;  // always the most near
 }
 
 bool PlayerEntity::validForAddToUniverse() { return true; }
 
 GLfloat PlayerEntity::lookingAtSunWithThresholdAngleCos(
     GLfloat thresholdAngleCos) {
-  ::OOSunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+  ::oo::SunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
   GLfloat measuredCos = 999.0f, measuredCosAbs;
   GLfloat sunBrightness = 0.0f;
   Vector relativePosition, unitRelativePosition;
 
-  if (EXPECT_NOT(!sun)) return 0.0f;
+  if (!sun) [[unlikely]]
+    return 0.0f;
 
   // check if camera position is shadowed
-  OOViewID vdir =
-      (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{});
+  oo::ViewID vdir =
+      (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{});
   unsigned i;
   unsigned ent_count = UNIVERSE->n_entities;
-  Entity** uni_entities =
-      UNIVERSE->sortedEntities;  // grab the public sorted list
+  // grab the public sorted list
+  Entity** uni_entities = UNIVERSE->sortedEntities;
   for (i = 0; i < ent_count; i++) {
     if (uni_entities[i]->isSunlit) {
       if (oo::EntityIsPlanet(uni_entities[i]) ||
           (oo::EntityIsShip(uni_entities[i]) && uni_entities[i]->isVisible())) {
         // the player ship can't shadow internal views
-        if (EXPECT(vdir > OOViewID::kStarboard ||
-                   !oo::EntityIsPlayer(uni_entities[i]))) {
-          float shadow = 1.5f;
-          shadowAtPointOcclusionToValue(viewpointPosition(), 1.0f,
-                                        uni_entities[i], sun, &shadow);
+        if (vdir > oo::ViewID::kStarboard ||
+            !oo::EntityIsPlayer(uni_entities[i])) [[likely]] {
+          const float shadow = shadowAtPointOcclusion(viewpointPosition(), 1.0f,
+                                                      uni_entities[i], sun)
+                                   .value;
           /* BUG: if the shadowing entity is not spherical, this gives
            * over-shadowing. True elsewhere as well, but not so obvious there.
            */
@@ -2930,19 +2978,19 @@ GLfloat PlayerEntity::lookingAtSunWithThresholdAngleCos(
       viewpointPosition(), (sun != nullptr ? sun->getPosition() : HPVector{})));
   unitRelativePosition = vector_normal_or_zbasis(relativePosition);
   switch (vdir) {
-    case OOViewID::kForward:
+    case oo::ViewID::kForward:
       measuredCos = -dot_product(unitRelativePosition, v_forward);
       break;
-    case OOViewID::kAft:
+    case oo::ViewID::kAft:
       measuredCos = +dot_product(unitRelativePosition, v_forward);
       break;
-    case OOViewID::kPort:
+    case oo::ViewID::kPort:
       measuredCos = +dot_product(unitRelativePosition, v_right);
       break;
-    case OOViewID::kStarboard:
+    case oo::ViewID::kStarboard:
       measuredCos = -dot_product(unitRelativePosition, v_right);
       break;
-    case OOViewID::kCustom: {
+    case oo::ViewID::kCustom: {
       Vector relativeView = getCustomViewForwardVector();
       Vector absoluteView = quaternion_rotate_vector(
           quaternion_conjugate(getOrientation()), relativeView);
@@ -2959,10 +3007,8 @@ GLfloat PlayerEntity::lookingAtSunWithThresholdAngleCos(
     cause extreme flickering of the glare at certain ranges to the
     sun. The real test is just that it's not still 999 - CIM
    */
-  if (thresholdAngleCos <= measuredCosAbs &&
-      measuredCosAbs <=
-          1.1f)  // angle from viewpoint to sun <= desired threshold
-  {
+  if (thresholdAngleCos <= measuredCosAbs && measuredCosAbs <= 1.1f) {
+    // angle from viewpoint to sun <= desired threshold
     sunBrightness =
         (measuredCos - thresholdAngleCos) / (1.0f - thresholdAngleCos);
     //		/* glare.debug */ raw brightness = %f,sunBrightness);
@@ -2980,8 +3026,8 @@ GLfloat PlayerEntity::insideAtmosphereFraction() {
   GLfloat insideAtmoFrac = 0.0f;
 
   if ((UNIVERSE != nullptr ? UNIVERSE->getAirResistanceFactor() : 0.0f) >
-      0.01)  // player is inside planetary atmosphere
-  {
+      0.01) {
+    // player is inside planetary atmosphere
     insideAtmoFrac = 1.0f - (dialAltitude() *
                              static_cast<GLfloat>(PLAYER_DIAL_MAX_ALTITUDE) /
                              (10.0f * static_cast<GLfloat>(ATMOSPHERE_DEPTH)));
@@ -2990,7 +3036,7 @@ GLfloat PlayerEntity::insideAtmosphereFraction() {
   return insideAtmoFrac;
 }
 
-void PlayerEntity::update(OOTimeDelta delta_t) {
+void PlayerEntity::update(oo::TimeDelta delta_t) {
   STAGE_TRACKING_BEGIN
 
   UPDATE_STAGE("updateMovementFlags");
@@ -3019,30 +3065,30 @@ void PlayerEntity::update(OOTimeDelta delta_t) {
   UPDATE_STAGE("updateTrumbles:");
   updateTrumbles(delta_t);
 
-  OOEntityStatus status = this->status();
+  oo::EntityStatus status = this->status();
   /* Validate that if the status is STATUS_START_GAME we're on one
    * of the few GUI screens which that makes sense for */
-  if (EXPECT_NOT(status == OOEntityStatus::kStartGame &&
-                 gui_screen != OOGUIScreenID::kIntro1 &&
-                 gui_screen != OOGUIScreenID::kShipLibrary &&
-                 gui_screen != OOGUIScreenID::kGameOptions &&
-                 gui_screen != OOGUIScreenID::kStickMapper &&
-                 gui_screen != OOGUIScreenID::kStickProfile &&
-                 gui_screen != OOGUIScreenID::kNewGame &&
-                 gui_screen != OOGUIScreenID::kOXZManager &&
-                 gui_screen != OOGUIScreenID::kLoad &&
-                 gui_screen != OOGUIScreenID::kKeyboard &&
-                 gui_screen != OOGUIScreenID::kKeyboardConfirmClear &&
-                 gui_screen != OOGUIScreenID::kKeyboardConfig &&
-                 gui_screen != OOGUIScreenID::kKeyboardEntry &&
-                 gui_screen != OOGUIScreenID::kKeyboardLayout)) {
+  if (status == oo::EntityStatus::kStartGame &&
+      gui_screen != oo::GUIScreenID::kIntro1 &&
+      gui_screen != oo::GUIScreenID::kShipLibrary &&
+      gui_screen != oo::GUIScreenID::kGameOptions &&
+      gui_screen != oo::GUIScreenID::kStickMapper &&
+      gui_screen != oo::GUIScreenID::kStickProfile &&
+      gui_screen != oo::GUIScreenID::kNewGame &&
+      gui_screen != oo::GUIScreenID::kOXZManager &&
+      gui_screen != oo::GUIScreenID::kLoad &&
+      gui_screen != oo::GUIScreenID::kKeyboard &&
+      gui_screen != oo::GUIScreenID::kKeyboardConfirmClear &&
+      gui_screen != oo::GUIScreenID::kKeyboardConfig &&
+      gui_screen != oo::GUIScreenID::kKeyboardEntry &&
+      gui_screen != oo::GUIScreenID::kKeyboardLayout) [[unlikely]] {
     // and if not, do a restart of the GUI
     UPDATE_STAGE("setGuiToIntroFirstGo:");
     setGuiToIntroFirstGo(true);  // set up demo mode
   }
 
-  if (status == OOEntityStatus::kAutopilotEngaged ||
-      status == OOEntityStatus::kEscapeSequence) {
+  if (status == oo::EntityStatus::kAutopilotEngaged ||
+      status == oo::EntityStatus::kEscapeSequence) {
     UPDATE_STAGE("performAutopilotUpdates:");
     performAutopilotUpdates(delta_t);
   } else if (!isDocked()) {
@@ -3053,27 +3099,27 @@ void PlayerEntity::update(OOTimeDelta delta_t) {
   /*	NOTE: status-contingent updates are not a switch since they can
           cascade when status changes.
   */
-  if (status == OOEntityStatus::kInFlight) {
+  if (status == oo::EntityStatus::kInFlight) {
     UPDATE_STAGE("doBookkeeping:");
     doBookkeeping(delta_t);
   }
-  if (status == OOEntityStatus::kWitchspaceCountdown) {
+  if (status == oo::EntityStatus::kWitchspaceCountdown) {
     UPDATE_STAGE("performWitchspaceCountdownUpdates:");
     performWitchspaceCountdownUpdates(delta_t);
   }
-  if (status == OOEntityStatus::kExitingWitchspace) {
+  if (status == oo::EntityStatus::kExitingWitchspace) {
     UPDATE_STAGE("performWitchspaceExitUpdates:");
     performWitchspaceExitUpdates(delta_t);
   }
-  if (status == OOEntityStatus::kLaunching) {
+  if (status == oo::EntityStatus::kLaunching) {
     UPDATE_STAGE("performLaunchingUpdates:");
     performLaunchingUpdates(delta_t);
   }
-  if (status == OOEntityStatus::kDocking) {
+  if (status == oo::EntityStatus::kDocking) {
     UPDATE_STAGE("performDockingUpdates:");
     performDockingUpdates(delta_t);
   }
-  if (status == OOEntityStatus::kDead) {
+  if (status == oo::EntityStatus::kDead) {
     UPDATE_STAGE("performDeadUpdates:");
     performDeadUpdates(delta_t);
   }
@@ -3094,20 +3140,20 @@ void PlayerEntity::doBookkeeping(double delta_t) {
 
   static bool gettingInterference = false;
 
-  ::OOSunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+  ::oo::SunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
   double external_temp = 0;
   GLfloat air_friction = 0.0f;
   air_friction =
       0.5f * (UNIVERSE != nullptr ? UNIVERSE->getAirResistanceFactor() : 0.0f);
-  if (air_friction < 0.005f)  // aRF < 0.01
-  {
+  if (air_friction < 0.005f) {
+    // aRF < 0.01
     // stops mysteriously overheating and exploding in the middle of empty space
     air_friction = 0;
   }
 
   UPDATE_STAGE("updating weapon temperatures and shot times");
   // cool all weapons.
-  float coolAmount = WEAPON_COOLING_FACTOR * delta_t;
+  float coolAmount = static_cast<float>(WEAPON_COOLING_FACTOR * delta_t);
   forward_weapon_temp = fdim(forward_weapon_temp, coolAmount);
   aft_weapon_temp = fdim(aft_weapon_temp, coolAmount);
   port_weapon_temp = fdim(port_weapon_temp, coolAmount);
@@ -3121,24 +3167,24 @@ void PlayerEntity::doBookkeeping(double delta_t) {
 
   // copy new temp & shot time to main temp & shot time
   switch (currentWeaponFacing) {
-    case OOWeaponFacing::kForward:
+    case oo::WeaponFacing::kForward:
       weapon_temp = forward_weapon_temp;
       shot_time = forward_shot_time;
       break;
-    case OOWeaponFacing::kAft:
+    case oo::WeaponFacing::kAft:
       weapon_temp = aft_weapon_temp;
       shot_time = aft_shot_time;
       break;
-    case OOWeaponFacing::kPort:
+    case oo::WeaponFacing::kPort:
       weapon_temp = port_weapon_temp;
       shot_time = port_shot_time;
       break;
-    case OOWeaponFacing::kStarboard:
+    case oo::WeaponFacing::kStarboard:
       weapon_temp = starboard_weapon_temp;
       shot_time = starboard_shot_time;
       break;
 
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kNone:
       break;
   }
 
@@ -3167,10 +3213,10 @@ void PlayerEntity::doBookkeeping(double delta_t) {
   if (ecm_in_operation) {
     UPDATE_STAGE("updating ECM");
 
-    if (energy > 0.0)
-      energy -= static_cast<float>(ECM_ENERGY_DRAIN_FACTOR *
-                                   delta_t);  // drain energy because of the ECM
-    else {
+    if (energy > 0.0) {
+      // drain energy because of the ECM
+      energy -= static_cast<float>(ECM_ENERGY_DRAIN_FACTOR * delta_t);
+    } else {
       ecm_in_operation = false;
       if (UNIVERSE != nullptr)
         UNIVERSE->addMessage(OO_DESC("ecm-out-of-juice"), 3.0);
@@ -3211,13 +3257,15 @@ void PlayerEntity::doBookkeeping(double delta_t) {
   UPDATE_STAGE("updating energy and shield charges");
 
   // 1. (Over)charge energy banks (will get normalised later)
-  energy += energyRechargeRate() * delta_t;
+  energy += static_cast<GLfloat>(energyRechargeRate() * delta_t);
 
   // 2. Calculate shield recharge rates
   float fwdMax = maxForwardShieldLevel();
   float aftMax = maxAftShieldLevel();
-  float shieldRechargeFwd = forwardShieldRechargeRate() * delta_t;
-  float shieldRechargeAft = aftShieldRechargeRate() * delta_t;
+  float shieldRechargeFwd =
+      static_cast<float>(forwardShieldRechargeRate() * delta_t);
+  float shieldRechargeAft =
+      static_cast<float>(aftShieldRechargeRate() * delta_t);
   /* there is potential for negative rechargeFwd and rechargeAFt values here
      (e.g. getting shield boosters damaged while shields are full). This may
      lead to energy being gained rather than consumed when recharging. Leaving
@@ -3226,8 +3274,8 @@ void PlayerEntity::doBookkeeping(double delta_t) {
      occurrence at this time and it has been fixed inside the
      oolite-equipment-control.js script. - Nikos 20160104.
    */
-  float rechargeFwd = MIN(shieldRechargeFwd, fwdMax - forward_shield);
-  float rechargeAft = MIN(shieldRechargeAft, aftMax - aft_shield);
+  float rechargeFwd = std::min(shieldRechargeFwd, fwdMax - forward_shield);
+  float rechargeAft = std::min(shieldRechargeAft, aftMax - aft_shield);
 
   // Note: we've simplified this a little, so if either shield is below
   //       the critical threshold, we allocate all energy.  Ideally we
@@ -3240,21 +3288,18 @@ void PlayerEntity::doBookkeeping(double delta_t) {
     float minEnergyBankLevel =
         (UNIVERSE != nullptr ? UNIVERSE->getGlobalSettings() : oo::PList())
             .get<float>("shield_charge_energybank_threshold", 0.25);
-    energyForShields = MAX(
-        0.0, energy - 0.1 -
-                 (maxEnergy *
-                  minEnergyBankLevel));  // NB: The - 0.1 ensures the energy
-                                         // value does not 'bounce' across the
-                                         // critical energy message and causes
-                                         // spurious energy-low warnings
+    // NB: The - 0.1 ensures the energy value does not 'bounce' across the
+    // critical energy message and causes spurious energy-low warnings
+    energyForShields = static_cast<float>(
+        std::max(0.0, energy - 0.1 - (maxEnergy * minEnergyBankLevel)));
   }
 
   if (forward_shield < aft_shield) {
-    rechargeFwd = MIN(rechargeFwd, energyForShields);
-    rechargeAft = MIN(rechargeAft, energyForShields - rechargeFwd);
+    rechargeFwd = std::min(rechargeFwd, energyForShields);
+    rechargeAft = std::min(rechargeAft, energyForShields - rechargeFwd);
   } else {
-    rechargeAft = MIN(rechargeAft, energyForShields);
-    rechargeFwd = MIN(rechargeFwd, energyForShields - rechargeAft);
+    rechargeAft = std::min(rechargeAft, energyForShields);
+    rechargeFwd = std::min(rechargeFwd, energyForShields - rechargeAft);
   }
 
   // 3. Recharge shields, drain banks, and clamp values
@@ -3262,9 +3307,9 @@ void PlayerEntity::doBookkeeping(double delta_t) {
   aft_shield += rechargeAft;
   energy -= rechargeFwd + rechargeAft;
 
-  forward_shield = OOClamp_0_max_f(forward_shield, fwdMax);
-  aft_shield = OOClamp_0_max_f(aft_shield, aftMax);
-  energy = OOClamp_0_max_f(energy, maxEnergy);
+  forward_shield = oo::Clamp_0_max_f(forward_shield, fwdMax);
+  aft_shield = oo::Clamp_0_max_f(aft_shield, aftMax);
+  energy = oo::Clamp_0_max_f(energy, maxEnergy);
 
   if (sun) {
     UPDATE_STAGE("updating sun effects");
@@ -3296,24 +3341,24 @@ void PlayerEntity::doBookkeeping(double delta_t) {
   }
 
   // Bug #11692 CmdrJames added Status entering witchspace
-  OOEntityStatus status = this->status();
-  if ((status != OOEntityStatus::kEscapeSequence) &&
-      (status != OOEntityStatus::kEnteringWitchspace)) {
+  oo::EntityStatus status = this->status();
+  if ((status != oo::EntityStatus::kEscapeSequence) &&
+      (status != oo::EntityStatus::kEnteringWitchspace)) {
     UPDATE_STAGE("updating cabin temperature");
 
     // work on the cabin temperature
-    float heatInsulation =
-        this->heatInsulation();  // Optimisation, suggested by EricW
-    float deltaInsulation = delta_t / heatInsulation;
+    // Optimisation, suggested by EricW
+    float heatInsulation = this->heatInsulation();
+    float deltaInsulation = static_cast<float>(delta_t / heatInsulation);
     float heatThreshold = heatInsulation * 100.0f;
-    ship_temperature +=
-        flightSpeed * air_friction * deltaInsulation;  // wind_speed
+    // wind_speed
+    ship_temperature += flightSpeed * air_friction * deltaInsulation;
 
-    if (external_temp > heatThreshold && external_temp > ship_temperature)
+    if (external_temp > heatThreshold && external_temp > ship_temperature) {
       ship_temperature +=
           static_cast<float>((external_temp - ship_temperature) *
                              SHIP_INSULATION_FACTOR * deltaInsulation);
-    else {
+    } else {
       if (ship_temperature > SHIP_MIN_CABIN_TEMP)
         ship_temperature += static_cast<float>(
             (external_temp - heatThreshold - ship_temperature) *
@@ -3324,26 +3369,25 @@ void PlayerEntity::doBookkeeping(double delta_t) {
       takeHeatDamage(delta_t * ship_temperature);
   }
 
-  if ((status == OOEntityStatus::kEscapeSequence) &&
+  if ((status == oo::EntityStatus::kEscapeSequence) &&
       (shot_time > ESCAPE_SEQUENCE_TIME)) {
     UPDATE_STAGE("resetting after escape");
     ::ShipEntity* doppelganger = oo::ToShip(foundTarget());
     // reset legal status again! Could have changed if a previously launched
     // missile hit a clean NPC while in the escape pod.
-    setBounty(0, OOLegalStatusReason::kEscapePod);
+    setBounty(0, oo::LegalStatusReason::kEscapePod);
     bounty = 0;
     thrust = max_thrust;  // re-enable inertialess drives
     // no access to all player.ship properties while inside the escape pod,
     // we're not supposed to be inside our ship anymore!
-    doScriptEvent(OOJSID("escapePodSequenceOver"));  // allow oxps to override
-                                                     // the escape pod target
+    // allow oxps to override the escape pod target
+    doScriptEvent(OOJSID("escapePodSequenceOver"));
     /**
      * This code branch doesn't seem to be used any more - see ~line 6000
      * Should we remove it? - CIM
      */
-    if (EXPECT_NOT(target_system_id !=
-                   system_id))  // overridden: we're going to a nearby system!
-    {
+    if (target_system_id != system_id) [[unlikely]] {
+      // overridden: we're going to a nearby system!
       system_id = target_system_id;
       info_system_id = target_system_id;
       if (UNIVERSE != nullptr) UNIVERSE->setSystemTo(system_id);
@@ -3368,17 +3412,17 @@ void PlayerEntity::doBookkeeping(double delta_t) {
       if ((UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr) != nullptr)
         UNIVERSE->planet()->update(2.34375 * market_rnd);  // from 0..10 minutes
       if ((UNIVERSE != nullptr ? UNIVERSE->station() : nullptr) != nullptr)
-        UNIVERSE->station()->update(2.34375 *
-                                    market_rnd);  // from 0..10 minutes
+        // from 0..10 minutes
+        UNIVERSE->station()->update(2.34375 * market_rnd);
     }
 
     Entity* dockTargetEntity =
-        (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(_dockTarget)
-                             : nullptr);  // main station in the original
-                                          // system, unless overridden.
-    if (dockTargetEntity != nullptr &&
-        dockTargetEntity->getIsStation())  // fails if _dockTarget is NO_TARGET
-    {
+        (UNIVERSE != nullptr
+             ? UNIVERSE->entityForUniversalID(_dockTarget)
+             // main station in the original system, unless overridden.
+             : nullptr);
+    if (dockTargetEntity != nullptr && dockTargetEntity->getIsStation()) {
+      // fails if _dockTarget is NO_TARGET
       if (doppelganger != nullptr)
         doppelganger->becomeExplosion();  // blow up the doppelganger
       // restore player ship
@@ -3389,16 +3433,16 @@ void PlayerEntity::doBookkeeping(double delta_t) {
       if (player_ship) {
         // FIXME: this should use OOShipType, which should exist. -- Ahruman
         setMesh((player_ship != nullptr ? player_ship->mesh()
-                                        : static_cast<OOMesh*>(nullptr)));
+                                        : static_cast<oo::Mesh*>(nullptr)));
         player_ship.reset();  // we only wanted it for its polygons!
       }
-      if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(OOViewID::kForward);
+      if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(oo::ViewID::kForward);
       if (UNIVERSE != nullptr)
         UNIVERSE->setBlockJSPlayerShipProps(false);  // re-enable player.ship!
       enterDock(oo::ToStation(dockTargetEntity));
-    } else  // no dock target? dock target is not a station? game over!
-    {
-      setStatus(OOEntityStatus::kDead);
+    } else {
+      // no dock target? dock target is not a station? game over!
+      setStatus(oo::EntityStatus::kDead);
       //[self playGameOver];	// no death explosion sounds for player pods
       // no shipDied events for player pods, either
       if (UNIVERSE != nullptr)
@@ -3458,8 +3502,9 @@ void PlayerEntity::doBookkeeping(double delta_t) {
       // slow back down...
       if (travelling_at_hyperspeed) {
         // decrease speed to maximum normal speed
-        float deceleration = (speed_delta * delta_t * HYPERSPEED_FACTOR);
-        if (OOAlertFlagIsOn(alertFlags, OOAlertFlags::kMassLock)) {
+        float deceleration =
+            (static_cast<float>(speed_delta * delta_t * HYPERSPEED_FACTOR));
+        if (oo::AlertFlagIsOn(alertFlags, oo::AlertFlags::kMassLock)) {
           // decelerate much quicker in masslocks
           // this does also apply to injector deceleration
           // but it's not very noticeable
@@ -3485,9 +3530,9 @@ void PlayerEntity::doBookkeeping(double delta_t) {
 
   // smart_zoom
   UPDATE_STAGE("updating scanner zoom");
-  if (scanner_zoom_rate) {
-    double z =
-        (hud != nullptr) ? hud->scannerZoom() : 0.0f;  // a nil HUD answered 0
+  if (static_cast<bool>(scanner_zoom_rate)) {
+    // a nil HUD answered 0
+    double z = (hud != nullptr) ? hud->scannerZoom() : 0.0f;
     double z1 = z + scanner_zoom_rate * delta_t;
     if (scanner_zoom_rate > 0.0) {
       if (floor(z1) > floor(z)) {
@@ -3500,11 +3545,11 @@ void PlayerEntity::doBookkeeping(double delta_t) {
         scanner_zoom_rate = 0.0f;
       }
     }
-    if (hud != nullptr) hud->setScannerZoom(z1);
+    if (hud != nullptr) hud->setScannerZoom(static_cast<GLfloat>(z1));
   }
 
   if (UNIVERSE != nullptr && UNIVERSE->getGameView() != nullptr)
-    UNIVERSE->getGameView()->setFov(fieldOfView, true);
+    UNIVERSE->getGameView()->setFov(static_cast<float>(fieldOfView), true);
 
   // scanner sanity check - lose any targets further than maximum scanner range
   Entity* primeTarget = primaryTarget();  // any entity (a wormhole too)
@@ -3535,7 +3580,7 @@ void PlayerEntity::doBookkeeping(double delta_t) {
   // and one thing which isn't a subentity. Fixes bug with
   // mispositioned laser beams particularly noticeable on side view.
   if (!lastShot.empty()) {
-    for (const std::shared_ptr<OOLaserShotEntity>& lse : lastShot) {
+    for (const std::shared_ptr<oo::LaserShotEntity>& lse : lastShot) {
       lse->update(0.0);
     }
     lastShot.clear();
@@ -3551,14 +3596,16 @@ void PlayerEntity::doBookkeeping(double delta_t) {
       if (gView != nullptr) gView->setMouseWheelDelta(0.0f);
     } else {
       if (gView != nullptr)
-        gView->setMouseWheelDelta(mouseWheelDelta - delta_t);
+        gView->setMouseWheelDelta(
+            static_cast<float>(mouseWheelDelta - delta_t));
     }
   } else if (mouseWheelDelta < 0.0f) {
     if (mouseWheelDelta > -delta_t) {
       if (gView != nullptr) gView->setMouseWheelDelta(0.0f);
     } else {
       if (gView != nullptr)
-        gView->setMouseWheelDelta(mouseWheelDelta + delta_t);
+        gView->setMouseWheelDelta(
+            static_cast<float>(mouseWheelDelta + delta_t));
     }
   }
 
@@ -3576,21 +3623,23 @@ void PlayerEntity::updateMovementFlags() {
 // the autopilot and docking requests. (Sends to self are member calls.)
 
 void PlayerEntity::updateAlertConditionForNearbyEntities() {
-  if (!isInSpace() || status() == OOEntityStatus::kDocking) {
+  if (!isInSpace() || status() == oo::EntityStatus::kDocking) {
     clearAlertFlags();
     // not needed while docked
     return;
   }
 
-  int i, ent_count = UNIVERSE->n_entities;
-  Entity** uni_entities =
-      UNIVERSE->sortedEntities;  // grab the public sorted list
-  std::vector<Entity*> my_entities(
-      ent_count);  // the C++ entities, their objects retained
+  int i, ent_count = static_cast<int>(UNIVERSE->n_entities);
+  // grab the public sorted list
+  Entity** uni_entities = UNIVERSE->sortedEntities;
+  // the C++ entities, their objects retained
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
   std::vector<oo::EntityHold> my_holds;  // each one's object, held
   Entity* scannedEntity = nullptr;
   for (i = 0; i < ent_count; i++) {
-    my_entities[i] = oo::HoldIn(my_holds, uni_entities[i]);  // retained
+    // retained
+    my_entities[static_cast<std::size_t>(i)] =
+        oo::HoldIn(my_holds, uni_entities[i]);
   }
   bool massLocked = false;
   bool foundHostiles = false;
@@ -3598,12 +3647,12 @@ void PlayerEntity::updateAlertConditionForNearbyEntities() {
   bool needHyperspeedNearest = true;
   double hsnDistance = 0;
 #endif
-  for (i = 0; i < ent_count; i++)  // scanner lollypops
-  {
-    scannedEntity = my_entities[i];
+  for (i = 0; i < ent_count; i++) {
+    // scanner lollypops
+    scannedEntity = my_entities[static_cast<std::size_t>(i)];
 
 #if OO_VARIABLE_TORUS_SPEED
-    if (EXPECT_NOT(needHyperspeedNearest)) {
+    if (needHyperspeedNearest) [[unlikely]] {
       // not visual effects, waypoints, ships, etc.
       if (scannedEntity != this && scannedEntity->canCollide() &&
           (!oo::EntityIsShip(scannedEntity) ||
@@ -3626,17 +3675,17 @@ void PlayerEntity::updateAlertConditionForNearbyEntities() {
 
     if (scannedEntity->zero_distance < SCANNER_MAX_RANGE2 ||
         !scannedEntity->isShip) {
-      OOScanClass theirClass = scannedEntity->getScanClass();
+      oo::ScanClass theirClass = scannedEntity->getScanClass();
       // here we could also force masslock for higher than yellow alert, but
       // if we are going to hand over masslock control to scripting, might as
       // well hand it over fully
       if (getMassLockable() /*|| alertFlags > OOAlertFlags::kYellowLimit*/) {
-        massLocked |= checkEntityForMassLock(
-            scannedEntity, theirClass);  // we just need one masslocker..
+        // we just need one masslocker..
+        massLocked |= checkEntityForMassLock(scannedEntity, theirClass);
       }
-      if (theirClass != OOScanClass::kNoDraw) {
-        if (theirClass == OOScanClass::kThargoid ||
-            OOEntityIsCascadeWeapon(scannedEntity)) {
+      if (theirClass != oo::ScanClass::kNoDraw) {
+        if (theirClass == oo::ScanClass::kThargoid ||
+            oo::EntityIsCascadeWeapon(scannedEntity)) {
           foundHostiles = true;
         } else if (oo::EntityIsShip(scannedEntity)) {
           ::ShipEntity* ship = oo::ToShip(scannedEntity);
@@ -3649,7 +3698,7 @@ void PlayerEntity::updateAlertConditionForNearbyEntities() {
     }
   }
 #if OO_VARIABLE_TORUS_SPEED
-  if (EXPECT_NOT(needHyperspeedNearest)) {
+  if (needHyperspeedNearest) [[unlikely]] {
     // this case should only occur in an otherwise empty
     // interstellar space - unlikely but possible
     hyperspeedFactor = MIN_HYPERSPEED_FACTOR;
@@ -3660,7 +3709,8 @@ void PlayerEntity::updateAlertConditionForNearbyEntities() {
     if (factor < 1.0) {
       hyperspeedFactor = MIN_HYPERSPEED_FACTOR;
     } else {
-      hyperspeedFactor = MIN_HYPERSPEED_FACTOR * sqrt(factor);
+      hyperspeedFactor =
+          static_cast<GLfloat>(MIN_HYPERSPEED_FACTOR * sqrt(factor));
       if (hyperspeedFactor > MAX_HYPERSPEED_FACTOR) {
         // caps out at ~10^8m from nearest object
         // which takes ~10 minutes of flying
@@ -3670,9 +3720,9 @@ void PlayerEntity::updateAlertConditionForNearbyEntities() {
   }
 #endif
 
-  setAlertFlag(OOAlertFlags::kMassLock, massLocked);
+  setAlertFlag(oo::AlertFlags::kMassLock, massLocked);
 
-  setAlertFlag(OOAlertFlags::kHostiles, foundHostiles);
+  setAlertFlag(oo::AlertFlags::kHostiles, foundHostiles);
 
   my_holds.clear();
 
@@ -3680,38 +3730,39 @@ void PlayerEntity::updateAlertConditionForNearbyEntities() {
   if (energy < 64 && energy < maxEnergy * 0.8) {
     energyCritical = true;
   }
-  setAlertFlag(OOAlertFlags::kEnergy, energyCritical);
+  setAlertFlag(oo::AlertFlags::kEnergy, energyCritical);
 
-  setAlertFlag(OOAlertFlags::kTemp, (hullHeatLevel() > .90));
+  setAlertFlag(oo::AlertFlags::kTemp, (hullHeatLevel() > .90));
 
-  setAlertFlag(OOAlertFlags::kAlt, (dialAltitude() < .10));
+  setAlertFlag(oo::AlertFlags::kAlt, (dialAltitude() < .10));
 }
 
 void PlayerEntity::setMaxFlightPitch(GLfloat newValue) {
   max_flight_pitch = newValue;
-  pitch_delta = 2.0 * newValue;
+  pitch_delta = static_cast<GLfloat>(2.0 * newValue);
 }
 
 void PlayerEntity::setMaxFlightRoll(GLfloat newValue) {
   max_flight_roll = newValue;
-  roll_delta = 2.0 * newValue;
+  roll_delta = static_cast<GLfloat>(2.0 * newValue);
 }
 
 void PlayerEntity::setMaxFlightYaw(GLfloat newValue) {
   max_flight_yaw = newValue;
-  yaw_delta = 2.0 * newValue;
+  yaw_delta = static_cast<GLfloat>(2.0 * newValue);
 }
 
-bool PlayerEntity::checkEntityForMassLock(Entity* ent, OOScanClass theirClass) {
+bool PlayerEntity::checkEntityForMassLock(Entity* ent,
+                                          oo::ScanClass theirClass) {
   bool massLocked = false;
   bool entIsCloakedShip =
       oo::EntityIsShip(ent) &&
       (oo::ToShip(ent) != nullptr ? oo::ToShip(ent)->isCloaked() : false);
 
-  if (EXPECT_NOT(ent->isStellarObject())) {
+  if (ent->isStellarObject()) [[unlikely]] {
     Entity* stellar = ent;  // a sun or a planet
-    if (EXPECT(OOStellarBodyPlanetType(stellar) !=
-               OOStellarBodyType::kMiniature)) {
+    if (oo::StellarBodyPlanetType(stellar) != oo::StellarBodyType::kMiniature)
+        [[likely]] {
       double dist = stellar->zero_distance;
       double rad = stellar->collision_radius;
       double factor = (stellar->isSun()) ? 2.0 : 4.0;
@@ -3723,34 +3774,34 @@ bool PlayerEntity::checkEntityForMassLock(Entity* ent, OOScanClass theirClass) {
         massLocked = true;
       }
     }
-  } else if (theirClass != OOScanClass::kNoDraw) {
-    if (EXPECT_NOT(entIsCloakedShip)) {
-      theirClass = OOScanClass::kNoDraw;
+  } else if (theirClass != oo::ScanClass::kNoDraw) {
+    if (entIsCloakedShip) [[unlikely]] {
+      theirClass = oo::ScanClass::kNoDraw;
     }
   }
 
   if (!massLocked && ent->zero_distance <= SCANNER_MAX_RANGE2) {
     switch (theirClass) {
-      case OOScanClass::kNoDraw:
+      case oo::ScanClass::kNoDraw:
         // cloaked ships do mass lock! - Nikos 20200718
         if (entIsCloakedShip && !oo::EntityIsPlayer(ent)) {
           massLocked = true;
         }
         break;
-      case OOScanClass::kPlayer:
-      case OOScanClass::kBuoy:
-      case OOScanClass::kRock:
-      case OOScanClass::kCargo:
-      case OOScanClass::kMine:
-      case OOScanClass::kVisualEffect:
+      case oo::ScanClass::kPlayer:
+      case oo::ScanClass::kBuoy:
+      case oo::ScanClass::kRock:
+      case oo::ScanClass::kCargo:
+      case oo::ScanClass::kMine:
+      case oo::ScanClass::kVisualEffect:
         break;
 
-      case OOScanClass::kThargoid:
-      case OOScanClass::kMissile:
-      case OOScanClass::kStation:
-      case OOScanClass::kPolice:
-      case OOScanClass::kMilitary:
-      case OOScanClass::kWormhole:
+      case oo::ScanClass::kThargoid:
+      case oo::ScanClass::kMissile:
+      case oo::ScanClass::kStation:
+      case oo::ScanClass::kPolice:
+      case oo::ScanClass::kMilitary:
+      case oo::ScanClass::kWormhole:
       default:
         massLocked = true;
         break;
@@ -3766,8 +3817,8 @@ void PlayerEntity::updateAlertCondition() {
           there turned out to be complications. See mailing list archive.
           -- Ahruman 20070802
    */
-  OOAlertCondition cond = getAlertCondition();
-  OOTimeAbsolute t = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
+  oo::AlertCondition cond = getAlertCondition();
+  oo::TimeAbsolute t = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
   if (cond != lastScriptAlertCondition) {
     doScriptEvent(OOJSID("alertConditionChanged"),
                   {oo::PList(static_cast<int>(cond)),
@@ -3775,37 +3826,38 @@ void PlayerEntity::updateAlertCondition() {
     lastScriptAlertCondition = cond;
   }
   /* Update heuristic assessment of whether player is fleeing */
-  if (cond == OOAlertCondition::kDocked || cond == OOAlertCondition::kGreen ||
-      (cond == OOAlertCondition::kYellow && energy == maxEnergy)) {
-    fleeing_status = OOPlayerFleeingStatus::kNone;
-  } else if (fleeing_status == OOPlayerFleeingStatus::kUnlikely &&
-             (energy > maxEnergy * 0.6 || cond != OOAlertCondition::kRed)) {
-    fleeing_status = OOPlayerFleeingStatus::kNone;
-  } else if ((fleeing_status == OOPlayerFleeingStatus::kMaybe ||
-              fleeing_status == OOPlayerFleeingStatus::kUnlikely) &&
+  if (cond == oo::AlertCondition::kDocked ||
+      cond == oo::AlertCondition::kGreen ||
+      (cond == oo::AlertCondition::kYellow && energy == maxEnergy)) {
+    fleeing_status = oo::PlayerFleeingStatus::kNone;
+  } else if (fleeing_status == oo::PlayerFleeingStatus::kUnlikely &&
+             (energy > maxEnergy * 0.6 || cond != oo::AlertCondition::kRed)) {
+    fleeing_status = oo::PlayerFleeingStatus::kNone;
+  } else if ((fleeing_status == oo::PlayerFleeingStatus::kMaybe ||
+              fleeing_status == oo::PlayerFleeingStatus::kUnlikely) &&
              cargo_dump_time > last_shot_time) {
-    fleeing_status = OOPlayerFleeingStatus::kCargo;
-  } else if (fleeing_status == OOPlayerFleeingStatus::kMaybe &&
+    fleeing_status = oo::PlayerFleeingStatus::kCargo;
+  } else if (fleeing_status == oo::PlayerFleeingStatus::kMaybe &&
              last_shot_time + 10 > t) {
-    fleeing_status = OOPlayerFleeingStatus::kNone;
-  } else if (fleeing_status == OOPlayerFleeingStatus::kLikely &&
+    fleeing_status = oo::PlayerFleeingStatus::kNone;
+  } else if (fleeing_status == oo::PlayerFleeingStatus::kLikely &&
              last_shot_time + 10 > t) {
-    fleeing_status = OOPlayerFleeingStatus::kUnlikely;
-  } else if (fleeing_status == OOPlayerFleeingStatus::kNone &&
-             cond == OOAlertCondition::kRed && last_shot_time + 10 < t &&
+    fleeing_status = oo::PlayerFleeingStatus::kUnlikely;
+  } else if (fleeing_status == oo::PlayerFleeingStatus::kNone &&
+             cond == oo::AlertCondition::kRed && last_shot_time + 10 < t &&
              flightSpeed > 0.75 * maxFlightSpeed) {
-    fleeing_status = OOPlayerFleeingStatus::kMaybe;
-  } else if ((fleeing_status == OOPlayerFleeingStatus::kMaybe ||
-              fleeing_status == OOPlayerFleeingStatus::kCargo) &&
-             cond == OOAlertCondition::kRed && last_shot_time + 10 < t &&
+    fleeing_status = oo::PlayerFleeingStatus::kMaybe;
+  } else if ((fleeing_status == oo::PlayerFleeingStatus::kMaybe ||
+              fleeing_status == oo::PlayerFleeingStatus::kCargo) &&
+             cond == oo::AlertCondition::kRed && last_shot_time + 10 < t &&
              flightSpeed > 0.75 * maxFlightSpeed && energy < maxEnergy * 0.5 &&
              (forward_shield < maxForwardShieldLevel() * 0.25 ||
               aft_shield < maxAftShieldLevel() * 0.25)) {
-    fleeing_status = OOPlayerFleeingStatus::kLikely;
+    fleeing_status = oo::PlayerFleeingStatus::kLikely;
   }
 }
 
-void PlayerEntity::updateFuelScoops(OOTimeDelta delta_t) {
+void PlayerEntity::updateFuelScoops(oo::TimeDelta delta_t) {
   if (scoopsActive) {
     updateFuelScoopSoundWithInterval(delta_t);
     if (!getScoopOverride()) {
@@ -3815,15 +3867,14 @@ void PlayerEntity::updateFuelScoops(OOTimeDelta delta_t) {
   }
 }
 
-void PlayerEntity::updateClocks(OOTimeDelta delta_t) {
+void PlayerEntity::updateClocks(oo::TimeDelta delta_t) {
   // shot time updates are still needed here for OOEntityStatus::kDead!
   shot_time += delta_t;
   script_time += delta_t;
-  unsigned prev_day = floor(ship_clock / 86400);
+  unsigned prev_day = static_cast<unsigned int>(floor(ship_clock / 86400));
   ship_clock += delta_t;
-  if (ship_clock_adjust >
-      0.0)  // adjust for coming out of warp (add LY * LY hrs)
-  {
+  if (ship_clock_adjust > 0.0) {
+    // adjust for coming out of warp (add LY * LY hrs)
     double fine_adjust = delta_t * 7200.0;
     if (ship_clock_adjust > 86400)       // more than a day
       fine_adjust = delta_t * 115200.0;  // 16 times faster
@@ -3836,10 +3887,11 @@ void PlayerEntity::updateClocks(OOTimeDelta delta_t) {
       ship_clock -= fine_adjust;
       ship_clock_adjust += fine_adjust;
     }
-  } else
+  } else {
     ship_clock_adjust = 0.0;
+  }
 
-  unsigned now_day = floor(ship_clock / 86400.0);
+  unsigned now_day = static_cast<unsigned int>(floor(ship_clock / 86400.0));
   while (prev_day < now_day) {
     prev_day++;
     doScriptEvent(OOJSID("dayChanged"), {oo::PList::unsignedInteger(prev_day)});
@@ -3873,42 +3925,42 @@ void PlayerEntity::updateClocks(OOTimeDelta delta_t) {
 void PlayerEntity::checkScriptsIfAppropriate() {
   if (script_time <= script_time_check) return;
 
-  if (status() != OOEntityStatus::kInFlight) {
+  if (status() != oo::EntityStatus::kInFlight) {
     switch (gui_screen) {
       // Screens where no world script tickles are performed
-      case OOGUIScreenID::kMain:
-      case OOGUIScreenID::kIntro1:
-      case OOGUIScreenID::kShipLibrary:
-      case OOGUIScreenID::kKeyboard:
-      case OOGUIScreenID::kNewGame:
-      case OOGUIScreenID::kOXZManager:
-      case OOGUIScreenID::kMarket:
-      case OOGUIScreenID::kMarketInfo:
-      case OOGUIScreenID::kOptions:
-      case OOGUIScreenID::kGameOptions:
-      case OOGUIScreenID::kLoad:
-      case OOGUIScreenID::kSave:
-      case OOGUIScreenID::kSaveOverwrite:
-      case OOGUIScreenID::kStickMapper:
-      case OOGUIScreenID::kStickProfile:
-      case OOGUIScreenID::kMission:
-      case OOGUIScreenID::kReport:
-      case OOGUIScreenID::kKeyboardConfirmClear:
-      case OOGUIScreenID::kKeyboardConfig:
-      case OOGUIScreenID::kKeyboardEntry:
-      case OOGUIScreenID::kKeyboardLayout:
+      case oo::GUIScreenID::kMain:
+      case oo::GUIScreenID::kIntro1:
+      case oo::GUIScreenID::kShipLibrary:
+      case oo::GUIScreenID::kKeyboard:
+      case oo::GUIScreenID::kNewGame:
+      case oo::GUIScreenID::kOXZManager:
+      case oo::GUIScreenID::kMarket:
+      case oo::GUIScreenID::kMarketInfo:
+      case oo::GUIScreenID::kOptions:
+      case oo::GUIScreenID::kGameOptions:
+      case oo::GUIScreenID::kLoad:
+      case oo::GUIScreenID::kSave:
+      case oo::GUIScreenID::kSaveOverwrite:
+      case oo::GUIScreenID::kStickMapper:
+      case oo::GUIScreenID::kStickProfile:
+      case oo::GUIScreenID::kMission:
+      case oo::GUIScreenID::kReport:
+      case oo::GUIScreenID::kKeyboardConfirmClear:
+      case oo::GUIScreenID::kKeyboardConfig:
+      case oo::GUIScreenID::kKeyboardEntry:
+      case oo::GUIScreenID::kKeyboardLayout:
         return;
 
         // Screens from which it's safe to jump to the mission screen
         //			case GUI_SCREEN_CONTRACTS:
-      case OOGUIScreenID::kEquipShip:
-      case OOGUIScreenID::kInterfaces:
-      case OOGUIScreenID::kManifest:
-      case OOGUIScreenID::kShipyard:
-      case OOGUIScreenID::kLongRangeChart:
-      case OOGUIScreenID::kShortRangeChart:
-      case OOGUIScreenID::kStatus:
-      case OOGUIScreenID::kSystemData:
+      case oo::GUIScreenID::kEquipShip:
+      case oo::GUIScreenID::kInterfaces:
+      case oo::GUIScreenID::kManifest:
+      case oo::GUIScreenID::kShipyard:
+      case oo::GUIScreenID::kLongRangeChart:
+      case oo::GUIScreenID::kShortRangeChart:
+      case oo::GUIScreenID::kStatus:
+      case oo::GUIScreenID::kSystemData:
         // Test passed, we can run scripts. Nothing to do here.
         break;
     }
@@ -3919,17 +3971,17 @@ void PlayerEntity::checkScriptsIfAppropriate() {
   script_time_check += script_time_interval;
 }
 
-void PlayerEntity::updateTrumbles(OOTimeDelta delta_t) {
-  std::shared_ptr<OOTrumble>* trumbles = trumbleArray();
+void PlayerEntity::updateTrumbles(oo::TimeDelta delta_t) {
+  std::shared_ptr<oo::Trumble>* trumbles = trumbleArray();
   std::size_t i;
 
   for (i = getTrumbleCount(); i > 0; i--) {
-    std::shared_ptr<OOTrumble> trum = trumbles[i - 1];
+    std::shared_ptr<oo::Trumble> trum = trumbles[i - 1];
     trum->updateTrumble(delta_t);
   }
 }
 
-void PlayerEntity::performAutopilotUpdates(OOTimeDelta delta_t) {
+void PlayerEntity::performAutopilotUpdates(oo::TimeDelta delta_t) {
   processBehaviour(delta_t);
   applyVelocity(delta_t);
   doBookkeeping(delta_t);
@@ -3959,8 +4011,8 @@ void PlayerEntity::performDockingRequest(::StationEntity* stationForDocking) {
 }
 
 void PlayerEntity::requestDockingClearance(::StationEntity* stationForDocking) {
-  if (dockingClearanceStatus != OODockingClearanceStatus::kRequested &&
-      dockingClearanceStatus != OODockingClearanceStatus::kGranted) {
+  if (dockingClearanceStatus != oo::DockingClearanceStatus::kRequested &&
+      dockingClearanceStatus != oo::DockingClearanceStatus::kGranted) {
     performDockingRequest(stationForDocking);
   }
 }
@@ -3975,8 +4027,8 @@ void PlayerEntity::cancelDockingRequest(::StationEntity* stationForDocking) {
   if (autopilot_engaged && targetStation() != stationForDocking) {
     disengageAutopilot();
   }
-  if (dockingClearanceStatus == OODockingClearanceStatus::kGranted ||
-      dockingClearanceStatus == OODockingClearanceStatus::kRequested) {
+  if (dockingClearanceStatus == oo::DockingClearanceStatus::kGranted ||
+      dockingClearanceStatus == oo::DockingClearanceStatus::kRequested) {
     const std::optional<std::string> stationDockingClearanceStatus =
         (stationForDocking != nullptr
              ? stationForDocking->acceptDockingClearanceRequestFrom(this)
@@ -4002,15 +4054,15 @@ bool PlayerEntity::engageAutopilotToStation(
   ident_engaged = false;
   safeAllMissiles();
   velocity = kZeroVector;
-  if (status() == OOEntityStatus::kWitchspaceCountdown)
+  if (status() == oo::EntityStatus::kWitchspaceCountdown)
     cancelWitchspaceCountdown();  // cancel witchspace countdown properly
-  setStatus(OOEntityStatus::kAutopilotEngaged);
+  setStatus(oo::EntityStatus::kAutopilotEngaged);
   resetAutopilotAI();
   if (shipAI != nullptr) shipAI->setState("BEGIN_DOCKING");  // reboot the AI
   playAutopilotOn();
-  OOMusicController::sharedController()->playDockingMusic();
+  oo::MusicController::sharedController()->playDockingMusic();
   doScriptEvent(OOJSID("playerStartedAutoPilot"), stationForDocking);
-  setDockingClearanceStatus(OODockingClearanceStatus::kGranted);
+  setDockingClearanceStatus(oo::DockingClearanceStatus::kGranted);
 
   if (afterburner_engaged) {
     afterburner_engaged = false;
@@ -4022,15 +4074,15 @@ bool PlayerEntity::engageAutopilotToStation(
 void PlayerEntity::disengageAutopilot() {
   if (autopilot_engaged) {
     abortDocking();  // let the station know that you are no longer on approach
-    behaviour = OOBehaviour::kIdle;
+    behaviour = oo::Behaviour::kIdle;
     frustration = 0.0;
     autopilot_engaged = false;
     _primaryTarget.reset();
     setTargetStation(nullptr);
-    setStatus(OOEntityStatus::kInFlight);
+    setStatus(oo::EntityStatus::kInFlight);
     playAutopilotOff();
-    setDockingClearanceStatus(OODockingClearanceStatus::kNone);
-    OOMusicController::sharedController()->stopDockingMusic();
+    setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
+    oo::MusicController::sharedController()->stopDockingMusic();
     doScriptEvent(OOJSID("playerCancelledAutoPilot"));
 
     resetAutopilotAI();
@@ -4045,8 +4097,8 @@ void PlayerEntity::resetAutopilotAI() {
   ::AI* myAI = getAI();
   // JSAI: will need changing if oolite-dockingAI.js written
   if ((myAI != nullptr ? myAI->name() : std::optional<std::string>()) !=
-      std::string(PLAYER_DOCKING_AI_NAME))  // (no AI never matched)
-  {
+      std::string(PLAYER_DOCKING_AI_NAME)) {
+    // (no AI never matched)
     setAITo(std::string(PLAYER_DOCKING_AI_NAME));
   }
   if (myAI != nullptr) myAI->clearAllData();
@@ -4065,7 +4117,7 @@ bool PlayerEntity::injectorsEngaged() { return afterburner_engaged; }
 
 bool PlayerEntity::hyperspeedEngaged() { return hyperspeed_engaged; }
 
-void PlayerEntity::performInFlightUpdates(OOTimeDelta delta_t) {
+void PlayerEntity::performInFlightUpdates(oo::TimeDelta delta_t) {
   STAGE_TRACKING_BEGIN
 
   // do flight routines
@@ -4124,7 +4176,7 @@ void PlayerEntity::performInFlightUpdates(OOTimeDelta delta_t) {
   STAGE_TRACKING_END
 }
 
-void PlayerEntity::performWitchspaceCountdownUpdates(OOTimeDelta delta_t) {
+void PlayerEntity::performWitchspaceCountdownUpdates(oo::TimeDelta delta_t) {
   STAGE_TRACKING_BEGIN
 
   UPDATE_STAGE("doing bookkeeping");
@@ -4137,16 +4189,16 @@ void PlayerEntity::performWitchspaceCountdownUpdates(OOTimeDelta delta_t) {
   /* TODO: this check should possibly be hasEquipmentItemProviding:,
    * but if it was we'd need to know which item was actually doing
    * the providing so it could be removed. */
-  if (EXPECT_NOT(galactic_witchjump &&
-                 !hasEquipmentItem(oo::PList("EQ_GAL_DRIVE")))) {
+  if (galactic_witchjump && !hasEquipmentItem(oo::PList("EQ_GAL_DRIVE")))
+      [[unlikely]] {
     galactic_witchjump = false;
-    setStatus(OOEntityStatus::kInFlight);
+    setStatus(oo::EntityStatus::kInFlight);
     playHyperspaceAborted();
     doScriptEvent(OOJSID("playerJumpFailed"), {oo::PList("malfunction")});
     return;
   }
 
-  int seconds = round(witchspaceCountdown);
+  int seconds = static_cast<int>(round(witchspaceCountdown));
   if (galactic_witchjump) {
     if (UNIVERSE != nullptr)
       UNIVERSE->displayCountdownMessage(
@@ -4158,7 +4210,7 @@ void PlayerEntity::performWitchspaceCountdownUpdates(OOTimeDelta delta_t) {
             .value_or(std::string());  // (nil raised in the expansion)
     if (UNIVERSE != nullptr)
       UNIVERSE->displayCountdownMessage(
-          ExpandKeyWithSeed(OOStringExpanderDefaultRandomSeed(),
+          ExpandKeyWithSeed(oo::StringExpanderDefaultRandomSeed(),
                             "witch-to-x-in-y-seconds",
                             {{"seconds", oo::PList::signedInteger(seconds)},
                              {"destination", oo::PList(destination)}}),
@@ -4193,7 +4245,7 @@ void PlayerEntity::performWitchspaceCountdownUpdates(OOTimeDelta delta_t) {
   STAGE_TRACKING_END
 }
 
-void PlayerEntity::performWitchspaceExitUpdates(OOTimeDelta delta_t) {
+void PlayerEntity::performWitchspaceExitUpdates(oo::TimeDelta delta_t) {
   if ((UNIVERSE != nullptr ? UNIVERSE->breakPatternOver() : false)) {
     resetExhaustPlumes();
     // time to check the script!
@@ -4212,9 +4264,9 @@ void PlayerEntity::performWitchspaceExitUpdates(OOTimeDelta delta_t) {
             3.0);
       // and reset the compass
       if (hasEquipmentItemProviding("EQ_ADVANCED_COMPASS"))
-        compassMode = OOCompassMode::kPlanet;
+        compassMode = oo::CompassMode::kPlanet;
       else
-        compassMode = OOCompassMode::kBasic;
+        compassMode = oo::CompassMode::kBasic;
     } else {
       if ((UNIVERSE != nullptr ? UNIVERSE->inInterstellarSpace() : false)) {
         if (UNIVERSE != nullptr)
@@ -4222,7 +4274,7 @@ void PlayerEntity::performWitchspaceExitUpdates(OOTimeDelta delta_t) {
       }  // if sun gone nova, print nothing
     }
 
-    setStatus(OOEntityStatus::kInFlight);
+    setStatus(oo::EntityStatus::kInFlight);
 
     // If we are exiting witchspace after a scripted misjump. then make sure it
     // gets reset now. Scripted misjump situations should have a lifespan of one
@@ -4242,12 +4294,12 @@ void PlayerEntity::performWitchspaceExitUpdates(OOTimeDelta delta_t) {
   }
 }
 
-void PlayerEntity::performLaunchingUpdates(OOTimeDelta delta_t) {
+void PlayerEntity::performLaunchingUpdates(oo::TimeDelta delta_t) {
   if (!(UNIVERSE != nullptr ? UNIVERSE->breakPatternHide() : false)) {
-    flightRoll =
-        launchRoll;  // synchronise player's & launching station's spins.
-    doBookkeeping(
-        delta_t);  // don't show ghost exhaust plumes from previous docking!
+    // synchronise player's & launching station's spins.
+    flightRoll = launchRoll;
+    // don't show ghost exhaust plumes from previous docking!
+    doBookkeeping(delta_t);
   }
 
   if ((UNIVERSE != nullptr ? UNIVERSE->breakPatternOver() : false)) {
@@ -4255,9 +4307,9 @@ void PlayerEntity::performLaunchingUpdates(OOTimeDelta delta_t) {
     checkScript();
     // next check in 10s
 
-    setStatus(OOEntityStatus::kInFlight);
+    setStatus(oo::EntityStatus::kInFlight);
 
-    setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+    setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
     ::StationEntity* stationLaunchedFrom = oo::ToStation(
         (UNIVERSE != nullptr ? UNIVERSE->nearestEntityMatchingPredicate(
                                    IsStationPredicate, nullptr, this)
@@ -4266,7 +4318,7 @@ void PlayerEntity::performLaunchingUpdates(OOTimeDelta delta_t) {
   }
 }
 
-void PlayerEntity::performDockingUpdates(OOTimeDelta /*delta_t*/) {
+void PlayerEntity::performDockingUpdates(oo::TimeDelta /*delta_t*/) {
   if ((UNIVERSE != nullptr ? UNIVERSE->breakPatternOver() : false)) {
     docked();  // bookkeeping for docking
   }
@@ -4278,7 +4330,7 @@ void PlayerEntity::performDockingUpdates(OOTimeDelta /*delta_t*/) {
   }
 }
 
-void PlayerEntity::performDeadUpdates(OOTimeDelta /*delta_t*/) {
+void PlayerEntity::performDeadUpdates(oo::TimeDelta /*delta_t*/) {
   if (UNIVERSE != nullptr) UNIVERSE->terminatePostFX(OO_POSTFX_CLOAK);
   if ((UNIVERSE != nullptr ? UNIVERSE->getECMVisualFXEnabled() : false)) {
     if (UNIVERSE != nullptr) UNIVERSE->terminatePostFX(OO_POSTFX_CRTBADSIGNAL);
@@ -4299,8 +4351,9 @@ void PlayerEntity::gameOverFadeToBW() {
       oo::Defaults::standard().object("gameover-seconds-to-bw-fadeout");
   float secondsToBWFadeOut =
       oo::PListGet<float>::from(fadeOut.isNull() ? nullptr : &fadeOut, 5.0f);
-  if ((UNIVERSE != nullptr ? UNIVERSE->getDetailLevel() : OOGraphicsDetail{}) >=
-          OOGraphicsDetail::kShaders &&
+  if ((UNIVERSE != nullptr
+           ? UNIVERSE->getDetailLevel()
+           : oo::GraphicsDetail{}) >= oo::GraphicsDetail::kShaders &&
       secondsToBWFadeOut > 0.0f) {
     ::MyOpenGLView* gameView =
         (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
@@ -4313,11 +4366,11 @@ void PlayerEntity::gameOverFadeToBW() {
       // frame rate and original color saturation
       if (fps_counter != 0) {
         if (gameView != nullptr)
-          gameView->adjustColorSaturation(
+          gameView->adjustColorSaturation(static_cast<float>(
               -(originalColorSaturation * (1.0f / secondsToBWFadeOut) *
                 (UNIVERSE != nullptr ? UNIVERSE->getTimeAccelerationFactor()
                                      : 0.0) /
-                fps_counter));
+                fps_counter)));
       }
     }
 
@@ -4338,8 +4391,8 @@ void PlayerEntity::gameOverFadeToBW() {
 // Target is valid if it's within Scanner range, AND
 // Target is a ship AND is not cloaked or jamming, OR
 // Target is a wormhole AND player has the Wormhole Scanner
-bool PlayerEntity::isValidTarget(Entity* target)  // the C++ entity
-{
+bool PlayerEntity::isValidTarget(Entity* target) {
+  // the C++ entity
   // Just in case we got called with a bad target.
   if (!target) return false;
 
@@ -4353,17 +4406,16 @@ bool PlayerEntity::isValidTarget(Entity* target)  // the C++ entity
     if ((targetShip != nullptr ? targetShip->isCloaked()
                                : false) ||  // checks for cloaked ships
         ((targetShip != nullptr ? targetShip->isJammingScanning() : false) &&
-         !hasMilitaryScannerFilter()))  // checks for activated jammer
-    {
+         !hasMilitaryScannerFilter())) {
+      // checks for activated jammer
       return false;
     }
-    OOEntityStatus tstatus =
-        (targetShip != nullptr ? targetShip->status() : OOEntityStatus{});
-    if (tstatus == OOEntityStatus::kEnteringWitchspace ||
-        tstatus == OOEntityStatus::kInHold ||
-        tstatus ==
-            OOEntityStatus::kDocked) {  // checks for ships entering wormholes,
-                                        // docking, or been scooped
+    oo::EntityStatus tstatus =
+        (targetShip != nullptr ? targetShip->status() : oo::EntityStatus{});
+    // checks for ships entering wormholes, docking, or been scooped
+    if (tstatus == oo::EntityStatus::kEnteringWitchspace ||
+        tstatus == oo::EntityStatus::kInHold ||
+        tstatus == oo::EntityStatus::kDocked) {
       return false;
     }
     return true;
@@ -4372,7 +4424,7 @@ bool PlayerEntity::isValidTarget(Entity* target)  // the C++ entity
   // If target is an unexpired wormhole and the player has bought the Wormhole
   // Scanner and we're in ID mode
   if (target->getIsWormhole() &&
-      target->getScanClass() != OOScanClass::kNoDraw &&
+      target->getScanClass() != oo::ScanClass::kNoDraw &&
       hasEquipmentItemProviding("EQ_WORMHOLE_SCANNER") && ident_engaged) {
     return true;
   }
@@ -4410,7 +4462,7 @@ void PlayerEntity::showShipModelWithKey(
   // (a nil key returns in the bridged -showShipModelWithKey:...)
   const oo::PList shipData =
       shipDataIn.isNull()
-          ? OOShipRegistry::sharedRegistry()->shipInfoForKey(shipKey)
+          ? oo::ShipRegistry::sharedRegistry()->shipInfoForKey(shipKey)
           : shipDataIn;
   if (shipData.isNull()) return;
 
@@ -4423,9 +4475,9 @@ void PlayerEntity::showShipModelWithKey(
     demoShip = nullptr;
   }
 
-  std::shared_ptr<::ShipEntity> shipHold = ::ProxyPlayerEntity::newProxyObject(
-      shipKey, shipData);  // [[ProxyPlayerEntity alloc]
-                           // initWithKey:definition:]
+  // [[ProxyPlayerEntity alloc] initWithKey:definition:]
+  std::shared_ptr<::ShipEntity> shipHold =
+      ::ProxyPlayerEntity::newProxyObject(shipKey, shipData);
   ::ShipEntity* ship = shipHold.get();
   if (personality != ENTITY_PERSONALITY_INVALID) {
     if (ship != nullptr) ship->setEntityPersonalityInt(personality);
@@ -4444,8 +4496,8 @@ void PlayerEntity::showShipModelWithKey(
   if (ship != nullptr) ship->setOrientation(q2);
   if (ship != nullptr)
     ship->setPositionX(factorX * cr, factorY * cr, factorZ * cr);
-  if (ship != nullptr) ship->setScanClass(OOScanClass::kNoDraw);
-  if (ship != nullptr) ship->setDemoShip(0.6);
+  if (ship != nullptr) ship->setScanClass(oo::ScanClass::kNoDraw);
+  if (ship != nullptr) ship->setDemoShip(static_cast<oo::Scalar>(0.6));
   if (ship != nullptr)
     ship->setDemoStartTime((UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0));
   if ((ship != nullptr ? ship->pendingEscortCount() : uint8_t{}) > 0) {
@@ -4463,7 +4515,7 @@ void PlayerEntity::showShipModelWithKey(
   // MKW - save demo ship for its rotation
   demoShip = oo::Hold(ship);
 
-  if (ship != nullptr) ship->setStatus(OOEntityStatus::kCockpitDisplay);
+  if (ship != nullptr) ship->setStatus(oo::EntityStatus::kCockpitDisplay);
 
   shipHold.reset();
 }
@@ -4497,7 +4549,7 @@ void PlayerEntity::updateTargeting() {
 
   // check each unlaunched missile's target still exists and is in-range
   UPDATE_STAGE("checking missile targets");
-  if (missile_status != OOMissileStatus::kSafe) {
+  if (missile_status != oo::MissileStatus::kSafe) {
     unsigned i;
     for (i = 0; i < max_missiles; i++) {
       if ((oo::ToShip(missile_entity[i].get()) != nullptr
@@ -4515,13 +4567,13 @@ void PlayerEntity::updateTargeting() {
         if (i == activeMissile) {
           noteLostTarget();
           _primaryTarget.reset();
-          missile_status = OOMissileStatus::kArmed;
+          missile_status = oo::MissileStatus::kArmed;
         }
       } else if (i == activeMissile &&
                  (oo::ToShip(missile_entity[i].get()) != nullptr
                       ? oo::ToShip(missile_entity[i].get())->primaryTarget()
                       : static_cast<Entity*>(nullptr)) == nullptr) {
-        missile_status = OOMissileStatus::kArmed;
+        missile_status = oo::MissileStatus::kArmed;
       }
     }
   }
@@ -4530,9 +4582,9 @@ void PlayerEntity::updateTargeting() {
   // target to lock on to
   UPDATE_STAGE("looking for new target");
   if (primaryTarget() == nullptr &&
-      (ident_engaged || missile_status != OOMissileStatus::kSafe) &&
-      (status() == OOEntityStatus::kInFlight ||
-       status() == OOEntityStatus::kWitchspaceCountdown)) {
+      (ident_engaged || missile_status != oo::MissileStatus::kSafe) &&
+      (status() == oo::EntityStatus::kInFlight ||
+       status() == oo::EntityStatus::kWitchspaceCountdown)) {
     Entity* target =
         (UNIVERSE != nullptr ? UNIVERSE->firstEntityTargetedByPlayer()
                              : nullptr);
@@ -4545,11 +4597,11 @@ void PlayerEntity::updateTargeting() {
   // information
   UPDATE_STAGE("checking for additional wormhole information");
   if ((primaryTarget() != nullptr && primaryTarget()->getIsWormhole())) {
-    WormholeEntity* wh =
-        static_cast<WormholeEntity*>(primaryTarget());  // -isWormhole
+    // -isWormhole
+    WormholeEntity* wh = static_cast<WormholeEntity*>(primaryTarget());
     switch ((wh != nullptr ? wh->scanInfo() : WORMHOLE_SCANINFO{})) {
       case WORMHOLE_SCANINFO::kNone:
-        OO_LOG(kOOLogInconsistentState, "{}",
+        OO_LOG(oo::kLogInconsistentState, "{}",
                "Internal Error - WH_SCANINFO_NONE reached in [PlayerEntity "
                "updateTargeting:]");
         dumpState();
@@ -4575,12 +4627,10 @@ void PlayerEntity::updateTargeting() {
         if (clockTimeAdjusted() > (wh != nullptr ? wh->scanTime() : 0.0) + 4) {
           if (wh != nullptr) wh->setScanInfo(WORMHOLE_SCANINFO::kArrivalTime);
           if (UNIVERSE != nullptr) {
-            const std::string arrivalFormat = OO_DESC(
-                "wormhole-arrival-time-computed-@");  // the format first, as
-                                                      // Clang evaluates the
-                                                      // arguments: a
-                                                      // description that is an
-                                                      // array draws
+            // the format first, as Clang evaluates the arguments: a description
+            // that is an array draws
+            const std::string arrivalFormat =
+                OO_DESC("wormhole-arrival-time-computed-@");
             UNIVERSE->addCommsMessage(
                 oo::str::formatRuntime(
                     arrivalFormat,
@@ -4626,30 +4676,37 @@ void PlayerEntity::updateTargeting() {
 
 void PlayerEntity::orientationChanged() {
   quaternion_normalize(&orientation);
-  rotMatrix = OOMatrixForQuaternionRotation(orientation);
-  OOMatrixGetBasisVectors(rotMatrix, &v_right, &v_up, &v_forward);
+  rotMatrix = oo::MatrixForQuaternionRotation(orientation);
+  {
+    const oo::BasisVectors basis = oo::MatrixGetBasisVectors(rotMatrix);
+    v_right = basis.right;
+    v_up = basis.up;
+    v_forward = basis.forward;
+  }
 
   orientation.w = -orientation.w;
-  playerRotMatrix = OOMatrixForQuaternionRotation(
-      orientation);  // this is the rotation similar to ordinary ships
+  // this is the rotation similar to ordinary ships
+  playerRotMatrix = oo::MatrixForQuaternionRotation(orientation);
   orientation.w = -orientation.w;
 }
 
 void PlayerEntity::applyAttitudeChanges(double delta_t) {
-  applyRoll(flightRoll * delta_t, flightPitch * delta_t);
-  applyYaw(flightYaw * delta_t);
+  applyRoll(static_cast<GLfloat>(flightRoll * delta_t),
+            static_cast<GLfloat>(flightPitch * delta_t));
+  applyYaw(static_cast<GLfloat>(flightYaw * delta_t));
 }
 
 void PlayerEntity::applyRoll(GLfloat roll1, GLfloat climb1) {
   if (roll1 == 0.0 && climb1 == 0.0 && hasRotated == false) return;
 
-  if (roll1) quaternion_rotate_about_z(&orientation, -roll1);
-  if (climb1) quaternion_rotate_about_x(&orientation, -climb1);
+  if (static_cast<bool>(roll1)) quaternion_rotate_about_z(&orientation, -roll1);
+  if (static_cast<bool>(climb1))
+    quaternion_rotate_about_x(&orientation, -climb1);
 
   /*	Bugginess may put us in a state where the orientation quat is all
           zeros, at which point it’s impossible to move.
   */
-  if (EXPECT_NOT(quaternion_equal(orientation, kZeroQuaternion))) {
+  if (quaternion_equal(orientation, kZeroQuaternion)) [[unlikely]] {
     if (!quaternion_equal(lastOrientation, kZeroQuaternion)) {
       orientation = lastOrientation;
     } else {
@@ -4671,12 +4728,12 @@ void PlayerEntity::applyYaw(GLfloat yaw) {
   orientationChanged();
 }
 
-OOMatrix PlayerEntity::drawRotationMatrix() { return playerRotMatrix; }
+oo::Matrix PlayerEntity::drawRotationMatrix() { return playerRotMatrix; }
 
-OOMatrix PlayerEntity::drawTransformationMatrix() {
-  OOMatrix result = playerRotMatrix;
+oo::Matrix PlayerEntity::drawTransformationMatrix() {
+  oo::Matrix result = playerRotMatrix;
   // HPVect: modify to use camera-relative positioning
-  return OOMatrixTranslate(result, HPVectorToVector(position));
+  return oo::MatrixTranslate(result, HPVectorToVector(position));
 }
 
 Quaternion PlayerEntity::normalOrientation() {
@@ -4706,17 +4763,17 @@ Vector PlayerEntity::viewpointOffset() {
   //		return kZeroVector;	// center view for break pattern
   // now done by positioning break pattern correctly
 
-  switch ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{})) {
-    case OOViewID::kForward:
+  switch ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{})) {
+    case oo::ViewID::kForward:
       return forwardViewOffset;
-    case OOViewID::kAft:
+    case oo::ViewID::kAft:
       return aftViewOffset;
-    case OOViewID::kPort:
+    case oo::ViewID::kPort:
       return portViewOffset;
-    case OOViewID::kStarboard:
+    case oo::ViewID::kStarboard:
       return starboardViewOffset;
     /* GILES custom viewpoints */
-    case OOViewID::kCustom:
+    case oo::ViewID::kCustom:
       return customViewOffset;
       /* -- */
 
@@ -4745,7 +4802,7 @@ HPVector PlayerEntity::viewpointPosition() {
   Vector offset = viewpointOffset();
 
   // FIXME: this ought to be done with matrix or quaternion functions.
-  OOMatrix r = rotMatrix;
+  oo::Matrix r = rotMatrix;
 
   viewpoint.x += offset.x * r.m[0][0];
   viewpoint.y += offset.x * r.m[1][0];
@@ -4762,10 +4819,10 @@ HPVector PlayerEntity::viewpointPosition() {
 
 void PlayerEntity::drawImmediate(bool immediate, bool translucent) {
   switch (status()) {
-    case OOEntityStatus::kDead:
-    case OOEntityStatus::kCockpitDisplay:
-    case OOEntityStatus::kDocked:
-    case OOEntityStatus::kStartGame:
+    case oo::EntityStatus::kDead:
+    case oo::EntityStatus::kCockpitDisplay:
+    case oo::EntityStatus::kDocked:
+    case oo::EntityStatus::kStartGame:
       return;
 
     default:
@@ -4783,7 +4840,7 @@ void PlayerEntity::setMassLockable(bool newValue) {
 bool PlayerEntity::getMassLockable() { return massLockable; }
 
 bool PlayerEntity::massLocked() {
-  return OOAlertFlagIsOn(alertFlags, OOAlertFlags::kMassLock);
+  return oo::AlertFlagIsOn(alertFlags, oo::AlertFlags::kMassLock);
 }
 
 bool PlayerEntity::atHyperspeed() { return travelling_at_hyperspeed; }
@@ -4794,7 +4851,7 @@ void PlayerEntity::setOcclusionLevel(float level) { occlusion_dial = level; }
 
 void PlayerEntity::setDockedAtMainStation() {
   setDockedStation((UNIVERSE != nullptr ? UNIVERSE->station() : nullptr));
-  if (!oo::isUnset(_dockedStation)) setStatus(OOEntityStatus::kDocked);
+  if (!oo::isUnset(_dockedStation)) setStatus(oo::EntityStatus::kDocked);
 }
 
 ::StationEntity* PlayerEntity::dockedStation() {
@@ -4817,7 +4874,7 @@ void PlayerEntity::setTargetDockStationTo(::StationEntity* value) {
 
 void PlayerEntity::resetHud() {
   // set up defauld HUD for the ship
-  const oo::PList shipDict = OOShipRegistry::sharedRegistry()->shipInfoForKey(
+  const oo::PList shipDict = oo::ShipRegistry::sharedRegistry()->shipInfoForKey(
       shipDataKey().value_or(""));
   const std::string hud_desc = shipDict.get<std::string>("hud", "hud.plist");
   if (!switchHudTo(hud_desc))
@@ -4862,12 +4919,12 @@ bool PlayerEntity::switchHudTo(const std::string& hudFileName) {
     if (hud != nullptr)
       hud->setHidden(true);  // hide the hud while rebuilding it.
     hud = nullptr;
-    hud = oo::makeShared<HeadUpDisplay>();  // [[HeadUpDisplay alloc]
-                                            // initWithDictionary:inFile:]
+    // [[HeadUpDisplay alloc] initWithDictionary:inFile:]
+    hud = oo::makeShared<HeadUpDisplay>();
     hud->initWithDictionary(hudDict, hudFileName);
     hud->resetGuis(hudDict);
     // reset zoom & hidden to what they were before the swich
-    hud->setScannerZoom(scannerZoom);
+    hud->setScannerZoom(static_cast<GLfloat>(scannerZoom));
     hud->setCompassActive(wasCompassActive);
     hud->setHidden(wasHidden);
     activeMFD = 0;
@@ -4899,18 +4956,18 @@ std::string PlayerEntity::dialCustomString(const std::string& dialKey) {
       found != customDialSettings.end() ? &found->second : nullptr, "");
 }
 
-std::shared_ptr<OOColor> PlayerEntity::dialCustomColor(
+std::shared_ptr<oo::Color> PlayerEntity::dialCustomColor(
     const std::string& dialKey) {
   const auto found = customDialSettings.find(dialKey);
-  return OOColor::colorWithDescription(
+  return oo::Color::colorWithDescription(
       (found != customDialSettings.end() ? found->second : oo::PList()));
 }
 
 void PlayerEntity::setDialCustom(const oo::PList& value,
                                  const std::string& dialKey) {
-  customDialSettings[dialKey] =
-      value;  // non-plist values (colours...) are Object nodes; null is a null
-              // entry (it raised before)
+  // non-plist values (colours...) are Object nodes; null is a null entry (it
+  // raised before)
+  customDialSettings[dialKey] = value;
 }
 
 void PlayerEntity::setShowDemoShips(bool value) { showDemoShips = value; }
@@ -4948,11 +5005,11 @@ GLfloat PlayerEntity::forwardShieldLevel() { return forward_shield; }
 GLfloat PlayerEntity::aftShieldLevel() { return aft_shield; }
 
 void PlayerEntity::setForwardShieldLevel(GLfloat level) {
-  forward_shield = OOClamp_0_max_f(level, maxForwardShieldLevel());
+  forward_shield = oo::Clamp_0_max_f(level, maxForwardShieldLevel());
 }
 
 void PlayerEntity::setAftShieldLevel(GLfloat level) {
-  aft_shield = OOClamp_0_max_f(level, maxAftShieldLevel());
+  aft_shield = oo::Clamp_0_max_f(level, maxAftShieldLevel());
 }
 
 oo::PList PlayerEntity::keyConfig() {
@@ -4985,17 +5042,17 @@ GLfloat PlayerEntity::dialYaw() {
 
 GLfloat PlayerEntity::dialSpeed() {
   GLfloat result = flightSpeed / maxFlightSpeed;
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat PlayerEntity::dialHyperSpeed() { return flightSpeed / maxFlightSpeed; }
 
 GLfloat PlayerEntity::dialForwardShield() {
-  if (EXPECT_NOT(maxForwardShieldLevel() <= 0)) {
+  if (maxForwardShieldLevel() <= 0) [[unlikely]] {
     return 0.0;
   }
   GLfloat result = forward_shield / maxForwardShieldLevel();
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 // The dials (shields, energy, fuel, heat, altitude, clock, missiles, scoop),
@@ -5003,16 +5060,16 @@ GLfloat PlayerEntity::dialForwardShield() {
 // (Sends to self are member calls.)
 
 GLfloat PlayerEntity::dialAftShield() {
-  if (EXPECT_NOT(maxAftShieldLevel() <= 0)) {
+  if (maxAftShieldLevel() <= 0) [[unlikely]] {
     return 0.0;
   }
   GLfloat result = aft_shield / maxAftShieldLevel();
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat PlayerEntity::dialEnergy() {
   GLfloat result = energy / maxEnergy;
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat PlayerEntity::dialMaxEnergy() { return maxEnergy; }
@@ -5032,30 +5089,30 @@ GLfloat PlayerEntity::dialHyperRange() {
 
 GLfloat PlayerEntity::laserHeatLevel() {
   GLfloat result = weapon_temp / static_cast<GLfloat>(PLAYER_MAX_WEAPON_TEMP);
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat PlayerEntity::laserHeatLevelAft() {
   GLfloat result =
       aft_weapon_temp / static_cast<GLfloat>(PLAYER_MAX_WEAPON_TEMP);
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat PlayerEntity::laserHeatLevelForward() {
   GLfloat result =
       forward_weapon_temp / static_cast<GLfloat>(PLAYER_MAX_WEAPON_TEMP);
   // no need to check subents here
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat PlayerEntity::laserHeatLevelPort() {
   GLfloat result = port_weapon_temp / PLAYER_MAX_WEAPON_TEMP;
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat PlayerEntity::laserHeatLevelStarboard() {
   GLfloat result = starboard_weapon_temp / PLAYER_MAX_WEAPON_TEMP;
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat PlayerEntity::dialAltitude() {
@@ -5071,7 +5128,7 @@ GLfloat PlayerEntity::dialAltitude() {
   GLfloat cr = nearestPlanet->collision_radius;
   GLfloat alt = sqrt(zd) - cr;
 
-  return OOClamp_0_1_f(alt / static_cast<GLfloat>(PLAYER_DIAL_MAX_ALTITUDE));
+  return oo::Clamp_0_1_f(alt / static_cast<GLfloat>(PLAYER_DIAL_MAX_ALTITUDE));
 }
 
 double PlayerEntity::clockTime() { return ship_clock; }
@@ -5101,7 +5158,7 @@ std::string PlayerEntity::dial_clock_adjusted() {
 }
 
 std::string PlayerEntity::dial_fpsinfo() {
-  unsigned fpsVal = fps_counter;
+  unsigned fpsVal = static_cast<unsigned int>(fps_counter);
   return std::format("FPS: {:3}", static_cast<int>(fpsVal));
 }
 
@@ -5127,19 +5184,19 @@ unsigned PlayerEntity::countMissiles() {
   return n_missiles;
 }
 
-OOMissileStatus PlayerEntity::dialMissileStatus() {
+oo::MissileStatus PlayerEntity::dialMissileStatus() {
   if (weaponsOnline()) {
     return missile_status;
   } else {
     // Invariant/safety interlock: weapons offline implies missiles safe. --
     // Ahruman 2012-07-21
-    if (missile_status != OOMissileStatus::kSafe) {
+    if (missile_status != oo::MissileStatus::kSafe) {
       OO_LOG_ERR("player.missilesUnsafe", "{}",
                  "Missile state is not SAFE when weapons are offline. This is "
                  "a bug, please report it.");
       safeAllMissiles();
     }
-    return OOMissileStatus::kSafe;
+    return oo::MissileStatus::kSafe;
   }
 }
 
@@ -5148,20 +5205,20 @@ bool PlayerEntity::canScoop(::ShipEntity* other) {
   return ShipEntity::canScoop(other);
 }
 
-OOFuelScoopStatus PlayerEntity::dialFuelScoopStatus() {
+oo::FuelScoopStatus PlayerEntity::dialFuelScoopStatus() {
   // need to account for the different ways of calculating cargo on board when
   // docked/in-flight
-  OOCargoQuantity cargoOnBoard =
-      status() == OOEntityStatus::kDocked
+  oo::CargoQuantity cargoOnBoard =
+      status() == oo::EntityStatus::kDocked
           ? current_cargo
-          : static_cast<OOCargoQuantity>(cargo.size());
+          : static_cast<oo::CargoQuantity>(cargo.size());
   if (hasScoop()) {
-    if (scoopsActive) return OOFuelScoopStatus::kActive;
+    if (scoopsActive) return oo::FuelScoopStatus::kActive;
     if (cargoOnBoard >= maxAvailableCargoSpace() || specialCargo)
-      return OOFuelScoopStatus::kFullHold;
-    return OOFuelScoopStatus::kOkay;
+      return oo::FuelScoopStatus::kFullHold;
+    return oo::FuelScoopStatus::kOkay;
   } else {
-    return OOFuelScoopStatus::kNotInstalled;
+    return oo::FuelScoopStatus::kNotInstalled;
   }
 }
 
@@ -5206,31 +5263,33 @@ void PlayerEntity::addRoleForAggression(::ShipEntity* victim) {
               (UNIVERSE != nullptr
                    ? UNIVERSE->role(*getPrimaryRole(), "oolite-hunter")
                    : false)) ||
-             (victim != nullptr ? victim->getScanClass() : OOScanClass{}) ==
-                 OOScanClass::kPolice) {
+             (victim != nullptr ? victim->getScanClass() : oo::ScanClass{}) ==
+                 oo::ScanClass::kPolice) {
     role = "pirate-interceptor";
   }
   if (!role.has_value()) {
     return;
   }
-  std::size_t times = RoleFlagCount(roleWeightFlags, *role);
+  std::size_t times =
+      static_cast<std::size_t>(RoleFlagCount(roleWeightFlags, *role));
   times++;
   roleWeightFlags.insert_or_assign(
       *role, oo::PList::signedInteger(static_cast<std::int64_t>(times)));
-  if ((times & (times - 1)) == 0)  // is power of 2
-  {
+  if ((times & (times - 1)) == 0) {
+    // is power of 2
     addRoleToPlayer(*role);
   }
 }
 
 void PlayerEntity::addRoleForMining() {
   const std::string role = "miner";
-  std::size_t times = RoleFlagCount(roleWeightFlags, role);
+  std::size_t times =
+      static_cast<std::size_t>(RoleFlagCount(roleWeightFlags, role));
   times++;
   roleWeightFlags.insert_or_assign(
       role, oo::PList::signedInteger(static_cast<std::int64_t>(times)));
-  if ((times & (times - 1)) == 0)  // is power of 2
-  {
+  if ((times & (times - 1)) == 0) {
+    // is power of 2
     addRoleToPlayer(role);
   }
 }
@@ -5283,7 +5342,7 @@ std::size_t PlayerEntity::maxPlayerRoles() {
 }
 
 void PlayerEntity::updateSystemMemory() {
-  OOSystemID sys = currentSystemID();
+  oo::SystemID sys = currentSystemID();
   if (sys < 0) {
     return;
   }
@@ -5314,33 +5373,31 @@ Entity* PlayerEntity::getCompassTargetEntity() {
 }
 
 void PlayerEntity::setCompassTargetEntity(Entity* value) {
-  compassTarget = std::weak_ptr<Entity>(
-      oo::share(value));  // oo::WeakEntityRef() of its object
+  // oo::WeakEntityRef() of its object
+  compassTarget = std::weak_ptr<Entity>(oo::share(value));
 }
 
 void PlayerEntity::validateCompassTarget() {
-  ::OOSunEntity* the_sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
-  Entity* the_planet =
-      (UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr);  // C++
+  ::oo::SunEntity* the_sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+  // C++
+  Entity* the_planet = (UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr);
   ::StationEntity* the_station =
       (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr);
   Entity* the_target = primaryTarget();
   Entity* beacon = nextBeacon();
   if (isInSpace() && the_sun && the_planet  // be in a system
-      &&
-      !(the_sun != nullptr ? the_sun->goneNova()
-                           : false))  // and the system has not been novabombed
-  {
+      && !(the_sun != nullptr ? the_sun->goneNova() : false)) {
+    // and the system has not been novabombed
     Entity* new_target = nullptr;  // the C++ entities
-    OOAegisStatus aegis = checkForAegis();
+    oo::AegisStatus aegis = checkForAegis();
 
     switch (getCompassMode()) {
-      case OOCompassMode::kInactive:
+      case oo::CompassMode::kInactive:
         break;
 
-      case OOCompassMode::kBasic:
-        if ((aegis == OOAegisStatus::kCloseToMainPlanet ||
-             aegis == OOAegisStatus::kInDockingRange) &&
+      case oo::CompassMode::kBasic:
+        if ((aegis == oo::AegisStatus::kCloseToMainPlanet ||
+             aegis == oo::AegisStatus::kInDockingRange) &&
             the_station) {
           new_target = the_station;
         } else {
@@ -5348,41 +5405,42 @@ void PlayerEntity::validateCompassTarget() {
         }
         break;
 
-      case OOCompassMode::kPlanet:
+      case oo::CompassMode::kPlanet:
         new_target = the_planet;
         break;
 
-      case OOCompassMode::kStation:
+      case oo::CompassMode::kStation:
         new_target = the_station;
         break;
 
-      case OOCompassMode::kSun:
+      case oo::CompassMode::kSun:
         new_target = the_sun;  // the sun is C++
         break;
 
-      case OOCompassMode::kTarget:
+      case oo::CompassMode::kTarget:
         new_target = the_target;
         break;
 
-      case OOCompassMode::kBeacons:
+      case oo::CompassMode::kBeacons:
         new_target = beacon;
         break;
     }
 
     if (new_target == nullptr ||
-        oo::EntityStatus(new_target) < OOEntityStatus::kActive ||
-        oo::EntityStatus(new_target) == OOEntityStatus::kInHold) {
-      setCompassMode(OOCompassMode::kPlanet);
+        oo::EntityStatusOf(new_target) < oo::EntityStatus::kActive ||
+        oo::EntityStatusOf(new_target) == oo::EntityStatus::kInHold) {
+      setCompassMode(oo::CompassMode::kPlanet);
       new_target = the_planet;
     }
 
-    if (EXPECT_NOT(new_target != getCompassTargetEntity())) {
+    if (new_target != getCompassTargetEntity()) [[unlikely]] {
       setCompassTargetEntity(new_target);
       // a null target is left out of the argument array
       std::vector<oo::PList> compassArguments;
       if (new_target != nullptr)
         compassArguments.push_back(oo::EntityObjectNode(new_target));
-      compassArguments.emplace_back(OOStringFromCompassMode(getCompassMode()));
+      compassArguments.emplace_back(
+          oo::StringFromCompassMode(getCompassMode()));
       doScriptEvent(OOJSID("compassTargetChanged"), compassArguments);
     }
   }
@@ -5390,30 +5448,30 @@ void PlayerEntity::validateCompassTarget() {
 
 std::optional<std::string> PlayerEntity::compassTargetLabel() {
   switch (compassMode) {
-    case OOCompassMode::kInactive:
+    case oo::CompassMode::kInactive:
       return "";
-    case OOCompassMode::kBasic:
+    case oo::CompassMode::kBasic:
       return "";
-    case OOCompassMode::kBeacons: {
+    case oo::CompassMode::kBeacons: {
       Entity* target = getCompassTargetEntity();
       if (target) {
         return oo::BeaconLabel(target);  // the beacon category's answer
       }
       return "";
     }
-    case OOCompassMode::kPlanet:
+    case oo::CompassMode::kPlanet:
       return ((UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr) != nullptr
                   ? UNIVERSE->planet()->name()
                   : std::optional<std::string>());
-    case OOCompassMode::kSun:
+    case oo::CompassMode::kSun:
       return ((UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr) != nullptr
                   ? UNIVERSE->sun()->name()
                   : std::optional<std::string>());
-    case OOCompassMode::kStation:
+    case oo::CompassMode::kStation:
       return ((UNIVERSE != nullptr ? UNIVERSE->station() : nullptr) != nullptr
                   ? UNIVERSE->station()->getDisplayName()
                   : std::optional<std::string>());
-    case OOCompassMode::kTarget:
+    case oo::CompassMode::kTarget:
       return OO_DESC("oolite-beacon-label-target");
   }
   return "";
@@ -5422,18 +5480,20 @@ std::optional<std::string> PlayerEntity::compassTargetLabel() {
 // Compass mode, missiles and pylons, special cargo, the multi-function
 // displays, alert flags. (Sends to self are member calls.)
 
-OOCompassMode PlayerEntity::getCompassMode() { return compassMode; }
+oo::CompassMode PlayerEntity::getCompassMode() { return compassMode; }
 
-void PlayerEntity::setCompassMode(OOCompassMode value) { compassMode = value; }
+void PlayerEntity::setCompassMode(oo::CompassMode value) {
+  compassMode = value;
+}
 
 void PlayerEntity::setPrevCompassMode() {
-  OOAegisStatus aegis = OOAegisStatus::kNone;
+  oo::AegisStatus aegis = oo::AegisStatus::kNone;
   Entity* beacon = nullptr;  // the C++ beacons, linked through their objects
 
   switch (compassMode) {
-    case OOCompassMode::kInactive:
-    case OOCompassMode::kBasic:
-    case OOCompassMode::kPlanet:
+    case oo::CompassMode::kInactive:
+    case oo::CompassMode::kBasic:
+    case oo::CompassMode::kPlanet:
       beacon = (UNIVERSE != nullptr ? UNIVERSE->lastBeacon() : nullptr);
       while (beacon != nullptr && oo::BeaconIsJammingScanning(beacon)) {
         beacon = oo::PrevBeacon(beacon);
@@ -5441,12 +5501,13 @@ void PlayerEntity::setPrevCompassMode() {
       setNextBeacon(beacon);
 
       if (beacon != nullptr) {
-        setCompassMode(OOCompassMode::kBeacons);
+        setCompassMode(oo::CompassMode::kBeacons);
         break;
       }
       // else fall through to switch to target mode.
+      [[fallthrough]];
 
-    case OOCompassMode::kBeacons:
+    case oo::CompassMode::kBeacons:
       beacon = nextBeacon();
       do {
         beacon = oo::PrevBeacon(beacon);
@@ -5455,64 +5516,65 @@ void PlayerEntity::setPrevCompassMode() {
 
       if (beacon == nullptr) {
         if (primaryTarget()) {
-          setCompassMode(OOCompassMode::kTarget);
+          setCompassMode(oo::CompassMode::kTarget);
         } else {
-          setCompassMode(OOCompassMode::kSun);
+          setCompassMode(oo::CompassMode::kSun);
         }
         break;
       }
       break;
 
-    case OOCompassMode::kTarget:
-      setCompassMode(OOCompassMode::kSun);
+    case oo::CompassMode::kTarget:
+      setCompassMode(oo::CompassMode::kSun);
       break;
 
-    case OOCompassMode::kSun:
+    case oo::CompassMode::kSun:
       aegis = checkForAegis();
-      if (aegis == OOAegisStatus::kCloseToMainPlanet ||
-          aegis == OOAegisStatus::kInDockingRange) {
-        setCompassMode(OOCompassMode::kStation);
+      if (aegis == oo::AegisStatus::kCloseToMainPlanet ||
+          aegis == oo::AegisStatus::kInDockingRange) {
+        setCompassMode(oo::CompassMode::kStation);
       } else {
-        setCompassMode(OOCompassMode::kPlanet);
+        setCompassMode(oo::CompassMode::kPlanet);
       }
       break;
 
-    case OOCompassMode::kStation:
-      setCompassMode(OOCompassMode::kPlanet);
+    case oo::CompassMode::kStation:
+      setCompassMode(oo::CompassMode::kPlanet);
       break;
   }
 }
 
 void PlayerEntity::setNextCompassMode() {
-  OOAegisStatus aegis = OOAegisStatus::kNone;
+  oo::AegisStatus aegis = oo::AegisStatus::kNone;
   Entity* beacon = nullptr;  // the C++ beacons, linked through their objects
 
   switch (compassMode) {
-    case OOCompassMode::kInactive:
-    case OOCompassMode::kBasic:
-    case OOCompassMode::kPlanet:
+    case oo::CompassMode::kInactive:
+    case oo::CompassMode::kBasic:
+    case oo::CompassMode::kPlanet:
       aegis = checkForAegis();
       if ((UNIVERSE != nullptr && UNIVERSE->station() != nullptr) &&
-          (aegis == OOAegisStatus::kCloseToMainPlanet ||
-           aegis == OOAegisStatus::kInDockingRange)) {
-        setCompassMode(OOCompassMode::kStation);
+          (aegis == oo::AegisStatus::kCloseToMainPlanet ||
+           aegis == oo::AegisStatus::kInDockingRange)) {
+        setCompassMode(oo::CompassMode::kStation);
       } else {
-        setCompassMode(OOCompassMode::kSun);
+        setCompassMode(oo::CompassMode::kSun);
       }
       break;
 
-    case OOCompassMode::kStation:
-      setCompassMode(OOCompassMode::kSun);
+    case oo::CompassMode::kStation:
+      setCompassMode(oo::CompassMode::kSun);
       break;
 
-    case OOCompassMode::kSun:
+    case oo::CompassMode::kSun:
       if (primaryTarget()) {
-        setCompassMode(OOCompassMode::kTarget);
+        setCompassMode(oo::CompassMode::kTarget);
         break;
       }
       // else fall through to switch to beacon mode.
+      [[fallthrough]];
 
-    case OOCompassMode::kTarget:
+    case oo::CompassMode::kTarget:
       beacon = (UNIVERSE != nullptr ? UNIVERSE->firstBeacon() : nullptr);
       while (beacon != nullptr && oo::BeaconIsJammingScanning(beacon)) {
         beacon = oo::NextBeacon(beacon);
@@ -5520,12 +5582,12 @@ void PlayerEntity::setNextCompassMode() {
       setNextBeacon(beacon);
 
       if (beacon != nullptr)
-        setCompassMode(OOCompassMode::kBeacons);
+        setCompassMode(oo::CompassMode::kBeacons);
       else
-        setCompassMode(OOCompassMode::kPlanet);
+        setCompassMode(oo::CompassMode::kPlanet);
       break;
 
-    case OOCompassMode::kBeacons:
+    case oo::CompassMode::kBeacons:
       beacon = nextBeacon();
       do {
         beacon = oo::NextBeacon(beacon);
@@ -5533,7 +5595,7 @@ void PlayerEntity::setNextCompassMode() {
       setNextBeacon(beacon);
 
       if (beacon == nullptr) {
-        setCompassMode(OOCompassMode::kPlanet);
+        setCompassMode(oo::CompassMode::kPlanet);
       }
       break;
   }
@@ -5569,9 +5631,8 @@ std::optional<std::string> PlayerEntity::dialTargetName() {
   // identFromShip().
   if (WormholeEntity* wh = dynamic_cast<WormholeEntity*>(target_entity)) {
     result = wh->identFromShip(this);
-  } else if (::ShipEntity* ship =
-                 oo::ToShip(target_entity))  // what answered -identFromShip:
-  {
+  } else if (::ShipEntity* ship = oo::ToShip(target_entity)) {
+    // what answered -identFromShip:
     result = ship->identFromShip(this);
   }
 
@@ -5612,9 +5673,8 @@ void PlayerEntity::setMultiFunctionText(const std::optional<std::string>& text,
 
 bool PlayerEntity::setMultiFunctionDisplay(
     std::size_t index, const std::optional<std::string>& key) {
-  if (index >=
-      ((hud != nullptr) ? hud->mfdCount() : 0))  // a nil HUD answered 0
-  {
+  if (index >= ((hud != nullptr) ? hud->mfdCount() : 0)) {
+    // a nil HUD answered 0
     // is first inactive display
     const auto inactive =
         std::find(multiFunctionDisplaySettings.begin(),
@@ -5757,7 +5817,7 @@ void PlayerEntity::safeAllMissiles() {
       if (oo::ToShip(missile_entity[i].get()) != nullptr)
         oo::ToShip(missile_entity[i].get())->removeTarget(nullptr);
   }
-  missile_status = OOMissileStatus::kSafe;
+  missile_status = oo::MissileStatus::kSafe;
 }
 
 void PlayerEntity::tidyMissilePylons() {
@@ -5779,7 +5839,8 @@ void PlayerEntity::tidyMissilePylons() {
                : std::optional<std::string>());
       missile_list[pylon] =
           missileRole.has_value()
-              ? OOEquipmentType::equipmentTypeWithIdentifier(*missileRole).get()
+              ? oo::EquipmentType::equipmentTypeWithIdentifier(*missileRole)
+                    .get()
               : nullptr;
       pylon++;
     }
@@ -5798,7 +5859,7 @@ void PlayerEntity::selectNextMissile() {
 
   unsigned i;
   for (i = 1; i < max_missiles; i++) {
-    int next_missile = (activeMissile + i) % max_missiles;
+    int next_missile = static_cast<int>((activeMissile + i) % max_missiles);
     if (missile_entity[next_missile]) {
       // If we don't have the multi-targeting module installed, clear the active
       // missiles' target
@@ -5812,10 +5873,10 @@ void PlayerEntity::selectNextMissile() {
       }
 
       // Set next missile to active
-      setActiveMissile(next_missile);
+      setActiveMissile(static_cast<std::size_t>(next_missile));
 
-      if (missile_status != OOMissileStatus::kSafe) {
-        missile_status = OOMissileStatus::kArmed;
+      if (missile_status != oo::MissileStatus::kSafe) {
+        missile_status = oo::MissileStatus::kArmed;
 
         // If the newly active pylon contains a missile then work out its
         // target, if any
@@ -5833,7 +5894,7 @@ void PlayerEntity::selectNextMissile() {
                            ? oo::ToShip(missile_entity[next_missile].get())
                                  ->primaryTarget()
                            : static_cast<Entity*>(nullptr)));
-            missile_status = OOMissileStatus::kTargetLocked;
+            missile_status = oo::MissileStatus::kTargetLocked;
           } else if (primaryTarget() != nullptr) {
             // never inherit target if we have EQ_MULTI_TARGET installed! [ Bug
             // #16221 : Targeting enhancement regression ]
@@ -5848,7 +5909,7 @@ void PlayerEntity::selectNextMissile() {
               if (oo::ToShip(missile_entity[activeMissile].get()) != nullptr)
                 oo::ToShip(missile_entity[activeMissile].get())
                     ->addTarget(primaryTarget());
-              missile_status = OOMissileStatus::kTargetLocked;
+              missile_status = oo::MissileStatus::kTargetLocked;
             }
           }
         }
@@ -5862,7 +5923,7 @@ void PlayerEntity::clearAlertFlags() { alertFlags = 0; }
 
 int PlayerEntity::getAlertFlags() { return alertFlags; }
 
-void PlayerEntity::setAlertFlag(OOAlertFlags flag, bool value) {
+void PlayerEntity::setAlertFlag(oo::AlertFlags flag, bool value) {
   if (value) {
     alertFlags |= oo::ToUnderlying(flag);
   } else {
@@ -5871,38 +5932,38 @@ void PlayerEntity::setAlertFlag(OOAlertFlags flag, bool value) {
 }
 
 // used by Javascript and the distinction is important for NPCs
-OOAlertCondition PlayerEntity::realAlertCondition() {
+oo::AlertCondition PlayerEntity::realAlertCondition() {
   return getAlertCondition();
 }
 
 // Alert condition, AI messages, mounting and firing missiles and mines, the
 // cloak, ECM, energy units, the main weapons. (Sends to self are member calls.)
 
-OOAlertCondition PlayerEntity::getAlertCondition() {
-  OOAlertCondition old_alert_condition = alertConditionLevel;
-  alertConditionLevel = OOAlertCondition::kGreen;
+oo::AlertCondition PlayerEntity::getAlertCondition() {
+  oo::AlertCondition old_alert_condition = alertConditionLevel;
+  alertConditionLevel = oo::AlertCondition::kGreen;
 
-  setAlertFlag(OOAlertFlags::kDocked, status() == OOEntityStatus::kDocked);
+  setAlertFlag(oo::AlertFlags::kDocked, status() == oo::EntityStatus::kDocked);
 
-  if (OOAlertFlagIsOn(alertFlags, OOAlertFlags::kDocked)) {
-    alertConditionLevel = OOAlertCondition::kDocked;
+  if (oo::AlertFlagIsOn(alertFlags, oo::AlertFlags::kDocked)) {
+    alertConditionLevel = oo::AlertCondition::kDocked;
   } else {
     if (alertFlags != 0) {
-      alertConditionLevel = OOAlertCondition::kYellow;
+      alertConditionLevel = oo::AlertCondition::kYellow;
     }
-    if (alertFlags > oo::ToUnderlying(OOAlertFlags::kYellowLimit)) {
-      alertConditionLevel = OOAlertCondition::kRed;
+    if (alertFlags > oo::ToUnderlying(oo::AlertFlags::kYellowLimit)) {
+      alertConditionLevel = oo::AlertCondition::kRed;
     }
   }
-  if ((alertConditionLevel == OOAlertCondition::kRed) &&
-      (old_alert_condition < OOAlertCondition::kRed)) {
+  if ((alertConditionLevel == oo::AlertCondition::kRed) &&
+      (old_alert_condition < oo::AlertCondition::kRed)) {
     playAlertConditionRed();
   }
 
   return alertConditionLevel;
 }
 
-OOPlayerFleeingStatus PlayerEntity::fleeingStatus() { return fleeing_status; }
+oo::PlayerFleeingStatus PlayerEntity::fleeingStatus() { return fleeing_status; }
 
 void PlayerEntity::interpretAIMessage(const std::string& message) {
   if ((message == "HOLD_FULL")) {
@@ -5929,33 +5990,34 @@ void PlayerEntity::interpretAIMessage(const std::string& message) {
   if ((message == "ECM") && !isDocked()) playHitByECMSound();
 
   if ((message == "DOCKING_REFUSED") &&
-      status() == OOEntityStatus::kAutopilotEngaged) {
+      status() == oo::EntityStatus::kAutopilotEngaged) {
     playDockingDenied();
     if (UNIVERSE != nullptr)
       UNIVERSE->addMessage(OO_DESC("autopilot-denied"), 4.5);
     autopilot_engaged = false;
     resetAutopilotAI();
     _primaryTarget.reset();
-    setStatus(OOEntityStatus::kInFlight);
-    OOMusicController::sharedController()->stopDockingMusic();
+    setStatus(oo::EntityStatus::kInFlight);
+    oo::MusicController::sharedController()->stopDockingMusic();
     doScriptEvent(OOJSID("playerDockingRefused"));
   }
 
   // aegis messages to advanced compass so in planet mode it behaves like the
   // old compass
-  if (compassMode != OOCompassMode::kBasic) {
+  if (compassMode != oo::CompassMode::kBasic) {
     if ((message == "AEGIS_CLOSE_TO_MAIN_PLANET") &&
-        (compassMode == OOCompassMode::kPlanet)) {
+        (compassMode == oo::CompassMode::kPlanet)) {
       playAegisCloseToPlanet();
-      setCompassMode(OOCompassMode::kStation);
+      setCompassMode(oo::CompassMode::kStation);
     }
     if ((message == "AEGIS_IN_DOCKING_RANGE") &&
-        (compassMode == OOCompassMode::kPlanet)) {
+        (compassMode == oo::CompassMode::kPlanet)) {
       playAegisCloseToStation();
-      setCompassMode(OOCompassMode::kStation);
+      setCompassMode(oo::CompassMode::kStation);
     }
-    if ((message == "AEGIS_NONE") && (compassMode == OOCompassMode::kStation)) {
-      setCompassMode(OOCompassMode::kPlanet);
+    if ((message == "AEGIS_NONE") &&
+        (compassMode == oo::CompassMode::kStation)) {
+      setCompassMode(oo::CompassMode::kPlanet);
     }
   }
 }
@@ -5972,7 +6034,8 @@ bool PlayerEntity::mountMissile(::ShipEntity* missile) {
                               : std::optional<std::string>());
       missile_list[missiles] =
           missileRole.has_value()
-              ? OOEquipmentType::equipmentTypeWithIdentifier(*missileRole).get()
+              ? oo::EquipmentType::equipmentTypeWithIdentifier(*missileRole)
+                    .get()
               : nullptr;
       missiles++;
       if (missiles == 1)
@@ -5991,8 +6054,8 @@ bool PlayerEntity::mountMissileWithRole(const std::string& role) {
 }
 
 ::ShipEntity* PlayerEntity::fireMissile() {
-  ::ShipEntity* missile =
-      oo::ToShip(missile_entity[activeMissile].get());  // retain count is 1
+  // retain count is 1
+  ::ShipEntity* missile = oo::ToShip(missile_entity[activeMissile].get());
   const std::optional<std::string> identifier =
       (missile != nullptr
            ? missile->getPrimaryRole()
@@ -6012,14 +6075,14 @@ bool PlayerEntity::mountMissileWithRole(const std::string& role) {
   replacingMissile = false;
 
   if ((missile != nullptr ? missile->isMine() : false) &&
-      (missile_status != OOMissileStatus::kSafe)) {
+      (missile_status != oo::MissileStatus::kSafe)) {
     firedMissile = launchMine(missile);
     if (!replacingMissile) removeFromPylon(activeMissile);
     if (firedMissile != nullptr)
       playMineLaunched(missileLaunchPosition(),
                        identifier.value_or(std::string()));
   } else {
-    if (missile_status != OOMissileStatus::kTargetLocked) return nullptr;
+    if (missile_status != oo::MissileStatus::kTargetLocked) return nullptr;
     //  release this before creating it anew in fireMissileWithIdentifier
     firedMissile = fireMissileWithIdentifier(
         identifier, (missile != nullptr ? missile->primaryTarget()
@@ -6052,11 +6115,12 @@ bool PlayerEntity::mountMissileWithRole(const std::string& role) {
   if (!weaponsOnline()) return nullptr;
 
   if (mine != nullptr) mine->setOwner(this);
-  if (mine != nullptr) mine->setBehaviour(OOBehaviour::kIdle);
-  dumpItem(mine);  // includes UNIVERSE addEntity: OOScanClass::kCargo,
-                   // OOEntityStatus::kInFlight, AI state GLOBAL ( the last one
-                   // starts the timer !)
-  if (mine != nullptr) mine->setScanClass(OOScanClass::kMine);
+  if (mine != nullptr) mine->setBehaviour(oo::Behaviour::kIdle);
+  // includes UNIVERSE addEntity: OOScanClass::kCargo,
+  // OOEntityStatus::kInFlight, AI state GLOBAL ( the last one starts the timer
+  // !)
+  dumpItem(mine);
+  if (mine != nullptr) mine->setScanClass(oo::ScanClass::kMine);
 
   float mine_speed = 500.0f;
   Vector mvel =
@@ -6070,19 +6134,19 @@ bool PlayerEntity::mountMissileWithRole(const std::string& role) {
 bool PlayerEntity::assignToActivePylon(const std::string& equipmentKey) {
   if (!launchingMissile) return false;
 
-  ::OOEquipmentType* eqType = nullptr;
+  ::oo::EquipmentType* eqType = nullptr;
 
   if (oo::str::hasSuffix(equipmentKey, "_DAMAGED")) {
     return false;
   } else {
-    eqType = OOEquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
+    eqType = oo::EquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
   }
 
   // missiles with techlevel above 99 (kOOVariableTechLevel) are never available
   // to the player
   if (!(eqType != nullptr ? eqType->isMissileOrMine() : false) ||
       (eqType != nullptr ? eqType->effectiveTechLevel() : 0) >
-          kOOVariableTechLevel) {
+          oo::kVariableTechLevel) {
     return false;
   }
 
@@ -6165,28 +6229,28 @@ bool PlayerEntity::fireECM() {
   }
 }
 
-OOEnergyUnitType PlayerEntity::installedEnergyUnitType() {
+oo::EnergyUnitType PlayerEntity::installedEnergyUnitType() {
   if (hasEquipmentItem(oo::PList("EQ_NAVAL_ENERGY_UNIT")))
-    return OOEnergyUnitType::kNaval;
+    return oo::EnergyUnitType::kNaval;
   if (hasEquipmentItem(oo::PList("EQ_ENERGY_UNIT")))
-    return OOEnergyUnitType::kNormal;
-  return OOEnergyUnitType::kNone;
+    return oo::EnergyUnitType::kNormal;
+  return oo::EnergyUnitType::kNone;
 }
 
-OOEnergyUnitType PlayerEntity::energyUnitType() {
+oo::EnergyUnitType PlayerEntity::energyUnitType() {
   if (hasEquipmentItem(oo::PList("EQ_NAVAL_ENERGY_UNIT")))
-    return OOEnergyUnitType::kNaval;
+    return oo::EnergyUnitType::kNaval;
   if (hasEquipmentItem(oo::PList("EQ_ENERGY_UNIT")))
-    return OOEnergyUnitType::kNormal;
+    return oo::EnergyUnitType::kNormal;
   if (hasEquipmentItem(oo::PList("EQ_NAVAL_ENERGY_UNIT_DAMAGED")))
-    return OOEnergyUnitType::kNavalDamaged;
+    return oo::EnergyUnitType::kNavalDamaged;
   if (hasEquipmentItem(oo::PList("EQ_ENERGY_UNIT_DAMAGED")))
-    return OOEnergyUnitType::kNormalDamaged;
-  return OOEnergyUnitType::kNone;
+    return oo::EnergyUnitType::kNormalDamaged;
+  return oo::EnergyUnitType::kNone;
 }
 
 void PlayerEntity::currentWeaponStats() {
-  OOWeaponType currentWeapon = this->currentWeapon();
+  oo::WeaponType currentWeapon = this->currentWeapon();
   // Did find & correct a minor mismatch between player and NPC weapon stats.
   // This is the resulting code - Kaks 20101027
 
@@ -6207,7 +6271,7 @@ std::vector<Vector> PlayerEntity::currentLaserOffset() {
 }
 
 bool PlayerEntity::fireMainWeapon() {
-  OOWeaponType weapon_to_be_fired = currentWeapon();
+  oo::WeaponType weapon_to_be_fired = currentWeapon();
 
   if (!weaponsOnline()) {
     return false;
@@ -6232,7 +6296,7 @@ bool PlayerEntity::fireMainWeapon() {
     multiplier = laserPortOffset(currentWeaponFacing).size();
   }
 
-  if (energy <= weapon_energy_use * multiplier) {
+  if (energy <= weapon_energy_use * static_cast<GLfloat>(multiplier)) {
     if (UNIVERSE != nullptr)
       UNIVERSE->addMessage(OO_DESC("weapon-out-of-juice"), 3.0);
     return false;
@@ -6242,30 +6306,34 @@ bool PlayerEntity::fireMainWeapon() {
       ((weapon_to_be_fired != nullptr ? weapon_to_be_fired->isMiningLaser()
                                       : false) != false);
 
-  energy -= weapon_energy_use * multiplier;
+  energy -= weapon_energy_use * static_cast<GLfloat>(multiplier);
 
   switch (currentWeaponFacing) {
-    case OOWeaponFacing::kForward:
-      forward_weapon_temp += weapon_shot_temperature * multiplier;
+    case oo::WeaponFacing::kForward:
+      forward_weapon_temp +=
+          weapon_shot_temperature * static_cast<GLfloat>(multiplier);
       forward_shot_time = 0.0;
       break;
 
-    case OOWeaponFacing::kAft:
-      aft_weapon_temp += weapon_shot_temperature * multiplier;
+    case oo::WeaponFacing::kAft:
+      aft_weapon_temp +=
+          weapon_shot_temperature * static_cast<GLfloat>(multiplier);
       aft_shot_time = 0.0;
       break;
 
-    case OOWeaponFacing::kPort:
-      port_weapon_temp += weapon_shot_temperature * multiplier;
+    case oo::WeaponFacing::kPort:
+      port_weapon_temp +=
+          weapon_shot_temperature * static_cast<GLfloat>(multiplier);
       port_shot_time = 0.0;
       break;
 
-    case OOWeaponFacing::kStarboard:
-      starboard_weapon_temp += weapon_shot_temperature * multiplier;
+    case oo::WeaponFacing::kStarboard:
+      starboard_weapon_temp +=
+          weapon_shot_temperature * static_cast<GLfloat>(multiplier);
       starboard_shot_time = 0.0;
       break;
 
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kNone:
       break;
   }
 
@@ -6291,27 +6359,27 @@ bool PlayerEntity::fireMainWeapon() {
   return weaponFired;
 }
 
-OOWeaponType PlayerEntity::weaponForFacing(OOWeaponFacing facing) {
+oo::WeaponType PlayerEntity::weaponForFacing(oo::WeaponFacing facing) {
   switch (facing) {
-    case OOWeaponFacing::kForward:
+    case oo::WeaponFacing::kForward:
       return forward_weapon_type;
 
-    case OOWeaponFacing::kAft:
+    case oo::WeaponFacing::kAft:
       return aft_weapon_type;
 
-    case OOWeaponFacing::kPort:
+    case oo::WeaponFacing::kPort:
       return port_weapon_type;
 
-    case OOWeaponFacing::kStarboard:
+    case oo::WeaponFacing::kStarboard:
       return starboard_weapon_type;
 
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kNone:
       break;
   }
   return nullptr;
 }
 
-OOWeaponType PlayerEntity::currentWeapon() {
+oo::WeaponType PlayerEntity::currentWeapon() {
   return weaponForFacing(currentWeaponFacing);
 }
 
@@ -6324,15 +6392,15 @@ OOWeaponType PlayerEntity::currentWeapon() {
 GLfloat PlayerEntity::doesHitLine(HPVector v0, HPVector v1,
                                   ::ShipEntity** hitEntity) {
   if (hitEntity) hitEntity[0] = static_cast<::ShipEntity*>(nullptr);
-  Vector u0 = HPVectorToVector(
-      HPvector_between(position, v0));  // relative to origin of model / octree
+  // relative to origin of model / octree
+  Vector u0 = HPVectorToVector(HPvector_between(position, v0));
   Vector u1 = HPVectorToVector(HPvector_between(position, v1));
   Vector w0 = make_vector(dot_product(u0, v_right), dot_product(u0, v_up),
                           dot_product(u0, v_forward));  // in ijk vectors
   Vector w1 = make_vector(dot_product(u1, v_right), dot_product(u1, v_up),
                           dot_product(u1, v_forward));
   GLfloat hit_distance = octree ? octree->isHitByLine(w0, w1) : 0.0f;
-  if (hit_distance) {
+  if (static_cast<bool>(hit_distance)) {
     if (hitEntity) hitEntity[0] = oo::ToShip(this);
   }
 
@@ -6341,9 +6409,8 @@ GLfloat PlayerEntity::doesHitLine(HPVector v0, HPVector v1,
     shields = true;
   }
 
-  for (const oo::EntityHold& seRef :
-       shipSubEntities())  // the -shipSubEntityEnumerator order
-  {
+  for (const oo::EntityHold& seRef : shipSubEntities()) {
+    // the -shipSubEntityEnumerator order
     ::ShipEntity* se = oo::ToShip(seRef.get());
     if (se == nullptr) continue;  // (shipSubEntities() answers ships)
     HPVector p0 =
@@ -6355,7 +6422,8 @@ GLfloat PlayerEntity::doesHitLine(HPVector v0, HPVector v1,
     w1 = resolveVectorInIJK(u1, ijk);
 
     GLfloat hitSub = (se->octree ? se->octree->isHitByLine(w0, w1) : 0.0f);
-    if (hitSub && (hit_distance == 0 || hit_distance > hitSub)) {
+    if (static_cast<bool>(hitSub) &&
+        (hit_distance == 0 || hit_distance > hitSub)) {
       hit_distance = hitSub;
       if (hitEntity && !shields) {
         *hitEntity = se;
@@ -6372,18 +6440,18 @@ void PlayerEntity::takeEnergyDamage(double amount, Entity* entPart,
   Entity* ent = entPart;  // the C++ entities
   Entity* other = otherPart;
   HPVector rel_pos;
-  OOScalar d_forward, d_right, d_up;
+  oo::Scalar d_forward, d_right, d_up;
   bool internal_damage = false;  // base chance
 
   OO_LOG("player.ship.damage", "Player took damage from {} becauseOf {}",
          oo::EntityDescription(ent), oo::EntityDescription(other));
 
-  if (status() == OOEntityStatus::kDead) return;
-  if (status() == OOEntityStatus::kEscapeSequence)
+  if (status() == oo::EntityStatus::kDead) return;
+  if (status() == oo::EntityStatus::kEscapeSequence)
     return;  // if the player has ejected, don't deal more damage
   if (amount == 0.0) return;
 
-  bool cascadeWeapon = OOEntityIsCascadeWeapon(entPart);
+  bool cascadeWeapon = oo::EntityIsCascadeWeapon(entPart);
   bool cascading = false;
   if (cascadeWeapon) {
     cascading =
@@ -6418,7 +6486,7 @@ void PlayerEntity::takeEnergyDamage(double amount, Entity* entPart,
   }
 
   if (d_forward >= 0) {
-    forward_shield -= amount;
+    forward_shield -= static_cast<GLfloat>(amount);
     if (forward_shield < 0.0) {
       amount = -forward_shield;
       forward_shield = 0.0f;
@@ -6426,7 +6494,7 @@ void PlayerEntity::takeEnergyDamage(double amount, Entity* entPart,
       amount = 0.0;
     }
   } else {
-    aft_shield -= amount;
+    aft_shield -= static_cast<GLfloat>(amount);
     if (aft_shield < 0.0) {
       amount = -aft_shield;
       aft_shield = 0.0f;
@@ -6435,19 +6503,20 @@ void PlayerEntity::takeEnergyDamage(double amount, Entity* entPart,
     }
   }
 
-  OOShipDamageType damageType = cascadeWeapon ? OOShipDamageType::kCascadeWeapon
-                                              : OOShipDamageType::kEnergy;
+  oo::ShipDamageType damageType = cascadeWeapon
+                                      ? oo::ShipDamageType::kCascadeWeapon
+                                      : oo::ShipDamageType::kEnergy;
 
   if (amount > 0.0) {
-    energy -= amount;
+    energy -= static_cast<GLfloat>(amount);
     playDirectHit(relative, weaponIdentifier);
     if (ship_temperature < SHIP_MAX_CABIN_TEMP) {
       /* Heat increase from energy impacts will never directly cause
        * overheating - too easy for missile hits to cause an uncredited
+       // SHIP_ENERGY_DAMAGE_TO_HEAT_FACTOR
        * death by overheating against NPCs, so same rules for player */
-      ship_temperature +=
-          amount * (mass > 400000 ? 200000 / mass : 0.5) /
-          heatInsulation();  // SHIP_ENERGY_DAMAGE_TO_HEAT_FACTOR
+      ship_temperature += static_cast<float>(
+          amount * (mass > 400000 ? 200000 / mass : 0.5) / heatInsulation());
       if (ship_temperature > SHIP_MAX_CABIN_TEMP) {
         ship_temperature = SHIP_MAX_CABIN_TEMP;
       }
@@ -6455,12 +6524,12 @@ void PlayerEntity::takeEnergyDamage(double amount, Entity* entPart,
   }
   noteTakingDamage(amount, other, damageType);
   if (cascading)
-    energy = 0.0;  // explicitly set energy to zero when cascading, in case an
-                   // oxp raised the energy in noteTakingDamage.
+    // explicitly set energy to zero when cascading, in case an oxp raised the
+    // energy in noteTakingDamage.
+    energy = 0.0;
 
-  if (energy <=
-      0.0)  // use normal ship temperature calculations for heat damage
-  {
+  if (energy <= 0.0) {
+    // use normal ship temperature calculations for heat damage
     if (oo::EntityIsShip(other)) {
       if (oo::ToShip(other) != nullptr)
         oo::ToShip(other)->noteTargetDestroyed(this);
@@ -6481,10 +6550,10 @@ void PlayerEntity::takeEnergyDamage(double amount, Entity* entPart,
 
 void PlayerEntity::takeScrapeDamage(double amount, Entity* ent) {
   HPVector rel_pos;
-  OOScalar d_forward, d_right, d_up;
+  oo::Scalar d_forward, d_right, d_up;
   bool internal_damage = false;  // base chance
 
-  if (status() == OOEntityStatus::kDead) return;
+  if (status() == oo::EntityStatus::kDead) return;
 
   if (amount < 0) {
     OO_LOG("player.ship.damage",
@@ -6506,7 +6575,7 @@ void PlayerEntity::takeScrapeDamage(double amount, Entity* ent) {
 
   playScrapeDamage(relative);
   if (d_forward >= 0) {
-    forward_shield -= amount;
+    forward_shield -= static_cast<GLfloat>(amount);
     if (forward_shield < 0.0) {
       amount = -forward_shield;
       forward_shield = 0.0f;
@@ -6514,7 +6583,7 @@ void PlayerEntity::takeScrapeDamage(double amount, Entity* ent) {
       amount = 0.0;
     }
   } else {
-    aft_shield -= amount;
+    aft_shield -= static_cast<GLfloat>(amount);
     if (aft_shield < 0.0) {
       amount = -aft_shield;
       aft_shield = 0.0f;
@@ -6536,7 +6605,7 @@ void PlayerEntity::takeScrapeDamage(double amount, Entity* ent) {
 }
 
 void PlayerEntity::takeHeatDamage(double amount) {
-  if (status() == OOEntityStatus::kDead || amount < 0) return;
+  if (status() == oo::EntityStatus::kDead || amount < 0) return;
 
   // hit the shields first!
   float fwd_amount = static_cast<float>(0.5 * amount);
@@ -6571,13 +6640,13 @@ void PlayerEntity::takeHeatDamage(double amount) {
 
   if (result != nullptr) {
     if (result != nullptr) result->setPosition(getPosition());
-    if (result != nullptr) result->setScanClass(OOScanClass::kNeutral);
+    if (result != nullptr) result->setScanClass(oo::ScanClass::kNeutral);
     if (result != nullptr) result->setOrientation(normalOrientation());
     if (result != nullptr) result->setVelocity(getVelocity());
     if (result != nullptr) result->setSpeed(getFlightSpeed());
     if (result != nullptr) result->setDesiredSpeed(getFlightSpeed());
     if (result != nullptr) result->setRoll(flightRoll);
-    if (result != nullptr) result->setBehaviour(OOBehaviour::kIdle);
+    if (result != nullptr) result->setBehaviour(oo::Behaviour::kIdle);
     if (result != nullptr)
       result->switchAITo("nullAI.plist");  // fly straight on
     if (result != nullptr) result->setTemperature(temperature());
@@ -6596,9 +6665,9 @@ void PlayerEntity::takeHeatDamage(double amount) {
 
   if ((UNIVERSE != nullptr ? UNIVERSE->getDisplayGUI() : false))
     switchToMainView();  // Clear the F7 screen!
-  if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(OOViewID::kForward);
+  if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(oo::ViewID::kForward);
 
-  if (status() == OOEntityStatus::kDead) return nullptr;
+  if (status() == oo::EntityStatus::kDead) return nullptr;
 
   /*
           While inside the escape pod, we need to block access to all
@@ -6607,18 +6676,18 @@ void PlayerEntity::takeHeatDamage(double amount) {
   */
 
   if (UNIVERSE != nullptr)
-    UNIVERSE->setBlockJSPlayerShipProps(
-        true);  // no player.ship properties while inside the pod!
+    // no player.ship properties while inside the pod!
+    UNIVERSE->setBlockJSPlayerShipProps(true);
   // if a specific amount of time has been provided for the rescue, use it now
   if (escape_pod_rescue_time > 0) {
     ship_clock_adjust += escape_pod_rescue_time;
     escape_pod_rescue_time = 0;  // reset value
   } else {
     // otherwise, use the default time calc
-    ship_clock_adjust +=
-        43200 + 5400 * (ranrot_rand() & 127);  // add up to 8 days until rescue!
+    // add up to 8 days until rescue!
+    ship_clock_adjust += 43200 + 5400 * (ranrot_rand() & 127);
   }
-  dockingClearanceStatus = OODockingClearanceStatus::kNotRequired;
+  dockingClearanceStatus = oo::DockingClearanceStatus::kNotRequired;
   flightSpeed = fmin(flightSpeed, maxFlightSpeed);
 
   doppelganger = createDoppelganger();
@@ -6634,8 +6703,8 @@ void PlayerEntity::takeHeatDamage(double amount) {
   }
 
   setFoundTarget(doppelganger);  // must do this before setting status
-  setStatus(
-      OOEntityStatus::kEscapeSequence);  // now set up the escape sequence.
+  // now set up the escape sequence.
+  setStatus(oo::EntityStatus::kEscapeSequence);
 
   // must do this before next step or uses BBox of pod, not old ship!
   float sheight = static_cast<float>(boundingBox.max.y - boundingBox.min.y);
@@ -6643,8 +6712,8 @@ void PlayerEntity::takeHeatDamage(double amount) {
       position, vectorToHPVector(vector_multiply_scalar(v_up, sheight)));
   float sdepth = static_cast<float>(boundingBox.max.z - boundingBox.min.z);
   position = HPvector_subtract(
-      position,
-      vectorToHPVector(vector_multiply_scalar(v_forward, sdepth / 2.0)));
+      position, vectorToHPVector(vector_multiply_scalar(
+                    v_forward, static_cast<oo::Scalar>(sdepth / 2.0))));
 
   // set up you
   escapePod = (UNIVERSE != nullptr ? UNIVERSE->newShipWithName("escape-capsule")
@@ -6652,7 +6721,7 @@ void PlayerEntity::takeHeatDamage(double amount) {
   if (escapePod != nullptr) {
     // FIXME: this should use OOShipType, which should exist. -- Ahruman
     setMesh((escapePod != nullptr ? escapePod->mesh()
-                                  : static_cast<OOMesh*>(nullptr)));
+                                  : static_cast<oo::Mesh*>(nullptr)));
   }
 
   /* These used to be non-zero, but BEHAVIOUR_IDLE levels off flight
@@ -6694,12 +6763,12 @@ void PlayerEntity::takeHeatDamage(double amount) {
           .get());  // no player.ship properties should be available to script
 
   // reset legal status
-  setBounty(0, OOLegalStatusReason::kEscapePod);
+  setBounty(0, oo::LegalStatusReason::kEscapePod);
   bounty = 0;
 
   // new ship, so lose some memory of player actions
   if (ship_kills >= 6400) {
-    clearRolesFromPlayer(0.1);
+    clearRolesFromPlayer(static_cast<float>(0.1));
   } else if (ship_kills >= 2560) {
     clearRolesFromPlayer(0.25);
   } else {
@@ -6750,7 +6819,7 @@ void PlayerEntity::dumpCargo() {
             .value_or(std::string());
     if (UNIVERSE != nullptr)
       UNIVERSE->addMessage(
-          ExpandKeyWithSeed(OOStringExpanderDefaultRandomSeed(),
+          ExpandKeyWithSeed(oo::StringExpanderDefaultRandomSeed(),
                             "commodity-ejected",
                             {{"commodity", oo::PList(commodity)}}),
           3.0, true);
@@ -6759,7 +6828,7 @@ void PlayerEntity::dumpCargo() {
 }
 
 void PlayerEntity::rotateCargo() {
-  std::ptrdiff_t i, n_cargo = cargo.size();
+  std::ptrdiff_t i, n_cargo = static_cast<std::ptrdiff_t>(cargo.size());
   if (n_cargo == 0) return;
 
   ::ShipEntity* pod = oo::ToShip(cargo[0].get());
@@ -6793,7 +6862,7 @@ void PlayerEntity::rotateCargo() {
           .value_or(std::string());  // (nil raised in the expansion)
   if (UNIVERSE != nullptr)
     UNIVERSE->addMessage(
-        ExpandKeyWithSeed(OOStringExpanderDefaultRandomSeed(),
+        ExpandKeyWithSeed(oo::StringExpanderDefaultRandomSeed(),
                           "ready-to-eject-commodity",
                           {{"commodity", oo::PList(commodity)}}),
         3.0);
@@ -6802,7 +6871,7 @@ void PlayerEntity::rotateCargo() {
   // cargo to the last place this means the cargo gets to be sorted as it is
   // rotated through
   for (i = 1; i < (n_cargo - rotates); i++) {
-    pod = oo::ToShip(cargo[i].get());
+    pod = oo::ToShip(cargo[static_cast<std::size_t>(i)].get());
     if (sameContents((pod != nullptr ? pod->commodityType()
                                      : std::optional<std::string>()))) {
       podHold = oo::Hold(pod);  // retained while it moves
@@ -6814,25 +6883,24 @@ void PlayerEntity::rotateCargo() {
   }
 }
 
-void PlayerEntity::setBounty(OOCreditsQuantity amount) {
-  setBounty(amount, OOLegalStatusReason::kUnknown);
+void PlayerEntity::setBounty(oo::CreditsQuantity amount) {
+  setBounty(amount, oo::LegalStatusReason::kUnknown);
 }
 
-void PlayerEntity::setBounty(OOCreditsQuantity amount,
-                             OOLegalStatusReason reason) {
-  setBounty(amount, OOStringFromLegalStatusReason(reason));
+void PlayerEntity::setBounty(oo::CreditsQuantity amount,
+                             oo::LegalStatusReason reason) {
+  setBounty(amount, oo::StringFromLegalStatusReason(reason));
 }
 
-void PlayerEntity::setBounty(OOCreditsQuantity amount,
+void PlayerEntity::setBounty(oo::CreditsQuantity amount,
                              const std::string& reason) {
   JSContext* context = OOJSAcquireContext();
 
   int amountVal2 = static_cast<int>(amount) - legalStatusValue;
   OOJSVal amountVal = OOJSValueFromDouble(context, amountVal2);
 
-  legalStatusValue =
-      static_cast<int>(amount);  // can't set the new bounty until the size of
-                                 // the change is known
+  // can't set the new bounty until the size of the change is known
+  legalStatusValue = static_cast<int>(amount);
 
   OOJSVal reasonVal = OOJSValueFromPList(context, oo::PList(reason));
 
@@ -6845,24 +6913,26 @@ void PlayerEntity::setBounty(OOCreditsQuantity amount,
 // ending a scenario, docking and leaving dock. (Sends to self are member
 // calls.)
 
-OOCreditsQuantity PlayerEntity::getBounty() { return legalStatusValue; }
+oo::CreditsQuantity PlayerEntity::getBounty() {
+  return static_cast<oo::CreditsQuantity>(legalStatusValue);
+}
 
 int PlayerEntity::getLegalStatus() { return legalStatusValue; }
 
 void PlayerEntity::markAsOffender(int offence_value) {
-  markAsOffender(offence_value, OOLegalStatusReason::kUnknown);
+  markAsOffender(offence_value, oo::LegalStatusReason::kUnknown);
 }
 
 void PlayerEntity::markAsOffender(int offence_value,
-                                  OOLegalStatusReason reason) {
+                                  oo::LegalStatusReason reason) {
   if (!isCloaked()) {
     JSContext* context = OOJSAcquireContext();
 
     int amountVal2 = (legalStatusValue | offence_value) - legalStatusValue;
     OOJSVal amountVal = OOJSValueFromDouble(context, amountVal2);
 
-    legalStatusValue |= offence_value;  // can't set the new bounty until the
-                                        // size of the change is known
+    // can't set the new bounty until the size of the change is known
+    legalStatusValue |= offence_value;
 
     OOJSVal reasonVal = OOJSValueFromLegalStatusReason(context, reason);
 
@@ -6873,7 +6943,7 @@ void PlayerEntity::markAsOffender(int offence_value,
 }
 
 void PlayerEntity::collectBountyFor(::ShipEntity* other) {
-  if (status() == OOEntityStatus::kDead)
+  if (status() == oo::EntityStatus::kDead)
     return;  // no bounty if we died while trying
 
   if (other == nullptr || (other != nullptr ? other->getIsSubEntity() : false))
@@ -6891,28 +6961,25 @@ void PlayerEntity::collectBountyFor(::ShipEntity* other) {
     return;
   }
 
-  OOCreditsQuantity score = 10 * (other != nullptr ? other->getBounty() : 0);
-  OOScanClass killClass =
+  oo::CreditsQuantity score = 10 * (other != nullptr ? other->getBounty() : 0);
+  oo::ScanClass killClass =
       (other != nullptr ? other->getScanClass()
-                        : OOScanClass{});  // **tgape** change (+line)
+                        : oo::ScanClass{});  // **tgape** change (+line)
   bool killAward = (other != nullptr ? other->countsAsKill() : false);
 
-  if ((other != nullptr ? other->isPolice()
-                        : false))  // oops, we shot a copper!
-  {
-    markAsOffender(64, OOLegalStatusReason::kAttackedPolice);
+  if ((other != nullptr ? other->isPolice() : false)) {
+    // oops, we shot a copper!
+    markAsOffender(64, oo::LegalStatusReason::kAttackedPolice);
   }
 
-  bool killIsCargo = ((killClass == OOScanClass::kCargo) &&
+  bool killIsCargo = ((killClass == oo::ScanClass::kCargo) &&
                       ((other != nullptr ? other->commodityAmount() : 0) > 0) &&
                       !(other != nullptr ? other->getIsHulk() : false));
-  if ((killIsCargo) || (killClass == OOScanClass::kBuoy) ||
-      (killClass == OOScanClass::kRock)) {
+  if ((killIsCargo) || (killClass == oo::ScanClass::kBuoy) ||
+      (killClass == oo::ScanClass::kRock)) {
     // EMMSTRAN: no killaward (but full bounty) for tharglets?
-    if (!(other != nullptr
-              ? other->hasRole("tharglet")
-              : false))  // okay, we'll count tharglets as proper kills
-    {
+    if (!(other != nullptr ? other->hasRole("tharglet") : false)) {
+      // okay, we'll count tharglets as proper kills
       score /= 10;        // reduce bounty awarded
       killAward = false;  // don't award a kill
     }
@@ -6938,13 +7005,13 @@ void PlayerEntity::collectBountyFor(::ShipEntity* other) {
 
 bool PlayerEntity::takeInternalDamage() {
   unsigned n_cargo = maxAvailableCargoSpace();
-  unsigned n_mass = getMass() / 10000;
-  unsigned n_considered =
-      (n_cargo + n_mass) * ship_trade_in_factor /
-      100;  // a lower value of n_considered means more vulnerable to damage.
-  unsigned damage_to = n_considered
-                           ? (ranrot_rand() % n_considered)
-                           : 0;  // n_considered can be 0 for small ships.
+  unsigned n_mass = static_cast<unsigned int>(getMass() / 10000);
+  // a lower value of n_considered means more vulnerable to damage.
+  unsigned n_considered = (n_cargo + n_mass) *
+                          static_cast<unsigned int>(ship_trade_in_factor) / 100;
+  unsigned damage_to =
+      n_considered ? (static_cast<unsigned int>(ranrot_rand()) % n_considered)
+                   : 0;  // n_considered can be 0 for small ships.
   bool result = false;
   // cargo damage
   if (damage_to < cargo.size()) {
@@ -6967,13 +7034,12 @@ bool PlayerEntity::takeInternalDamage() {
     damage_to = n_considered - (damage_to + 1);  // reverse the die-roll
   }
   // equipment damage
-  ::OOEquipmentType* eqType = nullptr;
+  ::oo::EquipmentType* eqType = nullptr;
   unsigned damageableCounter = 0;
   GLfloat damageableOdds = 0.0;
-  for (const std::string& key :
-       equipmentKeys())  // the -equipmentEnumerator order
-  {
-    eqType = OOEquipmentType::equipmentTypeWithIdentifier(key).get();
+  for (const std::string& key : equipmentKeys()) {
+    // the -equipmentEnumerator order
+    eqType = oo::EquipmentType::equipmentTypeWithIdentifier(key).get();
     if ((eqType != nullptr ? eqType->canBeDamaged() : false)) {
       damageableCounter++;
       damageableOdds +=
@@ -6986,7 +7052,7 @@ bool PlayerEntity::takeInternalDamage() {
     GLfloat accumulator = 0.0;
     std::optional<std::string> system_key;
     for (const std::string& key : equipmentKeys()) {
-      eqType = OOEquipmentType::equipmentTypeWithIdentifier(key).get();
+      eqType = oo::EquipmentType::equipmentTypeWithIdentifier(key).get();
       accumulator += (eqType != nullptr ? eqType->damageProbability() : 0.0f);
       if (accumulator > target) {
         system_key = key;
@@ -7040,21 +7106,21 @@ bool PlayerEntity::takeInternalDamage() {
   return result;
 }
 
-void PlayerEntity::getDestroyedBy(Entity* whom, OOShipDamageType type) {
+void PlayerEntity::getDestroyedBy(Entity* whom, oo::ShipDamageType type) {
   if (isDocked())
-    return;  // Can't die while docked. (Doing so would cause breakage
-             // elsewhere.)
+    // Can't die while docked. (Doing so would cause breakage elsewhere.)
+    return;
 
   OO_LOG("player.ship.damage", "Player destroyed by {} due to {}",
-         oo::EntityDescription(whom), OOStringFromShipDamageType(type));
+         oo::EntityDescription(whom), oo::StringFromShipDamageType(type));
 
   if (!(UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr
             ? UNIVERSE->gameController()->playerFileToLoad()
             : std::optional<std::string>())
            .has_value()) {
     if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
-      UNIVERSE->gameController()->setPlayerFileToLoad(
-          save_path.value_or(""));  // make sure we load the correct game
+      // make sure we load the correct game
+      UNIVERSE->gameController()->setPlayerFileToLoad(save_path.value_or(""));
   }
 
   energy = 0.0f;
@@ -7062,7 +7128,7 @@ void PlayerEntity::getDestroyedBy(Entity* whom, OOShipDamageType type) {
   disengageAutopilot();
 
   if (UNIVERSE != nullptr) UNIVERSE->setDisplayText(false);
-  if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(OOViewID::kAft);
+  if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(oo::ViewID::kAft);
 
   // Let scripts know the player died.
   noteKilledBy(whom,
@@ -7080,8 +7146,8 @@ void PlayerEntity::getDestroyedBy(Entity* whom, OOShipDamageType type) {
   getSuppressTargetLost();          // No target lost messages when dead.
   playGameOver();
   if (UNIVERSE != nullptr)
-    UNIVERSE->setBlockJSPlayerShipProps(
-        true);           // Treat JS player as stale entity.
+    // Treat JS player as stale entity.
+    UNIVERSE->setBlockJSPlayerShipProps(true);
   removeAllEquipment();  // No scooping / equipment damage when dead.
   loseTargetStatus();
   showGameOver();
@@ -7089,17 +7155,18 @@ void PlayerEntity::getDestroyedBy(Entity* whom, OOShipDamageType type) {
 
 void PlayerEntity::loseTargetStatus() {
   if (!UNIVERSE) return;
-  int ent_count = UNIVERSE->n_entities;
-  Entity** uni_entities =
-      UNIVERSE->sortedEntities;  // grab the public sorted list
-  std::vector<Entity*> my_entities(ent_count);
+  int ent_count = static_cast<int>(UNIVERSE->n_entities);
+  // grab the public sorted list
+  Entity** uni_entities = UNIVERSE->sortedEntities;
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
   std::vector<oo::EntityHold> my_holds;  // each one's object, held
   int i;
   for (i = 0; i < ent_count; i++)
-    my_entities[i] =
-        oo::HoldIn(my_holds, uni_entities[i]);  //	retained (its object)
+    // retained (its object)
+    my_entities[static_cast<std::size_t>(i)] =
+        oo::HoldIn(my_holds, uni_entities[i]);
   for (i = 0; i < ent_count; i++) {
-    Entity* thing = my_entities[i];
+    Entity* thing = my_entities[static_cast<std::size_t>(i)];
     if (thing->isShip) {
       ::ShipEntity* ship = oo::ToShip(thing);
       if (this == (ship != nullptr ? ship->primaryTarget()
@@ -7113,7 +7180,7 @@ void PlayerEntity::loseTargetStatus() {
 
 bool PlayerEntity::endScenario(const std::string& key) {
   if (scenarioKey.has_value() && key == *scenarioKey) {
-    setStatus(OOEntityStatus::kRestartGame);
+    setStatus(oo::EntityStatus::kRestartGame);
     return true;
   }
   return false;
@@ -7121,15 +7188,14 @@ bool PlayerEntity::endScenario(const std::string& key) {
 
 void PlayerEntity::enterDock(::StationEntity* station) {
   OOCParameterAssert(station != nullptr);
-  if (status() == OOEntityStatus::kDead) return;
+  if (status() == oo::EntityStatus::kDead) return;
 
-  setStatus(OOEntityStatus::kDocking);
+  setStatus(oo::EntityStatus::kDocking);
   setDockedStation(station);
   doScriptEvent(OOJSID("shipWillDockWithStation"), station);
 
-  if (hud != nullptr &&
-      !hud->nonlinearScanner())  // (a message to nil did nothing)
-  {
+  if (hud != nullptr && !hud->nonlinearScanner()) {
+    // (a message to nil did nothing)
     hud->setScannerZoom(1.0);
   }
   ident_engaged = false;
@@ -7141,15 +7207,15 @@ void PlayerEntity::enterDock(::StationEntity* station) {
   hyperspeed_engaged = false;
   hyperspeed_locked = false;
   safeAllMissiles();
-  _primaryTarget.reset();  // must happen before showing break_pattern to
-                           // suppress active reticule.
+  // must happen before showing break_pattern to suppress active reticule.
+  _primaryTarget.reset();
   clearTargetMemory();
 
   scanner_zoom_rate = 0.0f;
   if (UNIVERSE != nullptr) UNIVERSE->setDisplayText(false);
   if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
     UNIVERSE->gameController()->setMouseInteractionModeForFlight();
-  if (status() == OOEntityStatus::kLaunching)
+  if (status() == oo::EntityStatus::kLaunching)
     return;  // a JS script has aborted the docking.
 
   setOrientation(kIdentityQuaternion);  // reset orientation to dock
@@ -7165,11 +7231,11 @@ void PlayerEntity::enterDock(::StationEntity* station) {
 void PlayerEntity::docked() {
   ::StationEntity* dockedStation = this->dockedStation();
   if (dockedStation == nullptr) {
-    setStatus(OOEntityStatus::kInFlight);
+    setStatus(oo::EntityStatus::kInFlight);
     return;
   }
 
-  setStatus(OOEntityStatus::kDocked);
+  setStatus(oo::EntityStatus::kDocked);
   if (UNIVERSE != nullptr)
     UNIVERSE->enterGUIViewModeWithMouseInteraction(false);
 
@@ -7193,11 +7259,11 @@ void PlayerEntity::docked() {
   weapon_temp = 0.0f;
   ship_temperature = 60.0f;
 
-  setAlertFlag(OOAlertFlags::kDocked, true);
+  setAlertFlag(oo::AlertFlags::kDocked, true);
 
   if ((dockedStation != nullptr
            ? dockedStation->getLocalMarket()
-           : static_cast<OOCommodityMarket*>(nullptr)) == nullptr) {
+           : static_cast<oo::CommodityMarket*>(nullptr)) == nullptr) {
     if (dockedStation != nullptr) dockedStation->initialiseLocalMarket();
   }
 
@@ -7210,29 +7276,29 @@ void PlayerEntity::docked() {
   // escape pods must be cleared before this happens
   if ((dockedStation != nullptr ? dockedStation->getMarketMonitored()
                                 : false)) {
-    OOCreditsQuantity oldbounty = getBounty();
-    markAsOffender(
-        (dockedStation != nullptr ? dockedStation->legalStatusOfManifest(
-                                        shipCommodityData.get(), false)
-                                  : 0),
-        OOLegalStatusReason::kIllegalImports);
+    oo::CreditsQuantity oldbounty = getBounty();
+    markAsOffender(static_cast<int>(dockedStation != nullptr
+                                        ? dockedStation->legalStatusOfManifest(
+                                              shipCommodityData.get(), false)
+                                        : 0),
+                   oo::LegalStatusReason::kIllegalImports);
     if (getBounty() > oldbounty) {
       addRoleToPlayer("trader-smuggler");
     }
   }
 
   // check contracts
+  // Is also processing cargo and parcel contracts.
   const std::optional<std::string> passengerAndCargoReport =
-      checkPassengerContracts();  // Is also processing cargo and parcel
-                                  // contracts.
+      checkPassengerContracts();
   if (passengerAndCargoReport.has_value())
-    addMessageToReport(
-        *passengerAndCargoReport);  // (the bridged form took nil as nothing)
+    // (the bridged form took nil as nothing)
+    addMessageToReport(*passengerAndCargoReport);
 
   if (UNIVERSE != nullptr) UNIVERSE->setDisplayText(true);
 
-  OOMusicController::sharedController()->stopDockingMusic();
-  OOMusicController::sharedController()->playDockedMusic();
+  oo::MusicController::sharedController()->stopDockingMusic();
+  oo::MusicController::sharedController()->playDockedMusic();
 
   // Did we fail to observe traffic control regulations? However, due to the
   // state of emergency, apply no unauthorized docking penalties if a nova is
@@ -7261,25 +7327,25 @@ void PlayerEntity::docked() {
   }
 
   // it's time to check the script - can trigger legacy missions
-  if (gui_screen != OOGUIScreenID::kMission)
+  if (gui_screen != oo::GUIScreenID::kMission)
     checkScript();  // a scripted pilot could have created a mission screen.
 
   OOJSStartTimeLimiterWithTimeLimit(kOOJSLongTimeLimit);
   doScriptEvent(OOJSID("shipDockedWithStation"), dockedStation);
   OOJSStopTimeLimiter();
-  if (status() == OOEntityStatus::kLaunching) return;
+  if (status() == oo::EntityStatus::kLaunching) return;
 
   // if we've not switched to the mission screen yet then proceed normally..
-  if (gui_screen != OOGUIScreenID::kMission) {
+  if (gui_screen != oo::GUIScreenID::kMission) {
     setGuiToStatusScreen();
   }
-  OOCacheManager::sharedCache()->flush();
+  oo::CacheManager::sharedCache()->flush();
   OOJavaScriptEngine::sharedEngine()->garbageCollectionOpportunity(true);
 
   // When a mission screen is started, any on-screen message is removed
   // immediately.
-  doWorldEventUntilMissionScreen(OOJSID(
-      "missionScreenOpportunity"));  // also displays docking reports first.
+  // also displays docking reports first.
+  doWorldEventUntilMissionScreen(OOJSID("missionScreenOpportunity"));
 }
 
 void PlayerEntity::leaveDock(::StationEntity* station) {
@@ -7290,7 +7356,7 @@ void PlayerEntity::leaveDock(::StationEntity* station) {
   if (UNIVERSE != nullptr && UNIVERSE->getGameView() != nullptr)
     UNIVERSE->getGameView()->allowStringInput(false);
 
-  if (gui_screen == OOGUIScreenID::kMission) {
+  if (gui_screen == oo::GUIScreenID::kMission) {
     UNIVERSE->getGui()->clearBackground();
     if (_missionWithCallback) {
       doMissionCallback();
@@ -7301,22 +7367,22 @@ void PlayerEntity::leaveDock(::StationEntity* station) {
 
   if ((station != nullptr ? station->getMarketMonitored() : false)) {
     // 'leaving with those guns were you sir?'
-    OOCreditsQuantity oldbounty = getBounty();
-    markAsOffender((station != nullptr ? station->legalStatusOfManifest(
-                                             shipCommodityData.get(), true)
-                                       : 0),
-                   OOLegalStatusReason::kIllegalExports);
+    oo::CreditsQuantity oldbounty = getBounty();
+    markAsOffender(
+        static_cast<int>(station != nullptr ? station->legalStatusOfManifest(
+                                                  shipCommodityData.get(), true)
+                                            : 0),
+        oo::LegalStatusReason::kIllegalExports);
     if (getBounty() > oldbounty) {
       addRoleToPlayer("trader-smuggler");
     }
   }
-  OOGUIScreenID oldScreen = gui_screen;
-  gui_screen = OOGUIScreenID::kMain;
+  oo::GUIScreenID oldScreen = gui_screen;
+  gui_screen = oo::GUIScreenID::kMain;
   noteGUIDidChangeFrom(oldScreen, gui_screen);
 
-  if (hud != nullptr &&
-      !hud->nonlinearScanner())  // (a message to nil did nothing)
-  {
+  if (hud != nullptr && !hud->nonlinearScanner()) {
+    // (a message to nil did nothing)
     hud->setScannerZoom(1.0);
   }
   loadCargoPods();
@@ -7330,10 +7396,10 @@ void PlayerEntity::leaveDock(::StationEntity* station) {
 
   //	[self setAlertFlag:OOAlertFlags::kDocked to:NO];
   clearAlertFlags();
-  setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+  setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
 
   scanner_zoom_rate = 0.0f;
-  currentWeaponFacing = OOWeaponFacing::kForward;
+  currentWeaponFacing = oo::WeaponFacing::kForward;
   currentWeaponStats();
 
   forward_weapon_temp = 0.0f;
@@ -7358,7 +7424,7 @@ void PlayerEntity::leaveDock(::StationEntity* station) {
       UNIVERSE->getGameView()->resetMouse();
   }
 
-  OOMusicController::sharedController()->stop();
+  oo::MusicController::sharedController()->stop();
 
   if (UNIVERSE != nullptr) UNIVERSE->forceWitchspaceEntries();
   ship_clock_adjust += 600.0;  // 10 minutes to leave dock
@@ -7394,20 +7460,19 @@ void PlayerEntity::witchStart() {
   // to ensure that at least the docking music stops playing
   if (autopilot_engaged) disengageAutopilot();
 
-  if (hud != nullptr &&
-      !hud->nonlinearScanner())  // (a message to nil did nothing)
-  {
+  if (hud != nullptr && !hud->nonlinearScanner()) {
+    // (a message to nil did nothing)
     hud->setScannerZoom(1.0);
   }
   safeAllMissiles();
 
-  OOViewID previousViewDirection =
-      (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{});
-  if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(OOViewID::kForward);
-  noteSwitchToView(OOViewID::kForward,
+  oo::ViewID previousViewDirection =
+      (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{});
+  if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(oo::ViewID::kForward);
+  noteSwitchToView(oo::ViewID::kForward,
                    previousViewDirection);  // notifies scripts of the switch
 
-  currentWeaponFacing = OOWeaponFacing::kForward;
+  currentWeaponFacing = oo::WeaponFacing::kForward;
   currentWeaponStats();
 
   transitionToAegisNone();
@@ -7422,10 +7487,9 @@ void PlayerEntity::witchStart() {
   scanner_zoom_rate = 0.0f;
   if (UNIVERSE != nullptr) UNIVERSE->setDisplayText(false);
 
-  if (!getWormhole() &&
-      !galactic_witchjump)  // galactic hyperspace does not generate a wormhole
-  {
-    OO_LOG(kOOLogInconsistentState, "{}",
+  if (!getWormhole() && !galactic_witchjump) {
+    // galactic hyperspace does not generate a wormhole
+    OO_LOG(oo::kLogInconsistentState, "{}",
            "Internal Error : Player entering witchspace with no wormhole.");
   }
   if (UNIVERSE != nullptr)
@@ -7459,13 +7523,14 @@ void PlayerEntity::witchEnd() {
 
 bool PlayerEntity::witchJumpChecklist(bool isGalacticJump) {
   // Perform this check only when doing the actual jump
-  if (status() == OOEntityStatus::kWitchspaceCountdown) {
+  if (status() == oo::EntityStatus::kWitchspaceCountdown) {
     // check nearby masses
     // UPDATE_STAGE("checking for mass blockage");
     ::ShipEntity* blocker = oo::ToShip(
-        (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(
-                                   checkShipsInVicinityForWitchJumpExit())
-                             : nullptr));
+        (UNIVERSE != nullptr
+             ? UNIVERSE->entityForUniversalID(static_cast<oo::UniversalID>(
+                   checkShipsInVicinityForWitchJumpExit()))
+             : nullptr));
     if (blocker) {
       if (UNIVERSE != nullptr) UNIVERSE->clearPreviousMessage();
       const std::string blockerName =
@@ -7474,12 +7539,12 @@ bool PlayerEntity::witchJumpChecklist(bool isGalacticJump) {
               .value_or(std::string());  // (nil raised in the expansion)
       if (UNIVERSE != nullptr)
         UNIVERSE->addMessage(
-            ExpandKeyWithSeed(OOStringExpanderDefaultRandomSeed(),
+            ExpandKeyWithSeed(oo::StringExpanderDefaultRandomSeed(),
                               "witch-blocked",
                               {{"blockerName", oo::PList(blockerName)}}),
             4.5);
       playWitchjumpBlocked();
-      setStatus(OOEntityStatus::kInFlight);
+      setStatus(oo::EntityStatus::kInFlight);
       doScriptEvent(OOJSID("playerJumpFailed"), {oo::PList("blocked")});
       return false;
     }
@@ -7498,12 +7563,13 @@ bool PlayerEntity::witchJumpChecklist(bool isGalacticJump) {
     if (UNIVERSE != nullptr) UNIVERSE->clearPreviousMessage();
     if (UNIVERSE != nullptr)
       UNIVERSE->addMessage(OOExpandKey("witch-no-target"), 4.5);
-    if (status() == OOEntityStatus::kWitchspaceCountdown) {
+    if (status() == oo::EntityStatus::kWitchspaceCountdown) {
       playWitchjumpInsufficientFuel();
-      setStatus(OOEntityStatus::kInFlight);
+      setStatus(oo::EntityStatus::kInFlight);
       doScriptEvent(OOJSID("playerJumpFailed"), {oo::PList("no target")});
-    } else
+    } else {
       playHyperspaceNoTarget();
+    }
 
     return false;
   }
@@ -7513,12 +7579,13 @@ bool PlayerEntity::witchJumpChecklist(bool isGalacticJump) {
     if (UNIVERSE != nullptr) UNIVERSE->clearPreviousMessage();
     if (UNIVERSE != nullptr)
       UNIVERSE->addMessage(OO_DESC("witch-too-far"), 4.5);
-    if (status() == OOEntityStatus::kWitchspaceCountdown) {
+    if (status() == oo::EntityStatus::kWitchspaceCountdown) {
       playWitchjumpDistanceTooGreat();
-      setStatus(OOEntityStatus::kInFlight);
+      setStatus(oo::EntityStatus::kInFlight);
       doScriptEvent(OOJSID("playerJumpFailed"), {oo::PList("too far")});
-    } else
+    } else {
       playHyperspaceDistanceTooGreat();
+    }
 
     return false;
   }
@@ -7528,13 +7595,14 @@ bool PlayerEntity::witchJumpChecklist(bool isGalacticJump) {
     if (UNIVERSE != nullptr) UNIVERSE->clearPreviousMessage();
     if (UNIVERSE != nullptr)
       UNIVERSE->addMessage(OO_DESC("witch-no-fuel"), 4.5);
-    if (status() == OOEntityStatus::kWitchspaceCountdown) {
+    if (status() == oo::EntityStatus::kWitchspaceCountdown) {
       playWitchjumpInsufficientFuel();
-      setStatus(OOEntityStatus::kInFlight);
+      setStatus(oo::EntityStatus::kInFlight);
       doScriptEvent(OOJSID("playerJumpFailed"),
                     {oo::PList("insufficient fuel")});
-    } else
+    } else {
       playHyperspaceNoFuel();
+    }
 
     return false;
   }
@@ -7557,13 +7625,15 @@ double PlayerEntity::hyperspaceJumpDistance() {
            ? UNIVERSE->getSystemManager()->getProperty(
                  "coordinates", nextHopTargetSystemID(), galaxy_number)
            : oo::PList()));
-  return distanceBetweenPlanetPositions(
-      targetCoordinates.x, targetCoordinates.y, galaxy_coordinates.x,
-      galaxy_coordinates.y);
+  return distanceBetweenPlanetPositions(static_cast<int>(targetCoordinates.x),
+                                        static_cast<int>(targetCoordinates.y),
+                                        static_cast<int>(galaxy_coordinates.x),
+                                        static_cast<int>(galaxy_coordinates.y));
 }
 
-OOFuelQuantity PlayerEntity::fuelRequiredForJump() {
-  return 10.0 * MAX(0.1, hyperspaceJumpDistance());
+oo::FuelQuantity PlayerEntity::fuelRequiredForJump() {
+  return static_cast<oo::FuelQuantity>(10.0 *
+                                       std::max(0.1, hyperspaceJumpDistance()));
 }
 
 bool PlayerEntity::hasSufficientFuelForJump() {
@@ -7579,20 +7649,20 @@ void PlayerEntity::noteCompassLostTarget() {
                     jsmode);
     OOJSRelinquishContext(context);
 
-    getHud()->setCompassActive(
-        false);  // ensure a target change when returning to normal space.
+    // ensure a target change when returning to normal space.
+    getHud()->setCompassActive(false);
   }
 }
 
 void PlayerEntity::enterGalacticWitchspace() {
   if (!witchJumpChecklist(true)) return;
 
-  OOGalaxyID destGalaxy = galaxy_number + 1;
-  if (EXPECT_NOT(destGalaxy >= OO_GALAXIES_AVAILABLE)) {
+  oo::GalaxyID destGalaxy = galaxy_number + 1;
+  if (destGalaxy >= OO_GALAXIES_AVAILABLE) [[unlikely]] {
     destGalaxy = 0;
   }
 
-  setStatus(OOEntityStatus::kEnteringWitchspace);
+  setStatus(oo::EntityStatus::kEnteringWitchspace);
   JSContext* context = OOJSAcquireContext();
   setJumpCause(std::string("galactic jump"));
   setPreviousSystemID(currentSystemID());
@@ -7626,8 +7696,9 @@ void PlayerEntity::enterGalacticWitchspace() {
       oo::PList::Dict passenger_info =
           passengers[i].isDict() ? *passengers[i].getIf<oo::PList::Dict>()
                                  : oo::PList::Dict();
+      // +numberWithDouble:
       passenger_info[std::string(CONTRACT_KEY_ARRIVAL_TIME)] =
-          oo::PList(ship_clock);  // +numberWithDouble:
+          oo::PList(ship_clock);
       passengers[i] = oo::PList(std::move(passenger_info));
     }
   }
@@ -7638,7 +7709,7 @@ void PlayerEntity::enterGalacticWitchspace() {
   } else if (ship_kills >= 2560) {
     clearRolesFromPlayer(0.5);
   } else {
-    clearRolesFromPlayer(0.9);
+    clearRolesFromPlayer(static_cast<float>(0.9));
   }
   roleWeightFlags.clear();
   roleSystemList.clear();
@@ -7660,19 +7731,19 @@ void PlayerEntity::enterGalacticWitchspace() {
   // planetinfo.plist is used in the fixed coordinates case and specifies the
   // exact coordinates for the intergalactic jump.
   switch (galacticHyperspaceBehaviour) {
-    case OOGalacticHyperspaceBehaviour::kFixedCoordinates:
+    case oo::GalacticHyperspaceBehaviour::kFixedCoordinates:
       system_id = (UNIVERSE != nullptr
                        ? UNIVERSE->findSystemNumberAtCoords(
                              galacticHyperspaceFixedCoords, galaxy_number, true)
                        : 0);
       break;
-    case OOGalacticHyperspaceBehaviour::kAllSystemsReachable:
+    case oo::GalacticHyperspaceBehaviour::kAllSystemsReachable:
       system_id =
           (UNIVERSE != nullptr ? UNIVERSE->findSystemNumberAtCoords(
                                      galaxy_coordinates, galaxy_number, true)
                                : 0);
       break;
-    case OOGalacticHyperspaceBehaviour::kStandard:
+    case oo::GalacticHyperspaceBehaviour::kStandard:
     default:
       // instead find a system connected to system 0 near the current
       // coordinates...
@@ -7684,7 +7755,7 @@ void PlayerEntity::enterGalacticWitchspace() {
   target_system_id = system_id;
   info_system_id = system_id;
 
-  setBounty(0, OOLegalStatusReason::kNewGalaxy);  // let's make a fresh start!
+  setBounty(0, oo::LegalStatusReason::kNewGalaxy);  // let's make a fresh start!
   cursor_coordinates = PointFromCoordinates(
       ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr) != nullptr
            ? UNIVERSE->getSystemManager()->getProperty("coordinates", system_id,
@@ -7698,19 +7769,19 @@ void PlayerEntity::enterGalacticWitchspace() {
 // If the wormhole generator misjumped, the player's ship misjumps too. Kaks
 // 20110211
 void PlayerEntity::enterWormhole(::WormholeEntity* w_hole) {
-  if (status() == OOEntityStatus::kEnteringWitchspace ||
-      status() == OOEntityStatus::kExitingWitchspace) {
+  if (status() == oo::EntityStatus::kEnteringWitchspace ||
+      status() == oo::EntityStatus::kExitingWitchspace) {
     return;  // has already entered a different wormhole
   }
   bool misjump = scriptedMisjump() ||
                  (w_hole != nullptr ? w_hole->withMisjump() : false) ||
                  flightPitch == max_flight_pitch || randf() > 0.995;
-  oo::LeakHold(wormholeObject);  // a wormhole held here was dropped without a
-                                 // release, as before
+  // a wormhole held here was dropped without a release, as before
+  oo::LeakHold(wormholeObject);
   wormholeObject = oo::Hold(w_hole);  // held
   wormhole = w_hole;
   addScannedWormhole(wormhole);
-  setStatus(OOEntityStatus::kEnteringWitchspace);
+  setStatus(oo::EntityStatus::kEnteringWitchspace);
   JSContext* context = OOJSAcquireContext();
   setJumpCause("wormhole");
   setPreviousSystemID(currentSystemID());
@@ -7730,9 +7801,9 @@ void PlayerEntity::enterWormhole(::WormholeEntity* w_hole) {
 #endif
   if (misjump && scriptedMisjumpRange() != 0.5) {
     if (w_hole != nullptr)
-      w_hole->setMisjumpWithRange(
-          scriptedMisjumpRange());  // overrides wormholes, if player also had
-                                    // non-default scriptedMisjumpRange
+      // overrides wormholes, if player also had non-default
+      // scriptedMisjumpRange
+      w_hole->setMisjumpWithRange(scriptedMisjumpRange());
   }
   witchJumpTo((w_hole != nullptr ? w_hole->getDestination() : 0), misjump);
 }
@@ -7740,13 +7811,14 @@ void PlayerEntity::enterWormhole(::WormholeEntity* w_hole) {
 void PlayerEntity::enterWitchspace() {
   if (!witchJumpChecklist(false)) return;
 
-  OOSystemID jumpTarget = nextHopTargetSystemID();
+  oo::SystemID jumpTarget = nextHopTargetSystemID();
 
   //  perform any check here for forced witchspace encounters
   unsigned malfunc_chance = 253;
   if (ship_trade_in_factor < 80) {
-    malfunc_chance -= (1 + ranrot_rand() % (81 - ship_trade_in_factor)) /
-                      2;  // increase chance of misjump in worn-out craft
+    // increase chance of misjump in worn-out craft
+    malfunc_chance -= static_cast<unsigned int>(
+        (1 + ranrot_rand() % (81 - ship_trade_in_factor)) / 2);
   } else if (ship_trade_in_factor >= 100) {
     malfunc_chance = 256;  // force no misjumps on first jump
   }
@@ -7762,11 +7834,11 @@ void PlayerEntity::enterWitchspace() {
   if (malfunc && !misjump) {
     // some malfunctions will start fuel leaks, some will result in no witchjump
     // at all.
-    if (takeInternalDamage())  // Depending on ship type and loaded cargo, this
-                               // will be true for 20 - 50% of the time.
-    {
+    if (takeInternalDamage()) {
+      // Depending on ship type and loaded cargo, this
+      // will be true for 20 - 50% of the time.
       playWitchjumpFailure();
-      setStatus(OOEntityStatus::kInFlight);
+      setStatus(oo::EntityStatus::kInFlight);
       doScriptEvent(OOJSID("playerJumpFailed"), {oo::PList("malfunction")});
       return;
     } else {
@@ -7784,19 +7856,19 @@ void PlayerEntity::enterWitchspace() {
   {
     // A new C++ wormhole, +1.
     std::shared_ptr<WormholeEntity> whRef = oo::makeShared<WormholeEntity>();
-    oo::LeakHold(wormholeObject);  // a wormhole held here was dropped without a
-                                   // release, as before
+    // a wormhole held here was dropped without a release, as before
+    oo::LeakHold(wormholeObject);
     wormholeObject = oo::Hold(oo::MadeEntity(whRef));
     whRef->initWormholeTo(jumpTarget, this);
     wormhole = whRef.get();
   }
   if (UNIVERSE != nullptr)
-    UNIVERSE->addEntity(
-        wormhole);  // Add new wormhole to Universe to let other ships target
-                    // it. Required for ships following the player.
+    // Add new wormhole to Universe to let other ships target it. Required for
+    // ships following the player.
+    UNIVERSE->addEntity(wormhole);
   addScannedWormhole(wormhole);
 
-  setStatus(OOEntityStatus::kEnteringWitchspace);
+  setStatus(oo::EntityStatus::kEnteringWitchspace);
   JSContext* context = OOJSAcquireContext();
   setJumpCause(std::string("standard jump"));
   setPreviousSystemID(currentSystemID());
@@ -7809,8 +7881,8 @@ void PlayerEntity::enterWitchspace() {
 
   updateSystemMemory();
   std::size_t legality = legalStatusOfCargoList();
-  OOCargoQuantity maxSpace = maxAvailableCargoSpace();
-  OOCargoQuantity availSpace = availableCargoSpace();
+  oo::CargoQuantity maxSpace = maxAvailableCargoSpace();
+  oo::CargoQuantity availSpace = availableCargoSpace();
   if (roleWeightFlags.contains("bought-legal")) {
     if (maxSpace != availSpace) {
       addRoleToPlayer("trader");
@@ -7844,7 +7916,7 @@ void PlayerEntity::enterWitchspace() {
   witchJumpTo(jumpTarget, misjump);
 }
 
-void PlayerEntity::witchJumpTo(OOSystemID sTo, bool misjump) {
+void PlayerEntity::witchJumpTo(oo::SystemID sTo, bool misjump) {
   witchStart();
   if (info_system_id == system_id) {
     setInfoSystemID(sTo, true);
@@ -7864,11 +7936,13 @@ void PlayerEntity::witchJumpTo(OOSystemID sTo, bool misjump) {
                                                        galaxy_number)
            : oo::PList()));
   double distance = distanceBetweenPlanetPositions(
-      destCoords.x, destCoords.y, galaxy_coordinates.x, galaxy_coordinates.y);
+      static_cast<int>(destCoords.x), static_cast<int>(destCoords.y),
+      static_cast<int>(galaxy_coordinates.x),
+      static_cast<int>(galaxy_coordinates.y));
 
   // if we just escaped a system gone nova, make sure all nova parameters are
   // reset
-  ::OOSunEntity* theSun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+  ::oo::SunEntity* theSun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
   if (theSun && (theSun != nullptr ? theSun->goneNova() : false)) {
     if (theSun != nullptr) theSun->resetNova();
   }
@@ -7878,8 +7952,8 @@ void PlayerEntity::witchJumpTo(OOSystemID sTo, bool misjump) {
     ship_clock_adjust += distance * distance * 3600.0;
     setSystemID(sTo);
     setBounty(
-        (legalStatusValue / 2),
-        OOLegalStatusReason::kNewSystem);  // 'another day, another system'
+        (static_cast<oo::CreditsQuantity>(legalStatusValue / 2)),
+        oo::LegalStatusReason::kNewSystem);  // 'another day, another system'
     witchEnd();
     if (market_rnd < 8)
       erodeReputation();  // every 32 systems or so, drop back towards 'unknown'
@@ -7887,8 +7961,8 @@ void PlayerEntity::witchJumpTo(OOSystemID sTo, bool misjump) {
     // Misjump: move halfway there!
     // misjumps do not change legal status.
     if (randf() < 0.1)
-      erodeReputation();  // once every 10 misjumps - should be much rarer than
-                          // successful jumps!
+      // once every 10 misjumps - should be much rarer than successful jumps!
+      erodeReputation();
 
     if (wormhole != nullptr) wormhole->setMisjump();
     // just in case, but this has usually been set already
@@ -7925,8 +7999,8 @@ void PlayerEntity::leaveWitchspace() {
     d1 += ((d1 > 0.0) ? min_d1 : -min_d1);  // not too close to the buoy.
   }
   HPVector v1 = HPvector_forward_from_quaternion(q1);
-  exitpos = HPvector_add(
-      pos, HPvector_multiply_scalar(v1, d1));  // randomise exit position
+  // randomise exit position
+  exitpos = HPvector_add(pos, HPvector_multiply_scalar(v1, d1));
   position = exitpos;
   setOrientation((UNIVERSE != nullptr ? UNIVERSE->getWitchspaceExitRotation()
                                       : Quaternion{}));
@@ -7936,8 +8010,8 @@ void PlayerEntity::leaveWitchspace() {
   // following other ships, the player tends to ram the back of the ships, or
   // even jump on top of is when the ship jumped without initial speed, which is
   // messy. To avoid this problem, a small wormhole displacement is added.
-  if (wormhole)  // will be nil for galactic jump
-  {
+  if (wormhole) {
+    // will be nil for galactic jump
     if ((wormhole != nullptr ? wormhole->getShipsInTransit() : oo::PList())
             .count() > 0) {
       // player is not allone in his wormhole, synchronise player and wormhole
@@ -7960,9 +8034,8 @@ void PlayerEntity::leaveWitchspace() {
       }
 
       HPVector distance = HPvector_subtract(whpos, pos);
-      if (HPmagnitude2(distance) <
-          min_d1 * min_d1)  // within safety distance from the buoy?
-      {
+      if (HPmagnitude2(distance) < min_d1 * min_d1) {
+        // within safety distance from the buoy?
         // the wormhole is to close to the buoy. Move both player and wormhole
         // away from it in the x-y plane.
         distance.z = 0;
@@ -7981,7 +8054,9 @@ void PlayerEntity::leaveWitchspace() {
    * there's also going to be a lot of stale ship scripts. Force a
    * garbage collection while we have chance. - CIM */
   OOJavaScriptEngine::sharedEngine()->garbageCollectionOpportunity(true);
-  flightSpeed = wormhole ? (wormhole != nullptr ? wormhole->exitSpeed() : 0.0)
+  flightSpeed = wormhole ? (wormhole != nullptr
+                                ? static_cast<GLfloat>(wormhole->exitSpeed())
+                                : 0.0)
                          : fmin(maxFlightSpeed, 50.0f);
   wormholeObject = nullptr;  // OK even if nil
   wormhole = nullptr;
@@ -7991,8 +8066,8 @@ void PlayerEntity::leaveWitchspace() {
   flightYaw = 0.0f;
 
   velocity = kZeroVector;
-  setStatus(OOEntityStatus::kExitingWitchspace);
-  gui_screen = OOGUIScreenID::kMain;
+  setStatus(oo::EntityStatus::kExitingWitchspace);
+  gui_screen = oo::GUIScreenID::kMain;
   being_fined = false;  // until you're scanned by a copper!
   clearTargetMemory();
   setShowDemoShips(false);
@@ -8027,12 +8102,12 @@ void PlayerEntity::setGuiToStatusScreen() {
   std::string text;
 
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
-  if (oldScreen != OOGUIScreenID::kStatus) {
-    noteGUIWillChangeTo(OOGUIScreenID::kStatus);
+  oo::GUIScreenID oldScreen = gui_screen;
+  if (oldScreen != oo::GUIScreenID::kStatus) {
+    noteGUIWillChangeTo(oo::GUIScreenID::kStatus);
   }
 
-  gui_screen = OOGUIScreenID::kStatus;
+  gui_screen = oo::GUIScreenID::kStatus;
   bool guiChanged = (oldScreen != gui_screen);
 
   if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
@@ -8068,7 +8143,7 @@ void PlayerEntity::setGuiToStatusScreen() {
   if (concealment >= OO_SYSTEMCONCEALMENT_NONAME)
     targetSystemName = OO_DESC("status-unknown-system");
 
-  OOSystemID nextHop = nextHopTargetSystemID();
+  oo::SystemID nextHop = nextHopTargetSystemID();
   if (nextHop != target_system_id) {
     std::optional<std::string> nextHopSystemName =
         (UNIVERSE != nullptr ? UNIVERSE->getSystemName(nextHop)
@@ -8083,7 +8158,7 @@ void PlayerEntity::setGuiToStatusScreen() {
       nextHopSystemName = OO_DESC("status-unknown-system");
     // (a nil name raised in the expansion)
     targetSystemName = ExpandKeyWithSeed(
-        OOStringExpanderDefaultRandomSeed(), "status-hyperspace-system-multi",
+        oo::StringExpanderDefaultRandomSeed(), "status-hyperspace-system-multi",
         {{"targetSystemName",
           oo::PList(targetSystemName.value_or(std::string()))},
          {"nextHopSystemName",
@@ -8096,8 +8171,8 @@ void PlayerEntity::setGuiToStatusScreen() {
     std::optional<std::string> legal_desc, rating_desc, alert_desc, fuel_desc,
         credits_desc;
 
-    OOGUIRow i;
-    OOGUITabSettings tab_stops;
+    oo::GUIRow i;
+    oo::GUITabSettings tab_stops;
     tab_stops[0] = 20;
     tab_stops[1] = 160;
     tab_stops[2] = 290;
@@ -8106,18 +8181,18 @@ void PlayerEntity::setGuiToStatusScreen() {
 
     const std::string lightYearsDesc = OO_DESC("status-light-years-desc");
 
-    legal_desc = OODisplayStringFromLegalStatus(legalStatusValue);
+    legal_desc = oo::DisplayStringFromLegalStatus(legalStatusValue);
     rating_desc = KillCountToRatingAndKillString(ship_kills);
-    alert_desc = OODisplayStringFromAlertCondition(getAlertCondition());
+    alert_desc = oo::DisplayStringFromAlertCondition(getAlertCondition());
     fuel_desc = std::format("{:.1f} {}", fuel / 10.0, lightYearsDesc);
-    credits_desc = OOCredits(credits);
+    credits_desc = oo::Credits(credits);
 
     gui->clearAndKeepBackground(!guiChanged);
     text = OO_DESC("status-commander-@");
     gui->setTitle(
         oo::str::formatRuntime(text, {commanderName().value_or("(null)")}));
 
-    gui->setText(shipName, 0, OOGUIAlignment::kCenter);
+    gui->setText(shipName, 0, oo::GUIAlignment::kCenter);
 
     gui->setArray(RowOf(OO_DESC("status-present-system"), systemName), 1);
     if (hasHyperspaceMotor())
@@ -8154,13 +8229,14 @@ void PlayerEntity::setGuiToStatusScreen() {
 
   // Contributed by Pleb - show ship model if the appropriate user default key
   // has been set - Nikos 20140127
-  if (EXPECT_NOT(oo::Defaults::standard().boolForKey(
-          "show-ship-model-in-status-screen"))) {
+  if (oo::Defaults::standard().boolForKey("show-ship-model-in-status-screen"))
+      [[unlikely]] {
     if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
     const std::optional<std::string> demoShipKey = shipDataKey();
     if (demoShipKey.has_value())
-      showShipModelWithKey(*demoShipKey, oo::PList(), entityPersonalityInt(),
-                           2.5, 1.7, 8.0, "GUI_SCREEN_STATUS");
+      showShipModelWithKey(*demoShipKey, oo::PList(),
+                           static_cast<uint16_t>(entityPersonalityInt()), 2.5,
+                           static_cast<GLfloat>(1.7), 8.0, "GUI_SCREEN_STATUS");
     setShowDemoShips(true);
   } else {
     setShowDemoShips(false);
@@ -8171,7 +8247,7 @@ void PlayerEntity::setGuiToStatusScreen() {
 
   if (guiChanged) {
     oo::PList fgDescriptor, bgDescriptor;
-    if (status() == OOEntityStatus::kDocked) {
+    if (status() == oo::EntityStatus::kDocked) {
       fgDescriptor =
           (UNIVERSE != nullptr
                ? UNIVERSE->screenTextureDescriptorForKey("docked_overlay")
@@ -8184,7 +8260,7 @@ void PlayerEntity::setGuiToStatusScreen() {
       fgDescriptor = (UNIVERSE != nullptr
                           ? UNIVERSE->screenTextureDescriptorForKey("overlay")
                           : oo::PList());
-      if (alertConditionLevel == OOAlertCondition::kRed)
+      if (alertConditionLevel == oo::AlertCondition::kRed)
         bgDescriptor =
             (UNIVERSE != nullptr
                  ? UNIVERSE->screenTextureDescriptorForKey("status_red_alert")
@@ -8219,11 +8295,11 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
   bool prioritiseDamaged =
       gui->userSettings().get<bool>(kGuiStatusPrioritiseDamaged, true);
 
-  const std::vector<std::shared_ptr<::OOEquipmentType>> allEquipmentTypes =
-      OOEquipmentType::allEquipmentTypes();
+  const std::vector<std::shared_ptr<::oo::EquipmentType>> allEquipmentTypes =
+      oo::EquipmentType::allEquipmentTypes();
   for (auto eqTypeRef = allEquipmentTypes.rbegin();
        eqTypeRef != allEquipmentTypes.rend(); ++eqTypeRef) {
-    ::OOEquipmentType* eqType = eqTypeRef->get();
+    ::oo::EquipmentType* eqType = eqTypeRef->get();
     if ((eqType != nullptr ? eqType->isVisible() : false)) {
       if ((eqType != nullptr ? eqType->canCarryMultiple() : false) &&
           !(eqType != nullptr ? eqType->isMissileOrMine() : false)) {
@@ -8237,9 +8313,8 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
         count = okcount + countEquipmentItem(damagedIdentifier);
         if (count == 0) {
           // do nothing
-        }
-        // all items okay
-        else if (count == okcount) {
+        } else if (count == okcount) {
+          // all items okay
           // only one installed display normally
           if (count == 1) {
             quip2.push_back(EquipmentRow(
@@ -8247,7 +8322,7 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
                                    : std::optional<std::string>()),
                 true,
                 (eqType != nullptr ? eqType->displayColor().get()
-                                   : static_cast<OOColor*>(nullptr))));
+                                   : static_cast<oo::Color*>(nullptr))));
           }
           // display plural form
           else {
@@ -8256,17 +8331,16 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
                                    : std::optional<std::string>())
                     .value_or(std::string());  // (nil raised in the expansion)
             alldesc = ExpandKeyWithSeed(
-                OOStringExpanderDefaultRandomSeed(), "equipment-plural",
+                oo::StringExpanderDefaultRandomSeed(), "equipment-plural",
                 {{"count", oo::PList::unsignedInteger(count)},
                  {"equipmentName", oo::PList(equipmentName)}});
             quip2.push_back(EquipmentRow(
                 alldesc, true,
                 (eqType != nullptr ? eqType->displayColor().get()
-                                   : static_cast<OOColor*>(nullptr))));
+                                   : static_cast<oo::Color*>(nullptr))));
           }
-        }
-        // all broken, only one installed
-        else if (count == 1 && okcount == 0) {
+        } else if (count == 1 && okcount == 0) {
+          // all broken, only one installed
           desc = oo::str::formatRuntime(
               OO_DESC("equipment-@-not-available"),
               {(eqType != nullptr ? eqType->name()
@@ -8276,12 +8350,12 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
             quip1.push_back(EquipmentRow(
                 desc, false,
                 (eqType != nullptr ? eqType->displayColor().get()
-                                   : static_cast<OOColor*>(nullptr))));
+                                   : static_cast<oo::Color*>(nullptr))));
           } else {
             quip2.push_back(EquipmentRow(
                 desc, false,
                 (eqType != nullptr ? eqType->displayColor().get()
-                                   : static_cast<OOColor*>(nullptr))));
+                                   : static_cast<oo::Color*>(nullptr))));
           }
         }
         // some broken, multiple installed
@@ -8291,7 +8365,7 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
                                  : std::optional<std::string>())
                   .value_or(std::string());  // (nil raised in the expansion)
           alldesc = ExpandKeyWithSeed(
-              OOStringExpanderDefaultRandomSeed(), "equipment-plural-some-na",
+              oo::StringExpanderDefaultRandomSeed(), "equipment-plural-some-na",
               {{"okcount", oo::PList::unsignedInteger(okcount)},
                {"count", oo::PList::unsignedInteger(count)},
                {"equipmentName", oo::PList(equipmentName)}});
@@ -8299,12 +8373,12 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
             quip1.push_back(EquipmentRow(
                 alldesc, false,
                 (eqType != nullptr ? eqType->displayColor().get()
-                                   : static_cast<OOColor*>(nullptr))));
+                                   : static_cast<oo::Color*>(nullptr))));
           } else {
             quip2.push_back(EquipmentRow(
                 alldesc, false,
                 (eqType != nullptr ? eqType->displayColor().get()
-                                   : static_cast<OOColor*>(nullptr))));
+                                   : static_cast<oo::Color*>(nullptr))));
           }
         }
       } else if (hasEquipmentItem(OptionalKeyPList(
@@ -8314,7 +8388,7 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
             (eqType != nullptr ? eqType->name() : std::optional<std::string>()),
             true,
             (eqType != nullptr ? eqType->displayColor().get()
-                               : static_cast<OOColor*>(nullptr))));
+                               : static_cast<oo::Color*>(nullptr))));
       } else {
         // Check for damaged version
         if (hasEquipmentItem(
@@ -8332,13 +8406,13 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
             quip1.push_back(EquipmentRow(
                 desc, false,
                 (eqType != nullptr ? eqType->displayColor().get()
-                                   : static_cast<OOColor*>(nullptr))));
+                                   : static_cast<oo::Color*>(nullptr))));
           } else {
             // just add in to the normal array
             quip2.push_back(EquipmentRow(
                 desc, false,
                 (eqType != nullptr ? eqType->displayColor().get()
-                                   : static_cast<OOColor*>(nullptr))));
+                                   : static_cast<oo::Color*>(nullptr))));
           }
         }
       }
@@ -8351,14 +8425,14 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
         {static_cast<int>(max_passengers)});  // %d
     quip2.push_back(EquipmentRow(
         desc, true,
-        (OOEquipmentType::equipmentTypeWithIdentifier("EQ_PASSENGER_BERTH")
+        (oo::EquipmentType::equipmentTypeWithIdentifier("EQ_PASSENGER_BERTH")
                      .get() != nullptr
-             ? OOEquipmentType::equipmentTypeWithIdentifier(
+             ? oo::EquipmentType::equipmentTypeWithIdentifier(
                    "EQ_PASSENGER_BERTH")
                    .get()
                    ->displayColor()
                    .get()
-             : static_cast<OOColor*>(nullptr))));
+             : static_cast<oo::Color*>(nullptr))));
   }
 
   if (!isWeaponNone(forward_weapon_type)) {
@@ -8371,7 +8445,7 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
         EquipmentRow(desc, true,
                      (forward_weapon_type != nullptr
                           ? forward_weapon_type->displayColor().get()
-                          : static_cast<OOColor*>(nullptr))));
+                          : static_cast<oo::Color*>(nullptr))));
   }
   if (!isWeaponNone(aft_weapon_type)) {
     desc = oo::str::formatRuntime(
@@ -8382,7 +8456,7 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
     quip2.push_back(EquipmentRow(
         desc, true,
         (aft_weapon_type != nullptr ? aft_weapon_type->displayColor().get()
-                                    : static_cast<OOColor*>(nullptr))));
+                                    : static_cast<oo::Color*>(nullptr))));
   }
   if (!isWeaponNone(port_weapon_type)) {
     desc = oo::str::formatRuntime(
@@ -8393,7 +8467,7 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
     quip2.push_back(EquipmentRow(
         desc, true,
         (port_weapon_type != nullptr ? port_weapon_type->displayColor().get()
-                                     : static_cast<OOColor*>(nullptr))));
+                                     : static_cast<oo::Color*>(nullptr))));
   }
   if (!isWeaponNone(starboard_weapon_type)) {
     desc = oo::str::formatRuntime(
@@ -8405,7 +8479,7 @@ std::vector<oo::PList> PlayerEntity::equipmentList() {
         EquipmentRow(desc, true,
                      (starboard_weapon_type != nullptr
                           ? starboard_weapon_type->displayColor().get()
-                          : static_cast<OOColor*>(nullptr))));
+                          : static_cast<oo::Color*>(nullptr))));
   }
 
   // list damaged first, then working
@@ -8418,17 +8492,18 @@ std::size_t PlayerEntity::primedEquipmentCount() { return eqScripts.size(); }
 std::optional<std::string> PlayerEntity::primedEquipmentName(
     std::ptrdiff_t offset) {
   std::size_t c = primedEquipmentCount();
-  std::size_t idx = (primedEquipment + (c + 1) + offset) % (c + 1);
+  std::size_t idx =
+      (primedEquipment + (c + 1) + static_cast<std::size_t>(offset)) % (c + 1);
   if (idx == c) {
     return OO_DESC("equipment-primed-none-hud-label");
   } else {
-    return (
-        OOEquipmentType::equipmentTypeWithIdentifier(eqScripts[idx].first)
-                    .get() != nullptr
-            ? OOEquipmentType::equipmentTypeWithIdentifier(eqScripts[idx].first)
-                  .get()
-                  ->name()
-            : std::optional<std::string>());
+    return (oo::EquipmentType::equipmentTypeWithIdentifier(eqScripts[idx].first)
+                        .get() != nullptr
+                ? oo::EquipmentType::equipmentTypeWithIdentifier(
+                      eqScripts[idx].first)
+                      .get()
+                      ->name()
+                : std::optional<std::string>());
   }
 }
 
@@ -8446,8 +8521,8 @@ bool PlayerEntity::setPrimedEquipment(const std::string& eqKey, bool showMsg) {
   // -setPrimedEquipment:showMessage:)
   std::size_t c = eqScripts.size();
   std::size_t current = primedEquipment;
-  primedEquipment = eqScriptIndexForKey(
-      eqKey);  // if key not found primedEquipment is set to primed-none
+  // if key not found primedEquipment is set to primed-none
+  primedEquipment = eqScriptIndexForKey(eqKey);
   bool unprimeEq = eqKey.empty();
   bool result = true;
 
@@ -8462,10 +8537,10 @@ bool PlayerEntity::setPrimedEquipment(const std::string& eqKey, bool showMsg) {
       } else {
         // (a nil name raised in the expansion)
         const std::string equipmentName =
-            (OOEquipmentType::equipmentTypeWithIdentifier(
+            (oo::EquipmentType::equipmentTypeWithIdentifier(
                  eqScripts[primedEquipment].first)
                          .get() != nullptr
-                 ? OOEquipmentType::equipmentTypeWithIdentifier(
+                 ? oo::EquipmentType::equipmentTypeWithIdentifier(
                        eqScripts[primedEquipment].first)
                        .get()
                        ->name()
@@ -8473,7 +8548,7 @@ bool PlayerEntity::setPrimedEquipment(const std::string& eqKey, bool showMsg) {
                 .value_or(std::string());
         if (UNIVERSE != nullptr)
           UNIVERSE->addMessage(
-              ExpandKeyWithSeed(OOStringExpanderDefaultRandomSeed(),
+              ExpandKeyWithSeed(oo::StringExpanderDefaultRandomSeed(),
                                 "equipment-primed",
                                 {{"equipmentName", oo::PList(equipmentName)}}),
               2.0);
@@ -8484,21 +8559,21 @@ bool PlayerEntity::setPrimedEquipment(const std::string& eqKey, bool showMsg) {
 }
 
 void PlayerEntity::activatePrimableEquipment(std::size_t index,
-                                             OOPrimedEquipmentMode mode) {
+                                             oo::PrimedEquipmentMode mode) {
   // index == eqScripts.size() means we don't want to activate any equipment.
   if (index < eqScripts.size()) {
     ::OOScript* eqScript = eqScripts[index].second.get();
     JSContext* context = OOJSAcquireContext();
-    OOCAssert(mode <= OOPrimedEquipmentMode::kMode,
+    OOCAssert(mode <= oo::PrimedEquipmentMode::kMode,
               "Primable equipment mode %i out of range",
               static_cast<int>(mode));
 
     switch (mode) {
-      case OOPrimedEquipmentMode::kMode:
+      case oo::PrimedEquipmentMode::kMode:
         if (eqScript != nullptr)
           eqScript->callMethod(OOJSID("mode"), context, nullptr, 0, nullptr);
         break;
-      case OOPrimedEquipmentMode::kActivated:
+      case oo::PrimedEquipmentMode::kActivated:
         if (eqScript != nullptr)
           eqScript->callMethod(OOJSID("activated"), context, nullptr, 0,
                                nullptr);
@@ -8524,28 +8599,28 @@ void PlayerEntity::setFastEquipmentB(const std::optional<std::string>& eqKey) {
   _fastEquipmentB = eqKey;
 }
 
-::OOEquipmentType* PlayerEntity::weaponTypeForFacing(OOWeaponFacing facing,
-                                                     bool /*strict*/) {
-  OOWeaponType weaponType = nullptr;
+::oo::EquipmentType* PlayerEntity::weaponTypeForFacing(oo::WeaponFacing facing,
+                                                       bool /*strict*/) {
+  oo::WeaponType weaponType = nullptr;
 
   switch (facing) {
-    case OOWeaponFacing::kForward:
+    case oo::WeaponFacing::kForward:
       weaponType = forward_weapon_type;
       break;
 
-    case OOWeaponFacing::kAft:
+    case oo::WeaponFacing::kAft:
       weaponType = aft_weapon_type;
       break;
 
-    case OOWeaponFacing::kPort:
+    case oo::WeaponFacing::kPort:
       weaponType = port_weapon_type;
       break;
 
-    case OOWeaponFacing::kStarboard:
+    case oo::WeaponFacing::kStarboard:
       weaponType = starboard_weapon_type;
       break;
 
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kNone:
       break;
   }
 
@@ -8555,7 +8630,7 @@ void PlayerEntity::setFastEquipmentB(const std::optional<std::string>& eqKey) {
 // Scripting lists (missiles, cargo, contracts), the system data screen, marked
 // destinations, the chart screens. (Sends to self are member calls.)
 
-std::vector<std::shared_ptr<::OOEquipmentType>> PlayerEntity::missilesList() {
+std::vector<std::shared_ptr<::oo::EquipmentType>> PlayerEntity::missilesList() {
   tidyMissilePylons();  // just in case.
   return ShipEntity::missilesList();
 }
@@ -8581,7 +8656,7 @@ std::vector<std::string> PlayerEntity::cargoList() {
     // (a nil unit or name raised in the expansion)
     if (extended) {
       manifest.push_back(ExpandKeyWithSeed(
-          OOStringExpanderDefaultRandomSeed(),
+          oo::StringExpanderDefaultRandomSeed(),
           "manifest-cargo-quantity-extended",
           {{"quantity", oo::PList::signedInteger(quantity)},
            {"units", oo::PList(units.value_or(std::string()))},
@@ -8589,7 +8664,7 @@ std::vector<std::string> PlayerEntity::cargoList() {
            {"containers", oo::PList::signedInteger(containers)}}));
     } else {
       manifest.push_back(ExpandKeyWithSeed(
-          OOStringExpanderDefaultRandomSeed(), "manifest-cargo-quantity",
+          oo::StringExpanderDefaultRandomSeed(), "manifest-cargo-quantity",
           {{"quantity", oo::PList::signedInteger(quantity)},
            {"units", oo::PList(units.value_or(std::string()))},
            {"commodityName",
@@ -8607,8 +8682,8 @@ oo::PList PlayerEntity::cargoListForScripting() {
       (shipCommodityData != nullptr ? shipCommodityData->goods()
                                     : std::vector<std::string>());
   std::size_t i, commodityCount = goods.size();
-  std::vector<OOCargoQuantity> quantityInHold(commodityCount, 0);
-  std::vector<OOCargoQuantity> containersInHold(commodityCount, 0);
+  std::vector<oo::CargoQuantity> quantityInHold(commodityCount, 0);
+  std::vector<oo::CargoQuantity> containersInHold(commodityCount, 0);
 
   // following changed to work whether docked or not
   for (i = 0; i < commodityCount; i++) {
@@ -8637,8 +8712,8 @@ oo::PList PlayerEntity::cargoListForScripting() {
       const std::string& symName = goods[i];
       // commodity, quantity - keep consistency between .manifest and .contracts
       commodity["commodity"] = symName;
-      commodity["quantity"] = oo::PList::unsignedInteger(
-          quantityInHold[i]);  // +numberWithUnsignedInt:
+      // +numberWithUnsignedInt:
+      commodity["quantity"] = oo::PList::unsignedInteger(quantityInHold[i]);
       commodity["containers"] = oo::PList::unsignedInteger(containersInHold[i]);
       const std::optional<std::string> goodName =
           (shipCommodityData != nullptr
@@ -8657,7 +8732,7 @@ oo::PList PlayerEntity::cargoListForScripting() {
 
 // determines general export legality, not tied to a station
 unsigned PlayerEntity::legalStatusOfCargoList() {
-  OOCargoQuantity amount;
+  oo::CargoQuantity amount;
   unsigned penalty = 0;
 
   for (const std::string& good :
@@ -8690,44 +8765,44 @@ oo::PList::Array PlayerEntity::contractsListForScriptingFromArray(
     const oo::PList& dict = contracts_array[i];
     if (forCargo) {
       // commodity, quantity - keep consistency between .manifest and .contracts
-      setString(contract, "commodity",
-                StringForKey(dict, std::string(CARGO_KEY_TYPE)));
-      contract["quantity"] =
-          oo::PList::unsignedInteger(static_cast<unsigned int>(dict.get<int>(
-              std::string(CARGO_KEY_AMOUNT))));  // +numberWithUnsignedInt:
+      setString(contract, "commodity", StringForKey(dict, CARGO_KEY_TYPE));
+      // +numberWithUnsignedInt:
+      contract["quantity"] = oo::PList::unsignedInteger(
+          static_cast<unsigned int>(dict.get<int>(CARGO_KEY_AMOUNT)));
       setString(contract, "description",
-                StringForKey(dict, std::string(CARGO_KEY_DESCRIPTION)));
+                StringForKey(dict, CARGO_KEY_DESCRIPTION));
     } else {
       setString(contract, std::string(PASSENGER_KEY_NAME),
-                StringForKey(dict, std::string(PASSENGER_KEY_NAME)));
-      contract[std::string(CONTRACT_KEY_RISK)] = oo::PList::unsignedInteger(
-          dict.get<unsigned int>(std::string(CONTRACT_KEY_RISK)));
+                StringForKey(dict, PASSENGER_KEY_NAME));
+      contract[std::string(CONTRACT_KEY_RISK)] =
+          oo::PList::unsignedInteger(dict.get<unsigned int>(CONTRACT_KEY_RISK));
     }
 
-    OOSystemID planet = dict.get<int>(std::string(CONTRACT_KEY_DESTINATION));
+    oo::SystemID planet =
+        static_cast<oo::SystemID>(dict.get<int>(CONTRACT_KEY_DESTINATION));
     std::optional<std::string> planetName =
         (UNIVERSE != nullptr ? UNIVERSE->getSystemName(planet)
                              : std::optional<std::string>());
     contract[std::string(CONTRACT_KEY_DESTINATION)] =
         oo::PList::unsignedInteger(static_cast<unsigned int>(planet));
     setString(contract, "destinationName", planetName);
-    planet = dict.get<int>(std::string(CONTRACT_KEY_START));
+    planet = static_cast<oo::SystemID>(dict.get<int>(CONTRACT_KEY_START));
     planetName = (UNIVERSE != nullptr ? UNIVERSE->getSystemName(planet)
                                       : std::optional<std::string>());
     contract[std::string(CONTRACT_KEY_START)] =
         oo::PList::unsignedInteger(static_cast<unsigned int>(planet));
     setString(contract, "startName", planetName);
 
-    int dest_eta =
-        dict.get<double>(std::string(CONTRACT_KEY_ARRIVAL_TIME)) - ship_clock;
+    int dest_eta = static_cast<int>(
+        dict.get<double>(CONTRACT_KEY_ARRIVAL_TIME) - ship_clock);
     contract["eta"] = oo::PList::signedInteger(dest_eta);
     setString(contract, "etaDescription",
               (UNIVERSE != nullptr ? UNIVERSE->shortTimeDescription(dest_eta)
                                    : std::optional<std::string>()));
-    contract[std::string(CONTRACT_KEY_PREMIUM)] = oo::PList::signedInteger(
-        dict.get<int>(std::string(CONTRACT_KEY_PREMIUM)));
+    contract[std::string(CONTRACT_KEY_PREMIUM)] =
+        oo::PList::signedInteger(dict.get<int>(CONTRACT_KEY_PREMIUM));
     contract[std::string(CONTRACT_KEY_FEE)] =
-        oo::PList::signedInteger(dict.get<int>(std::string(CONTRACT_KEY_FEE)));
+        oo::PList::signedInteger(dict.get<int>(CONTRACT_KEY_FEE));
     result.emplace_back(std::move(contract));
   }
 
@@ -8758,15 +8833,15 @@ void PlayerEntity::setGuiToSystemDataScreenRefreshBackground(
   std::ptrdiff_t concealment =
       infoSystemData.get<int>("concealment", OO_SYSTEMCONCEALMENT_NONE);
   const std::string infoSystemName =
-      StringForKey(infoSystemData, std::string(KEY_NAME))
-          .value_or(
-              std::string());  // (a nil name raised in the expansions below)
+      StringForKey(infoSystemData, KEY_NAME)
+          // (a nil name raised in the expansions below)
+          .value_or(std::string());
 
   bool sunGoneNova = (infoSystemData.get<bool>("sun_gone_nova"));
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
 
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  gui_screen = OOGUIScreenID::kSystemData;
+  gui_screen = oo::GUIScreenID::kSystemData;
   bool guiChanged = (oldScreen != gui_screen);
 
   Random_Seed infoSystemRandomSeed =
@@ -8781,7 +8856,7 @@ void PlayerEntity::setGuiToSystemDataScreenRefreshBackground(
 
   // GUI stuff
   {
-    OOGUITabSettings tab_stops;
+    oo::GUITabSettings tab_stops;
     tab_stops[0] = 0;
     tab_stops[1] = 96;
     tab_stops[2] = 144;
@@ -8789,29 +8864,31 @@ void PlayerEntity::setGuiToSystemDataScreenRefreshBackground(
     gui->setTabStops(tab_stops);
 
     std::size_t techLevel =
-        infoSystemData.get<int>(std::string(KEY_TECHLEVEL)) + 1;
-    int population = infoSystemData.get<int>(std::string(KEY_POPULATION));
-    int productivity = infoSystemData.get<int>(std::string(KEY_PRODUCTIVITY));
-    int radius = infoSystemData.get<int>(std::string(KEY_RADIUS));
+        static_cast<std::size_t>(infoSystemData.get<int>(KEY_TECHLEVEL) + 1);
+    int population = infoSystemData.get<int>(KEY_POPULATION);
+    int productivity = infoSystemData.get<int>(KEY_PRODUCTIVITY);
+    int radius = infoSystemData.get<int>(KEY_RADIUS);
 
     std::string government_desc =
-        StringForKey(infoSystemData, std::string(KEY_GOVERNMENT_DESC))
-            .value_or(OODisplayStringFromGovernmentID(
-                          infoSystemData.get<int>(std::string(KEY_GOVERNMENT)))
+        StringForKey(infoSystemData, KEY_GOVERNMENT_DESC)
+            .value_or(oo::DisplayStringFromGovernmentID(
+                          static_cast<oo::GovernmentID>(
+                              infoSystemData.get<int>(KEY_GOVERNMENT)))
                           .value_or(""));
     std::string economy_desc =
-        StringForKey(infoSystemData, std::string(KEY_ECONOMY_DESC))
-            .value_or(OODisplayStringFromEconomyID(
-                          infoSystemData.get<int>(std::string(KEY_ECONOMY)))
+        StringForKey(infoSystemData, KEY_ECONOMY_DESC)
+            .value_or(oo::DisplayStringFromEconomyID(
+                          static_cast<oo::EconomyID>(
+                              infoSystemData.get<int>(KEY_ECONOMY)))
                           .value_or(""));
     std::string inhabitants =
-        StringForKey(infoSystemData, std::string(KEY_INHABITANTS))
+        StringForKey(infoSystemData, KEY_INHABITANTS)
             .value_or(std::string());  // (nil raised in the expansion)
     std::optional<std::string> system_desc =
-        StringForKey(infoSystemData, std::string(KEY_DESCRIPTION));
+        StringForKey(infoSystemData, KEY_DESCRIPTION);
 
     std::string populationDesc =
-        StringForKey(infoSystemData, std::string(KEY_POPULATION_DESC))
+        StringForKey(infoSystemData, KEY_POPULATION_DESC)
             .value_or(OOExpandKeyWithSeed(kNilRandomSeed, "sysdata-pop-value",
                                           population)
                           .value_or(std::string()));
@@ -8851,13 +8928,13 @@ void PlayerEntity::setGuiToSystemDataScreenRefreshBackground(
     }
 
     if (concealment >= OO_SYSTEMCONCEALMENT_NODATA) {
-      OOGUIRow i =
+      oo::GUIRow i =
           gui->addLongText(OOExpandKey("sysdata-data-on-system-no-data"), 15,
-                           OOGUIAlignment::kLeft);
+                           oo::GUIAlignment::kLeft);
       missionTextRow = i;
       for (i--; i > 14; --i) {
         gui->setColor(gui->colorFromSetting(kGuiSystemdataDescriptionColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
                       i);
       }
@@ -8869,13 +8946,15 @@ void PlayerEntity::setGuiToSystemDataScreenRefreshBackground(
                      info_system_id, galaxy_number)
                : NSMakePoint(0, 0));
       double distance = distanceBetweenPlanetPositions(
-          infoSystemCoordinates.x, infoSystemCoordinates.y,
-          galaxy_coordinates.x, galaxy_coordinates.y);
+          static_cast<int>(infoSystemCoordinates.x),
+          static_cast<int>(infoSystemCoordinates.y),
+          static_cast<int>(galaxy_coordinates.x),
+          static_cast<int>(galaxy_coordinates.y));
       if (distance == 0.0 && info_system_id != system_id) {
         distance = 0.1;
       }
       std::string distanceInfo = std::format("{:.1f} ly", distance);
-      if (ANA_mode != OORouteType::kNone) {
+      if (ANA_mode != oo::RouteType::kNone) {
         const oo::PList routeInfo =
             (UNIVERSE != nullptr ? UNIVERSE->routeFromSystem(
                                        system_id, info_system_id, ANA_mode)
@@ -8893,10 +8972,9 @@ void PlayerEntity::setGuiToSystemDataScreenRefreshBackground(
           const std::string hoursText =
               (routeTime > 1.05 || routeTime < 0.95
                    ? OO_DESC("sysdata-route-hours%1")
-                   : OO_DESC("sysdata-route-hours%0"));  // one description per
-                                                         // local, in the order
-                                                         // Clang evaluates the
-                                                         // arguments
+                   // one description per local, in the order Clang evaluates
+                   // the arguments
+                   : OO_DESC("sysdata-route-hours%0"));
           const std::string jumpsText =
               OO_DESC_PLURAL("sysdata-route-jumps", routeJumps);
           distanceInfo =
@@ -8905,11 +8983,11 @@ void PlayerEntity::setGuiToSystemDataScreenRefreshBackground(
         }
       }
 
-      OOGUIRow i;
+      oo::GUIRow i;
 
       for (i = 1; i <= 16; i++) {
         const std::string ln =
-            std::format("sysdata-line-{}", static_cast<long>(i));
+            std::format("sysdata-line-{}", static_cast<std::int64_t>(i));
         const std::string line = ExpandKeyWithSeed(
             infoSystemRandomSeed, ln,
             {{"economy_desc", oo::PList(economy_desc)},
@@ -8940,11 +9018,11 @@ void PlayerEntity::setGuiToSystemDataScreenRefreshBackground(
         }
       }
 
-      i = gui->addLongText(system_desc, 17, OOGUIAlignment::kLeft);
+      i = gui->addLongText(system_desc, 17, oo::GUIAlignment::kLeft);
       missionTextRow = i;
       for (i--; i > 16; --i) {
         gui->setColor(gui->colorFromSetting(kGuiSystemdataDescriptionColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
                       i);
       }
@@ -8988,7 +9066,7 @@ void PlayerEntity::setGuiToSystemDataScreenRefreshBackground(
 
   if (refreshBackground || guiChanged) {
     gui->setForegroundTextureKey(std::optional<std::string>(
-        status() == OOEntityStatus::kDocked ? "docked_overlay" : "overlay"));
+        status() == oo::EntityStatus::kDocked ? "docked_overlay" : "overlay"));
     gui->setBackgroundTextureKey(std::optional<std::string>(
         sunGoneNova ? "system_data_nova" : "system_data"));
 
@@ -9002,21 +9080,18 @@ PlayerEntity::markedDestinations() {
   // get a list of systems marked as contract destinations
   std::map<int, std::vector<oo::PList>> destinations;
   unsigned i;
-  OOSystemID sysid;
+  oo::SystemID sysid;
 
   for (i = 0; i < passengers.size(); i++) {
-    sysid =
-        passengers[i].get<unsigned char>(std::string(CONTRACT_KEY_DESTINATION));
+    sysid = passengers[i].get<unsigned char>(CONTRACT_KEY_DESTINATION);
     PrepareMarkedDestination(destinations, passengerContractMarker(sysid));
   }
   for (i = 0; i < parcels.size(); i++) {
-    sysid =
-        parcels[i].get<unsigned char>(std::string(CONTRACT_KEY_DESTINATION));
+    sysid = parcels[i].get<unsigned char>(CONTRACT_KEY_DESTINATION);
     PrepareMarkedDestination(destinations, parcelContractMarker(sysid));
   }
   for (i = 0; i < contracts.size(); i++) {
-    sysid =
-        contracts[i].get<unsigned char>(std::string(CONTRACT_KEY_DESTINATION));
+    sysid = contracts[i].get<unsigned char>(CONTRACT_KEY_DESTINATION);
     PrepareMarkedDestination(destinations, cargoContractMarker(sysid));
   }
 
@@ -9030,27 +9105,27 @@ PlayerEntity::markedDestinations() {
 }
 
 void PlayerEntity::setGuiToLongRangeChartScreen() {
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   gui->clearAndKeepBackground(false);
   gui->setBackgroundTextureKey("short_range_chart");
   setMissionBackgroundSpecial("");
-  gui_screen = OOGUIScreenID::kLongRangeChart;
+  gui_screen = oo::GUIScreenID::kLongRangeChart;
   target_chart_zoom = CHART_MAX_ZOOM;
   setGuiToChartScreenFrom(oldScreen);
 }
 
 void PlayerEntity::setGuiToShortRangeChartScreen() {
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   gui->clearAndKeepBackground(false);
   gui->setBackgroundTextureKey("short_range_chart");
   setMissionBackgroundSpecial("");
-  gui_screen = OOGUIScreenID::kShortRangeChart;
+  gui_screen = oo::GUIScreenID::kShortRangeChart;
   setGuiToChartScreenFrom(oldScreen);
 }
 
-void PlayerEntity::setGuiToChartScreenFrom(OOGUIScreenID oldScreen) {
+void PlayerEntity::setGuiToChartScreenFrom(oo::GUIScreenID oldScreen) {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
 
   bool guiChanged = (oldScreen != gui_screen);
@@ -9088,7 +9163,7 @@ void PlayerEntity::setGuiToChartScreenFrom(OOGUIScreenID oldScreen) {
     // time);
     //}
     //[gui setText:travelTimeRow forRow:21];
-    if (gui_screen == OOGUIScreenID::kLongRangeChart) {
+    if (gui_screen == oo::GUIScreenID::kLongRangeChart) {
       const std::optional<std::string> searchString = planetSearchString;
       const std::string displaySearchString =
           searchString.has_value() ? oo::str::capitalized(*searchString)
@@ -9097,7 +9172,7 @@ void PlayerEntity::setGuiToChartScreenFrom(OOGUIScreenID oldScreen) {
           oo::str::formatRuntime(OO_DESC("long-range-chart-find-planet-@"),
                                  {displaySearchString}),
           GUI_ROW_PLANET_FINDER);
-      gui->setColor(OOColor::cyanColor().get(), GUI_ROW_PLANET_FINDER);
+      gui->setColor(oo::Color::cyanColor().get(), GUI_ROW_PLANET_FINDER);
       gui->setShowTextCursor(true);
       gui->setCurrentRow(GUI_ROW_PLANET_FINDER);
     } else {
@@ -9111,7 +9186,7 @@ void PlayerEntity::setGuiToChartScreenFrom(OOGUIScreenID oldScreen) {
 
   if (guiChanged) {
     gui->setForegroundTextureKey(std::optional<std::string>(
-        status() == OOEntityStatus::kDocked ? "docked_overlay" : "overlay"));
+        status() == oo::EntityStatus::kDocked ? "docked_overlay" : "overlay"));
 
     gui->setBackgroundTextureKey("short_range_chart");
     if (found_system_id >= 0) {
@@ -9119,13 +9194,15 @@ void PlayerEntity::setGuiToChartScreenFrom(OOGUIScreenID oldScreen) {
           (UNIVERSE != nullptr ? UNIVERSE->getSystemName(found_system_id)
                                : std::optional<std::string>());
       if (foundName.has_value()) {
-        if (UNIVERSE != nullptr)
+        if (UNIVERSE != nullptr) {
           UNIVERSE->findSystemCoordinatesWithPrefix(
               oo::str::lowercase(*foundName), true);
-      } else
+        }
+      } else {
         for (int i = 0; i < 256; i++)
-          (UNIVERSE != nullptr ? UNIVERSE->systemsFound() : nullptr)[i] =
-              false;  // a nil prefix matched no system, clearing every flag
+          // a nil prefix matched no system, clearing every flag
+          (UNIVERSE != nullptr ? UNIVERSE->systemsFound() : nullptr)[i] = false;
+      }
     }
     noteGUIDidChangeFrom(oldScreen, gui_screen);
   }
@@ -9144,24 +9221,23 @@ void PlayerEntity::setGuiToGameOptionsScreen() {
     UNIVERSE->gameController()
         ->setMouseInteractionModeForUIWithMouseInteraction(true);
 
-  gui_screen = OOGUIScreenID::kGameOptions;
+  gui_screen = oo::GUIScreenID::kGameOptions;
 
   // GUI stuff
   {
-#define OO_SETACCESSCONDITIONFORROW(condition, row)     \
-  do {                                                  \
-    if ((condition)) {                                  \
-      gui->setKey(std::string(GUI_KEY_OK), (row));      \
-    } else {                                            \
-      gui->setColor(OOColor::grayColor().get(), (row)); \
-    }                                                   \
-  } while (0)
-    bool startingGame = status() == OOEntityStatus::kStartGame;
+    bool startingGame = status() == oo::EntityStatus::kStartGame;
     ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
+    auto setAccessConditionForRow = [&](bool condition, oo::GUIRow row) {
+      if (condition) {
+        gui->setKey(std::string(GUI_KEY_OK), row);
+      } else {
+        gui->setColor(oo::Color::grayColor().get(), row);
+      }
+    };
     GUI_ROW_INIT(gui);
 
-    int first_sel_row = OOGUIFirstRow(GUI_ROW_GAMEOPTIONS_END_OF_LIST) -
-                        4;  // repositioned menu
+    // repositioned menu
+    int first_sel_row = oo::GUIFirstRow(GUI_ROW_GAMEOPTIONS_END_OF_LIST) - 4;
 
     gui->clear();
     gui->setTitle(oo::str::formatRuntime(
@@ -9189,10 +9265,9 @@ void PlayerEntity::setGuiToGameOptionsScreen() {
     }
     if (mode == nullptr) return;  // Got a better idea?
 
-    unsigned modeWidth = mode->get<unsigned int>(std::string(kOODisplayWidth));
-    unsigned modeHeight =
-        mode->get<unsigned int>(std::string(kOODisplayHeight));
-    float modeRefresh = mode->get<float>(std::string(kOODisplayRefreshRate));
+    unsigned modeWidth = mode->get<unsigned int>(oo::kDisplayWidth);
+    unsigned modeHeight = mode->get<unsigned int>(oo::kDisplayHeight);
+    float modeRefresh = mode->get<float>(oo::kDisplayRefreshRate);
 
     bool runningOnPrimaryDisplayDevice =
         (gameView != nullptr ? gameView->isRunningOnPrimaryDisplayDevice()
@@ -9206,14 +9281,14 @@ void PlayerEntity::setGuiToGameOptionsScreen() {
         screenModeStringForWidth(modeWidth, modeHeight, modeRefresh);
 
     gui->setText(displayModeString,
-                 OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY),
+                 oo::GUIAlignment::kCenter);
     if (runningOnPrimaryDisplayDevice) {
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY));
+                  oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY));
     } else {
-      gui->setColor(OOColor::grayColor().get(),
-                    OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY));
+      gui->setColor(oo::Color::grayColor().get(),
+                    oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY));
     }
 #endif  // OO_RESOLUTIOM_OPTION
 
@@ -9253,49 +9328,50 @@ void PlayerEntity::setGuiToGameOptionsScreen() {
               .value_or(std::string());
 
       gui->setText(maxBrightnessString,
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRMAXBRIGHTNESS),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRMAXBRIGHTNESS),
+                   oo::GUIAlignment::kCenter);
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRMAXBRIGHTNESS));
+                  oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRMAXBRIGHTNESS));
     }
 #endif
 
     if ((UNIVERSE != nullptr ? UNIVERSE->getAutoSave() : false))
       gui->setText(OO_DESC("gameoptions-autosave-yes"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE),
+                   oo::GUIAlignment::kCenter);
     else
       gui->setText(OO_DESC("gameoptions-autosave-no"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE),
+                   oo::GUIAlignment::kCenter);
     gui->setKey(std::string(GUI_KEY_OK),
-                OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE));
+                oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE));
 
     // volume control
-    if (::OOSound::isSoundOK())  // (+respondsToSelector:@selector(masterVolume)
-                                 // was always YES)
-    {
-      double volume = 100.0 * ::OOSound::masterVolume();
-      int vol = (volume / 5.0 + 0.5);  // avoid rounding errors
+    if (::oo::Sound::isSoundOK()) {
+      // (+respondsToSelector:@selector(masterVolume)
+      // was always YES)
+      double volume = 100.0 * ::oo::Sound::masterVolume();
+      // avoid rounding errors
+      int vol = (static_cast<int>(volume / 5.0 + 0.5));
       const std::string soundVolumeWordDesc =
           OO_DESC("gameoptions-sound-volume");
       if (vol > 0)
         gui->setText(
             std::format("{}{} ", soundVolumeWordDesc, SliderString(vol)),
-            OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
-            OOGUIAlignment::kCenter);
+            oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
+            oo::GUIAlignment::kCenter);
       else
         gui->setText(OO_DESC("gameoptions-sound-volume-mute"),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
-                     OOGUIAlignment::kCenter);
+                     oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
+                     oo::GUIAlignment::kCenter);
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME));
+                  oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME));
     } else {
       gui->setText(OO_DESC("gameoptions-volume-external-only"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
-                   OOGUIAlignment::kCenter);
-      gui->setColor(OOColor::grayColor().get(),
-                    OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME));
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
+                   oo::GUIAlignment::kCenter);
+      gui->setColor(oo::Color::grayColor().get(),
+                    oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME));
     }
 
     // field of view control
@@ -9308,9 +9384,10 @@ void PlayerEntity::setGuiToGameOptionsScreen() {
     gui->setText(
         std::format("{}{} ({}{}) ", fovWordDesc, SliderString(fovTicks),
                     static_cast<int>(fov), "\xC2\xB0" /*the degrees symbol*/),
-        OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV), OOGUIAlignment::kCenter);
+        oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV),
+        oo::GUIAlignment::kCenter);
     gui->setKey(std::string(GUI_KEY_OK),
-                OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV));
+                oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV));
 
     // color blind mode
     int colorblindMode = (UNIVERSE != nullptr ? UNIVERSE->colorblindMode() : 0);
@@ -9326,40 +9403,40 @@ void PlayerEntity::setGuiToGameOptionsScreen() {
                       : 0))
             : std::string();  // (nil raised in the expansion)
     const std::string colorblindModeMsg = ExpandKeyWithSeed(
-        OOStringExpanderDefaultRandomSeed(), "gameoptions-colorblind-mode",
+        oo::StringExpanderDefaultRandomSeed(), "gameoptions-colorblind-mode",
         {{"colorblindModeDesc", oo::PList(colorblindModeDesc)}});
     gui->setText(colorblindModeMsg,
-                 OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE),
+                 oo::GUIAlignment::kCenter);
     if ((UNIVERSE != nullptr ? UNIVERSE->useShaders() : false)) {
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE));
+                  oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE));
     } else {
-      gui->setColor(OOColor::grayColor().get(),
-                    OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE));
+      gui->setColor(oo::Color::grayColor().get(),
+                    oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE));
     }
 
 #if OOLITE_SPEECH_SYNTH
     // Speech control
     switch (isSpeechOn) {
-      case OOSpeechSettings::kOff:
+      case oo::SpeechSettings::kOff:
         gui->setText(OO_DESC("gameoptions-spoken-messages-no"),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH),
-                     OOGUIAlignment::kCenter);
+                     oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH),
+                     oo::GUIAlignment::kCenter);
         break;
-      case OOSpeechSettings::kComms:
+      case oo::SpeechSettings::kComms:
         gui->setText(OO_DESC("gameoptions-spoken-messages-comms"),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH),
-                     OOGUIAlignment::kCenter);
+                     oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH),
+                     oo::GUIAlignment::kCenter);
         break;
-      case OOSpeechSettings::kAll:
+      case oo::SpeechSettings::kAll:
         gui->setText(OO_DESC("gameoptions-spoken-messages-yes"),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH),
-                     OOGUIAlignment::kCenter);
+                     oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH),
+                     oo::GUIAlignment::kCenter);
         break;
     }
-    OO_SETACCESSCONDITIONFORROW(
-        !startingGame, OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH));
+    setAccessConditionForRow(!startingGame,
+                             oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH));
 
 #if OOLITE_ESPEAK
     {
@@ -9368,79 +9445,81 @@ void PlayerEntity::setGuiToGameOptionsScreen() {
                                : std::optional<std::string>())
               .value_or(std::string());
       std::string message = ExpandKeyWithSeed(
-          OOStringExpanderDefaultRandomSeed(), "gameoptions-voice-name",
+          oo::StringExpanderDefaultRandomSeed(), "gameoptions-voice-name",
           {{"voiceName", oo::PList(voiceName)}});
       gui->setText(message,
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_LANGUAGE),
-                   OOGUIAlignment::kCenter);
-      OO_SETACCESSCONDITIONFORROW(
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_LANGUAGE),
+                   oo::GUIAlignment::kCenter);
+      setAccessConditionForRow(
           !startingGame,
-          OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_LANGUAGE));
+          oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_LANGUAGE));
 
       message = OO_DESC(voice_gender_m ? "gameoptions-voice-M"
                                        : "gameoptions-voice-F");
       gui->setText(message,
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_GENDER),
-                   OOGUIAlignment::kCenter);
-      OO_SETACCESSCONDITIONFORROW(
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_GENDER),
+                   oo::GUIAlignment::kCenter);
+      setAccessConditionForRow(
           !startingGame,
-          OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_GENDER));
+          oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_GENDER));
     }
 #endif
 #endif
     // window/fullscreen
     if ((gameView != nullptr ? gameView->inFullScreenMode() : false)) {
       gui->setText(OO_DESC("gameoptions-play-in-window"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAYSTYLE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAYSTYLE),
+                   oo::GUIAlignment::kCenter);
     } else {
       gui->setText(OO_DESC("gameoptions-play-in-fullscreen"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAYSTYLE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAYSTYLE),
+                   oo::GUIAlignment::kCenter);
     }
     gui->setKey(std::string(GUI_KEY_OK),
-                OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAYSTYLE));
+                oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAYSTYLE));
 
     gui->setText(OO_DESC("gameoptions-joystick-configuration"),
-                 OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_STICKMAPPER),
-                 OOGUIAlignment::kCenter);
-    OO_SETACCESSCONDITIONFORROW(
-        OOJoystickManager::sharedStickHandler()->joystickCount(),
-        OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_STICKMAPPER));
+                 oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_STICKMAPPER),
+                 oo::GUIAlignment::kCenter);
+    setAccessConditionForRow(
+        oo::JoystickManager::sharedStickHandler()->joystickCount(),
+        oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_STICKMAPPER));
 
     gui->setText(OO_DESC("gameoptions-keyboard-configuration"),
-                 OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_KEYMAPPER),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_KEYMAPPER),
+                 oo::GUIAlignment::kCenter);
     gui->setKey(std::string(GUI_KEY_OK),
-                OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_KEYMAPPER));
+                oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_KEYMAPPER));
 
     const std::string musicMode =
         (UNIVERSE != nullptr
              ? UNIVERSE->descriptionForArrayKey(
                    "music-mode",
-                   oo::ToUnderlying(
-                       OOMusicController::sharedController()->mode()))
+                   static_cast<unsigned int>(oo::ToUnderlying(
+                       oo::MusicController::sharedController()->mode())))
              : std::optional<std::string>())
             .value_or(std::string());
     const std::string message = ExpandKeyWithSeed(
-        OOStringExpanderDefaultRandomSeed(), "gameoptions-music-mode",
+        oo::StringExpanderDefaultRandomSeed(), "gameoptions-music-mode",
         {{"musicMode", oo::PList(musicMode)}});
-    gui->setText(message, OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_MUSIC),
-                 OOGUIAlignment::kCenter);
+    gui->setText(message, oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_MUSIC),
+                 oo::GUIAlignment::kCenter);
     gui->setKey(std::string(GUI_KEY_OK),
-                OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_MUSIC));
+                oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_MUSIC));
 
     if (!(gameView != nullptr ? gameView->hdrOutput() : false)) {
       if ((UNIVERSE != nullptr ? UNIVERSE->getWireframeGraphics() : false))
-        gui->setText(OO_DESC("gameoptions-wireframe-graphics-yes"),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS),
-                     OOGUIAlignment::kCenter);
+        gui->setText(
+            OO_DESC("gameoptions-wireframe-graphics-yes"),
+            oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS),
+            oo::GUIAlignment::kCenter);
       else
-        gui->setText(OO_DESC("gameoptions-wireframe-graphics-no"),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS),
-                     OOGUIAlignment::kCenter);
+        gui->setText(
+            OO_DESC("gameoptions-wireframe-graphics-no"),
+            oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS),
+            oo::GUIAlignment::kCenter);
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS));
+                  oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS));
     }
 #if OOLITE_WINDOWS
     else {
@@ -9454,62 +9533,63 @@ void PlayerEntity::setGuiToGameOptionsScreen() {
       gui->setText(std::format("{}{} ({}) ", paperWhiteWordDesc,
                                SliderString(paperWhiteTicks),
                                static_cast<int>(paperWhite)),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRPAPERWHITE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRPAPERWHITE),
+                   oo::GUIAlignment::kCenter);
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRPAPERWHITE));
+                  oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRPAPERWHITE));
     }
 #endif
 
-    OOGraphicsDetail detailLevel =
-        (UNIVERSE != nullptr ? UNIVERSE->getDetailLevel() : OOGraphicsDetail{});
+    oo::GraphicsDetail detailLevel =
+        (UNIVERSE != nullptr ? UNIVERSE->getDetailLevel()
+                             : oo::GraphicsDetail{});
     const std::string shaderEffectsOptionsString =
         OOExpand("gameoptions-detaillevel-[detailLevel]",
                  oo::ToUnderlying(detailLevel))
             .value_or(std::string());
-    gui->setText(ExpandKeyWithSeed(OOStringExpanderDefaultRandomSeed(),
+    gui->setText(ExpandKeyWithSeed(oo::StringExpanderDefaultRandomSeed(),
                                    shaderEffectsOptionsString, {}),
-                 OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS),
-                 OOGUIAlignment::kCenter);
-    if (!OOOpenGLExtensionManager::sharedManager()->shadersForceDisabled()) {
+                 oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS),
+                 oo::GUIAlignment::kCenter);
+    if (!oo::OpenGLExtensionManager::sharedManager()->shadersForceDisabled()) {
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS));
+                  oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS));
     } else {
       // deactivate this option if shaders have been disabled from the commend
       // line
-      gui->setColor(OOColor::grayColor().get(),
-                    OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS));
+      gui->setColor(oo::Color::grayColor().get(),
+                    oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS));
     }
 
     if ((UNIVERSE != nullptr ? UNIVERSE->dockingClearanceProtocolActive()
                              : false)) {
       gui->setText(OO_DESC("gameoptions-docking-clearance-yes"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE),
+                   oo::GUIAlignment::kCenter);
     } else {
       gui->setText(OO_DESC("gameoptions-docking-clearance-no"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE),
+                   oo::GUIAlignment::kCenter);
     }
-    OO_SETACCESSCONDITIONFORROW(
+    setAccessConditionForRow(
         !startingGame,
-        OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE));
+        oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE));
 
     // Back menu option
     gui->setText(OO_DESC("gui-back"),
-                 OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_BACK),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_BACK),
+                 oo::GUIAlignment::kCenter);
     gui->setKey(std::string(GUI_KEY_OK),
-                OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_BACK));
+                oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_BACK));
 
-    gui->setSelectableRange(
-        NSMakeRange(first_sel_row, GUI_ROW_GAMEOPTIONS_END_OF_LIST));
+    gui->setSelectableRange(NSMakeRange(static_cast<std::size_t>(first_sel_row),
+                                        GUI_ROW_GAMEOPTIONS_END_OF_LIST));
     gui->setSelectedRow(first_sel_row);
 
     gui->setShowTextCursor(false);
     gui->setForegroundTextureKey(std::optional<std::string>(
-        status() == OOEntityStatus::kDocked ? "docked_overlay"
-                                            : "paused_overlay"));
+        status() == oo::EntityStatus::kDocked ? "docked_overlay"
+                                              : "paused_overlay"));
     gui->setBackgroundTextureKey("settings");
   }
   /* ends */
@@ -9526,15 +9606,15 @@ void PlayerEntity::setGuiToLoadSaveScreen() {
   bool canLoadOrSave = false;
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
 
   if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
     UNIVERSE->gameController()
         ->setMouseInteractionModeForUIWithMouseInteraction(true);
 
-  gui_screen = OOGUIScreenID::kOptions;
+  gui_screen = oo::GUIScreenID::kOptions;
 
-  if (status() == OOEntityStatus::kDocked) {
+  if (status() == oo::EntityStatus::kDocked) {
     if (dockedStation() == nullptr) setDockedAtMainStation();
     canLoadOrSave =
         ((dockedStation() ==
@@ -9562,10 +9642,10 @@ void PlayerEntity::setGuiToLoadSaveScreen() {
     GUI_ROW_INIT(gui);
 
     int first_sel_row = (canLoadOrSave)
-                            ? OOGUIOptionsRow(GUI_ROW_OPTIONS_SAVE)
-                            : OOGUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS);
+                            ? oo::GUIOptionsRow(GUI_ROW_OPTIONS_SAVE)
+                            : oo::GUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS);
     if (canQuickSave)
-      first_sel_row = OOGUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE);
+      first_sel_row = oo::GUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE);
 
     gui->clear();
     gui->setTitle(oo::str::formatRuntime(
@@ -9573,44 +9653,44 @@ void PlayerEntity::setGuiToLoadSaveScreen() {
         {TextArg(commanderName())}));  // Same title as status screen.
 
     gui->setText(OO_DESC("options-quick-save"),
-                 OOGUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE),
+                 oo::GUIAlignment::kCenter);
     if (canQuickSave)
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE));
+                  oo::GUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE));
     else
-      gui->setColor(OOColor::grayColor().get(),
-                    OOGUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE));
+      gui->setColor(oo::Color::grayColor().get(),
+                    oo::GUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE));
 
     gui->setText(OO_DESC("options-save-commander"),
-                 OOGUIOptionsRow(GUI_ROW_OPTIONS_SAVE),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIOptionsRow(GUI_ROW_OPTIONS_SAVE),
+                 oo::GUIAlignment::kCenter);
     gui->setText(OO_DESC("options-load-commander"),
-                 OOGUIOptionsRow(GUI_ROW_OPTIONS_LOAD),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIOptionsRow(GUI_ROW_OPTIONS_LOAD),
+                 oo::GUIAlignment::kCenter);
     if (canLoadOrSave) {
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIOptionsRow(GUI_ROW_OPTIONS_SAVE));
+                  oo::GUIOptionsRow(GUI_ROW_OPTIONS_SAVE));
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIOptionsRow(GUI_ROW_OPTIONS_LOAD));
+                  oo::GUIOptionsRow(GUI_ROW_OPTIONS_LOAD));
     } else {
-      gui->setColor(OOColor::grayColor().get(),
-                    OOGUIOptionsRow(GUI_ROW_OPTIONS_SAVE));
-      gui->setColor(OOColor::grayColor().get(),
-                    OOGUIOptionsRow(GUI_ROW_OPTIONS_LOAD));
+      gui->setColor(oo::Color::grayColor().get(),
+                    oo::GUIOptionsRow(GUI_ROW_OPTIONS_SAVE));
+      gui->setColor(oo::Color::grayColor().get(),
+                    oo::GUIOptionsRow(GUI_ROW_OPTIONS_LOAD));
     }
 
     gui->setText(OO_DESC("options-return-to-menu"),
-                 OOGUIOptionsRow(GUI_ROW_OPTIONS_BEGIN_NEW),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIOptionsRow(GUI_ROW_OPTIONS_BEGIN_NEW),
+                 oo::GUIAlignment::kCenter);
     gui->setKey(std::string(GUI_KEY_OK),
-                OOGUIOptionsRow(GUI_ROW_OPTIONS_BEGIN_NEW));
+                oo::GUIOptionsRow(GUI_ROW_OPTIONS_BEGIN_NEW));
 
     gui->setText(OO_DESC("options-game-options"),
-                 OOGUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS),
+                 oo::GUIAlignment::kCenter);
     gui->setKey(std::string(GUI_KEY_OK),
-                OOGUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS));
+                oo::GUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS));
 
 #if OOLITE_SDL
     // GNUstep needs a quit option at present (no Cmd-Q) but
@@ -9618,16 +9698,18 @@ void PlayerEntity::setGuiToLoadSaveScreen() {
 
     // quit menu option
     gui->setText(OO_DESC("options-exit-game"),
-                 OOGUIOptionsRow(GUI_ROW_OPTIONS_QUIT),
-                 OOGUIAlignment::kCenter);
-    gui->setKey(std::string(GUI_KEY_OK), OOGUIOptionsRow(GUI_ROW_OPTIONS_QUIT));
+                 oo::GUIOptionsRow(GUI_ROW_OPTIONS_QUIT),
+                 oo::GUIAlignment::kCenter);
+    gui->setKey(std::string(GUI_KEY_OK),
+                oo::GUIOptionsRow(GUI_ROW_OPTIONS_QUIT));
 #endif
 
-    gui->setSelectableRange(
-        NSMakeRange(first_sel_row, GUI_ROW_OPTIONS_END_OF_LIST));
+    gui->setSelectableRange(NSMakeRange(static_cast<std::size_t>(first_sel_row),
+                                        GUI_ROW_OPTIONS_END_OF_LIST));
 
-    if (gamePaused || (!canLoadOrSave && status() == OOEntityStatus::kDocked)) {
-      gui->setSelectedRow(OOGUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS));
+    if (gamePaused ||
+        (!canLoadOrSave && status() == oo::EntityStatus::kDocked)) {
+      gui->setSelectedRow(oo::GUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS));
     } else {
       gui->setSelectedRow(first_sel_row);
     }
@@ -9635,8 +9717,8 @@ void PlayerEntity::setGuiToLoadSaveScreen() {
     gui->setShowTextCursor(false);
 
     if (gui->setForegroundTextureKey(std::optional<std::string>(
-            status() == OOEntityStatus::kDocked ? "docked_overlay"
-                                                : "paused_overlay")) &&
+            status() == oo::EntityStatus::kDocked ? "docked_overlay"
+                                                  : "paused_overlay")) &&
         (UNIVERSE != nullptr ? UNIVERSE->pauseMessageVisible() : false))
       UNIVERSE->messageGUI()->clear();
     // Graphically, this screen is analogous to the various settings screens
@@ -9659,7 +9741,7 @@ void PlayerEntity::setGuiToLoadSaveScreen() {
     if (UNIVERSE != nullptr)
       UNIVERSE->addMessage(
           ExpandKeyWithSeed(
-              OOStringExpanderDefaultRandomSeed(), "game-paused-docked",
+              oo::StringExpanderDefaultRandomSeed(), "game-paused-docked",
               {{"pauseKey", oo::PList(pauseKey.value_or(std::string()))}}),
           1.0, true);  // (nil raised in the expansion)
   }
@@ -9670,7 +9752,7 @@ void PlayerEntity::setGuiToLoadSaveScreen() {
 void PlayerEntity::highlightEquipShipScreenKey(
     const std::string& highlightKey) {
   int i = 0;
-  OOGUIRow row;
+  oo::GUIRow row;
   std::optional<std::string> otherKey = std::string();
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   last_outfitting_key = highlightKey;
@@ -9711,15 +9793,15 @@ void PlayerEntity::highlightEquipShipScreenKey(
   }
 }
 
-OOWeaponFacingSet PlayerEntity::availableFacings() {
-  ::OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+oo::WeaponFacingSet PlayerEntity::availableFacings() {
+  ::oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   const oo::PList shipyardInfo =
       registry->shipyardInfoForKey(shipDataKey().value_or(""));
   unsigned available_facings = shipyardInfo.get<unsigned int>(
-      std::string(KEY_WEAPON_FACINGS),
+      KEY_WEAPON_FACINGS,
       weaponFacings());  // use defaults  explicitly
 
-  return available_facings & kOOValidWeaponFacings;
+  return available_facings & oo::kValidWeaponFacings;
 }
 
 // The equip-ship screen and upgrade information. (Sends to self are member
@@ -9732,18 +9814,19 @@ void PlayerEntity::setGuiToEquipShipScreen(
         ->setMouseInteractionModeForUIWithMouseInteraction(true);
 
   missiles = countMissiles();
-  OOEntityStatus
-      searchStatus;  // use OOEntityStatus::kTest, OOEntityStatus::kDead &
-                     // OOEntityStatus::kActive
+  oo::EntityStatus
+      // use OOEntityStatus::kTest, OOEntityStatus::kDead &
+      // OOEntityStatus::kActive
+      searchStatus;
   std::optional<std::string> showKey;
   unsigned skip;
 
   if (skipParam < 0) {
     skip = 0;
-    searchStatus = OOEntityStatus::kTest;
+    searchStatus = oo::EntityStatus::kTest;
   } else {
-    skip = skipParam;
-    searchStatus = OOEntityStatus::kActive;
+    skip = static_cast<unsigned int>(skipParam);
+    searchStatus = oo::EntityStatus::kActive;
   }
 
   // don't show a "Back" item if we're only skipping one item - just show the
@@ -9751,9 +9834,9 @@ void PlayerEntity::setGuiToEquipShipScreen(
   if (skip == 1) skip = 0;
 
   double priceFactor = 1.0;
-  OOTechLevelID techlevel =
+  oo::TechLevelID techlevel = static_cast<oo::TechLevelID>(
       (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList())
-          .get<int>(std::string(KEY_TECHLEVEL));
+          .get<int>(KEY_TECHLEVEL));
 
   ::StationEntity* dockedStation = this->dockedStation();
   if (dockedStation) {
@@ -9773,7 +9856,7 @@ void PlayerEntity::setGuiToEquipShipScreen(
 
   // find options that agree with this ship (a set of keys: only the string
   // elements could ever match)
-  ::OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+  ::oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   const oo::PList shipyardInfo =
       registry->shipyardInfoForKey(shipDataKey().value_or(""));
   std::set<std::string> options;
@@ -9783,41 +9866,40 @@ void PlayerEntity::setGuiToEquipShipScreen(
       if (item->isString()) options.insert(*item->getIf<std::string>());
     }
   };
-  addOptions(
-      shipyardInfo.get<oo::PList::Array>(std::string(KEY_OPTIONAL_EQUIPMENT)));
+  addOptions(shipyardInfo.get<oo::PList::Array>(KEY_OPTIONAL_EQUIPMENT));
 
   // add standard items too!
   const oo::PList* standardEquipment =
-      shipyardInfo.get<oo::PList::Dict>(std::string(KEY_STANDARD_EQUIPMENT));
-  addOptions(standardEquipment != nullptr
-                 ? standardEquipment->get<oo::PList::Array>(
-                       std::string(KEY_EQUIPMENT_EXTRAS))
-                 : nullptr);
+      shipyardInfo.get<oo::PList::Dict>(KEY_STANDARD_EQUIPMENT);
+  addOptions(
+      standardEquipment != nullptr
+          ? standardEquipment->get<oo::PList::Array>(KEY_EQUIPMENT_EXTRAS)
+          : nullptr);
 
   unsigned i = 0;
   unsigned available_facings = shipyardInfo.get<unsigned int>(
-      std::string(KEY_WEAPON_FACINGS),
+      KEY_WEAPON_FACINGS,
       weaponFacings());  // use defaults  explicitly
 
-  if (eqKeyForSelectFacing.has_value())  // Weapons purchase subscreen.
-  {
+  if (eqKeyForSelectFacing.has_value()) {
+    // Weapons purchase subscreen.
     skip = 1;  // show the back button
     // The 3 lines below are needed by the present GUI. TODO:create a sane GUI.
     // Kaks - 20090915 & 201005
     equipmentAllowed.push_back(*eqKeyForSelectFacing);
     equipmentAllowed.push_back(*eqKeyForSelectFacing);
     equipmentAllowed.push_back(*eqKeyForSelectFacing);
-  } else
-    for (const std::shared_ptr<::OOEquipmentType>& eqTypeRef :
-         OOEquipmentType::allEquipmentTypesOutfitting())  // (i counts at the
-                                                          // end of the body)
-    {
-      ::OOEquipmentType* eqType = eqTypeRef.get();
+  } else {
+    for (const std::shared_ptr<::oo::EquipmentType>& eqTypeRef :
+         oo::EquipmentType::allEquipmentTypesOutfitting()) {
+      // (i counts at the
+      // end of the body)
+      ::oo::EquipmentType* eqType = eqTypeRef.get();
       const std::string eqKey =
           (eqType != nullptr ? eqType->identifier()
                              : std::optional<std::string>())
               .value_or("");
-      OOTechLevelID minTechLevel =
+      oo::TechLevelID minTechLevel =
           (eqType != nullptr ? eqType->effectiveTechLevel() : 0);
 
       // set initial availability to NO
@@ -9843,11 +9925,11 @@ void PlayerEntity::setGuiToEquipShipScreen(
                 (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) / 86400.0));
         unsigned char dayRnd =
             (day & 0xff) ^ static_cast<unsigned char>(system_id);
-        OOTechLevelID originalMinTechLevel = minTechLevel;
+        oo::TechLevelID originalMinTechLevel = minTechLevel;
 
         while (minTechLevel > 0 && minTechLevel > originalMinTechLevel - 3 &&
-               !(dayRnd & 7))  // bargain tech days every 1/8 days
-        {
+               !(dayRnd & 7)) {
+          // bargain tech days every 1/8 days
           dayRnd = dayRnd >> 2;
           minTechLevel--;  // occasional bonus items according to TL
         }
@@ -9868,32 +9950,34 @@ void PlayerEntity::setGuiToEquipShipScreen(
         if (isOK) equipmentAllowed.push_back(eqKey);
       }
 
-      if (searchStatus == OOEntityStatus::kDead && isOK) {
+      if (searchStatus == oo::EntityStatus::kDead && isOK) {
         showKey = eqKey;
-        searchStatus = OOEntityStatus::kActive;
+        searchStatus = oo::EntityStatus::kActive;
       }
-      if (searchStatus == OOEntityStatus::kTest) {
+      if (searchStatus == oo::EntityStatus::kTest) {
         if (isOK) showKey = eqKey;
         if (eqKey == last_outfitting_key)
-          searchStatus = isOK ? OOEntityStatus::kActive : OOEntityStatus::kDead;
+          searchStatus =
+              isOK ? oo::EntityStatus::kActive : oo::EntityStatus::kDead;
       }
       i++;
     }
-  if (searchStatus != OOEntityStatus::kTest && showKey.has_value()) {
+  }
+  if (searchStatus != oo::EntityStatus::kTest && showKey.has_value()) {
     last_outfitting_key = showKey;
   }
 
   // GUI stuff
   {
     ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-    OOGUIRow start_row = GUI_ROW_EQUIPMENT_START;
-    OOGUIRow row = start_row;
+    oo::GUIRow start_row = GUI_ROW_EQUIPMENT_START;
+    oo::GUIRow row = start_row;
     unsigned facing_count = 0;
     bool displayRow = true;
     bool weaponMounted = false;
-    bool guiChanged = (gui_screen != OOGUIScreenID::kEquipShip);
+    bool guiChanged = (gui_screen != oo::GUIScreenID::kEquipShip);
 
-    gui_screen = OOGUIScreenID::kEquipShip;
+    gui_screen = oo::GUIScreenID::kEquipShip;
 
     gui->clearAndKeepBackground(!guiChanged);
     gui->setTitle(OO_DESC("equip-title"));
@@ -9904,7 +9988,7 @@ void PlayerEntity::setGuiToEquipShipScreen(
         OOExpandKey("equip-cash-value", credits).value_or(std::string()),
         GUI_ROW_EQUIPMENT_CASH);
 
-    OOGUITabSettings tab_stops;
+    oo::GUITabSettings tab_stops;
     tab_stops[0] = 0;
     tab_stops[1] = -360;
     tab_stops[2] = -480;
@@ -9915,13 +9999,13 @@ void PlayerEntity::setGuiToEquipShipScreen(
     std::size_t count = equipmentAllowed.size();
 
     if (count > 0) {
-      if (skip > 0)  // lose the first row to Back <--
-      {
+      if (skip > 0) {
+        // lose the first row to Back <--
         unsigned previous;
 
-        if (count <= n_rows || skip < n_rows)
+        if (count <= n_rows || skip < n_rows) {
           previous = 0;  // single page
-        else {
+        } else {
           previous = skip - (n_rows - 2);  // multi-page.
           if (previous < 2)
             previous = 0;  // if only one previous item, just show it
@@ -9937,7 +10021,7 @@ void PlayerEntity::setGuiToEquipShipScreen(
           gui->setKey(std::format("More:{}", static_cast<int>(previous)), row);
         }
         gui->setColor(gui->colorFromSetting(kGuiEquipmentScrollColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
                       row);
         gui->setArray({OO_DESC("gui-back"), "", " <-- "}, row);
@@ -9945,12 +10029,12 @@ void PlayerEntity::setGuiToEquipShipScreen(
       }
 
       for (i = skip;
-           i < count && (row - start_row < static_cast<OOGUIRow>(n_rows));
+           i < count && (row - start_row < static_cast<oo::GUIRow>(n_rows));
            i++) {
         const std::string& eqKey = equipmentAllowed[i];
-        ::OOEquipmentType* eqInfo =
-            OOEquipmentType::equipmentTypeWithIdentifier(eqKey).get();
-        OOCreditsQuantity pricePerUnit =
+        ::oo::EquipmentType* eqInfo =
+            oo::EquipmentType::equipmentTypeWithIdentifier(eqKey).get();
+        oo::CreditsQuantity pricePerUnit =
             (eqInfo != nullptr ? eqInfo->price() : 0);
         std::string desc = std::format(
             " {} ",
@@ -9958,33 +10042,36 @@ void PlayerEntity::setGuiToEquipShipScreen(
                 .value_or("(null)"));
         double price;
 
-        std::shared_ptr<OOColor> dispCol = eqInfo != nullptr
-                                               ? eqInfo->displayColor()
-                                               : std::shared_ptr<OOColor>();
+        std::shared_ptr<oo::Color> dispCol = eqInfo != nullptr
+                                                 ? eqInfo->displayColor()
+                                                 : std::shared_ptr<oo::Color>();
         if (dispCol == nullptr)
           dispCol = gui->colorFromSetting(kGuiEquipmentOptionColor, nullptr);
         gui->setColor(dispCol.get(), row);
 
         if (eqKey == "EQ_FUEL") {
-          price = (PLAYER_MAX_FUEL - fuel) * pricePerUnit * fuelChargeRate();
+          price =
+              static_cast<GLfloat>((PLAYER_MAX_FUEL - fuel) * pricePerUnit) *
+              fuelChargeRate();
         } else if (eqKey == "EQ_RENOVATION") {
           price = renovationCosts();
           gui->setColor(gui->colorFromSetting(kGuiEquipmentRepairColor,
-                                              OOColor::orangeColor().get())
+                                              oo::Color::orangeColor().get())
                             .get(),
                         row);
         } else {
-          price = pricePerUnit;
+          price = static_cast<double>(pricePerUnit);
         }
 
-        price = adjustPriceByScriptForEqKey(eqKey, price);
+        price = static_cast<double>(adjustPriceByScriptForEqKey(
+            eqKey, static_cast<oo::CreditsQuantity>(price)));
 
         price *= priceFactor;  // increased prices at some stations
 
         std::size_t installTime =
             (eqInfo != nullptr ? eqInfo->installTime() : 0);
         if (installTime == 0) {
-          installTime = 600 + price;
+          installTime = static_cast<std::size_t>(600 + price);
         }
         // is this item damaged?
         if (hasEquipmentItem(OptionalKeyPList(
@@ -9994,19 +10081,21 @@ void PlayerEntity::setGuiToEquipShipScreen(
           price /= 2.0;
           installTime = (eqInfo != nullptr ? eqInfo->repairTime() : 0);
           if (installTime == 0) {
-            installTime = 600 + price;
+            installTime = static_cast<std::size_t>(600 + price);
           }
           gui->setColor(gui->colorFromSetting(kGuiEquipmentRepairColor,
-                                              OOColor::orangeColor().get())
+                                              oo::Color::orangeColor().get())
                             .get(),
                         row);
         }
 
         const std::string timeString =
-            (UNIVERSE != nullptr ? UNIVERSE->shortTimeDescription(installTime)
+            (UNIVERSE != nullptr ? UNIVERSE->shortTimeDescription(
+                                       static_cast<double>(installTime))
                                  : std::optional<std::string>())
                 .value_or("(null)");
-        std::string priceString = std::format(" {} ", OOCredits(price));
+        std::string priceString = std::format(
+            " {} ", oo::Credits(static_cast<oo::CreditsQuantity>(price)));
 
         if (eqKeyForSelectFacing == eqKey) {
           // Weapons purchase subscreen.
@@ -10017,8 +10106,8 @@ void PlayerEntity::setGuiToEquipShipScreen(
                 break;
 
               case 1:
-                displayRow = OOWeaponFacingIsIn(available_facings,
-                                                OOWeaponFacing::kForward);
+                displayRow = oo::WeaponFacingIsIn(available_facings,
+                                                  oo::WeaponFacing::kForward);
                 desc = FORWARD_FACING_STRING;
                 weaponMounted = !isWeaponNone(forward_weapon_type);
                 if (_multiplyWeapons) {
@@ -10027,8 +10116,8 @@ void PlayerEntity::setGuiToEquipShipScreen(
                 break;
 
               case 2:
-                displayRow =
-                    OOWeaponFacingIsIn(available_facings, OOWeaponFacing::kAft);
+                displayRow = oo::WeaponFacingIsIn(available_facings,
+                                                  oo::WeaponFacing::kAft);
                 desc = AFT_FACING_STRING;
                 weaponMounted = !isWeaponNone(aft_weapon_type);
                 if (_multiplyWeapons) {
@@ -10037,8 +10126,8 @@ void PlayerEntity::setGuiToEquipShipScreen(
                 break;
 
               case 3:
-                displayRow = OOWeaponFacingIsIn(available_facings,
-                                                OOWeaponFacing::kPort);
+                displayRow = oo::WeaponFacingIsIn(available_facings,
+                                                  oo::WeaponFacing::kPort);
                 desc = PORT_FACING_STRING;
                 weaponMounted = !isWeaponNone(port_weapon_type);
                 if (_multiplyWeapons) {
@@ -10047,8 +10136,8 @@ void PlayerEntity::setGuiToEquipShipScreen(
                 break;
 
               case 4:
-                displayRow = OOWeaponFacingIsIn(available_facings,
-                                                OOWeaponFacing::kStarboard);
+                displayRow = oo::WeaponFacingIsIn(available_facings,
+                                                  oo::WeaponFacing::kStarboard);
                 desc = STARBOARD_FACING_STRING;
                 weaponMounted = !isWeaponNone(starboard_weapon_type);
                 if (_multiplyWeapons) {
@@ -10061,20 +10150,22 @@ void PlayerEntity::setGuiToEquipShipScreen(
               gui->setColor(
                   gui->colorFromSetting(
                          kGuiEquipmentLaserFittedColor,
-                         OOColor::colorWithRed(0.0f, 0.6f, 0.0f, 1.0f).get())
+                         oo::Color::colorWithRed(0.0f, 0.6f, 0.0f, 1.0f).get())
                       .get(),
                   row);
             } else {
               gui->setColor(gui->colorFromSetting(kGuiEquipmentLaserColor,
-                                                  OOColor::greenColor().get())
+                                                  oo::Color::greenColor().get())
                                 .get(),
                             row);
             }
-            if (displayRow)  // Always true for the first pass. The first pass
-                             // is used to display the name of the weapon being
-                             // purchased.
-            {
-              priceString = std::format(" {} ", OOCredits(price * multiplier));
+            if (displayRow) {
+              // Always true for the first pass. The first pass
+              // is used to display the name of the weapon being
+              // purchased.
+              priceString = std::format(
+                  " {} ", oo::Credits(static_cast<oo::CreditsQuantity>(
+                              price * static_cast<double>(multiplier))));
 
               gui->setKey(eqKey, row);
               gui->setArray(
@@ -10102,14 +10193,16 @@ void PlayerEntity::setGuiToEquipShipScreen(
       if (i < count) {
         // just overwrite the last item :-)
         gui->setColor(gui->colorFromSetting(kGuiEquipmentScrollColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
                       row - 1);
         gui->setArray({OO_DESC("gui-more"), "", " --> "}, row - 1);
         gui->setKey(std::format("More:{}", static_cast<int>(i - 1)), row - 1);
       }
 
-      gui->setSelectableRange(NSMakeRange(start_row, row - start_row));
+      gui->setSelectableRange(
+          NSMakeRange(static_cast<std::size_t>(start_row),
+                      static_cast<std::size_t>(row - start_row)));
 
       if (gui->getSelectedRow() != start_row) gui->setSelectedRow(start_row);
 
@@ -10122,9 +10215,9 @@ void PlayerEntity::setGuiToEquipShipScreen(
       }
     } else {
       gui->setText(OO_DESC("equip-no-equipment-available-for-purchase"),
-                   GUI_ROW_NO_SHIPS, OOGUIAlignment::kCenter);
+                   GUI_ROW_NO_SHIPS, oo::GUIAlignment::kCenter);
       gui->setColor(gui->colorFromSetting(kGuiEquipmentUnavailableColor,
-                                          OOColor::greenColor().get())
+                                          oo::Color::greenColor().get())
                         .get(),
                     GUI_ROW_NO_SHIPS);
 
@@ -10145,23 +10238,23 @@ void PlayerEntity::setGuiToEquipShipScreen(
                : oo::PList());
       setEquipScreenBackgroundDescriptor(background);
       gui->setBackgroundTextureDescriptor(background);
-    } else if (eqKeyForSelectFacing.has_value())  // weapon purchase
-    {
+    } else if (eqKeyForSelectFacing.has_value()) {
+      // weapon purchase
       const oo::PList bgDescriptor =
           (UNIVERSE != nullptr
                ? UNIVERSE->screenTextureDescriptorForKey("mount_weapon")
                : oo::PList());
       if (!bgDescriptor.isNull())
         gui->setBackgroundTextureDescriptor(bgDescriptor);
-    } else  // Returning from a weapon purchase. (Also called, redundantly, when
-            // paging)
-    {
+    } else {
+      // Returning from a weapon purchase. (Also called, redundantly, when
+      // paging)
       gui->setBackgroundTextureDescriptor(equipScreenBackgroundDescriptor());
     }
   }
   /* ends */
 
-  chosen_weapon_facing = OOWeaponFacing::kNone;
+  chosen_weapon_facing = oo::WeaponFacing::kNone;
 
   setShowDemoShips(false);
   if (UNIVERSE != nullptr) UNIVERSE->enterGUIViewModeWithMouseInteraction(true);
@@ -10181,8 +10274,8 @@ void PlayerEntity::showInformationForSelectedUpgradeWithFormatString(
   const std::optional<std::string> eqKey = gui->selectedRowKey();
   int i;
 
-  std::shared_ptr<OOColor> descColor = gui->colorFromSetting(
-      kGuiEquipmentDescriptionColor, OOColor::greenColor().get());
+  std::shared_ptr<oo::Color> descColor = gui->colorFromSetting(
+      kGuiEquipmentDescriptionColor, oo::Color::greenColor().get());
   for (i = GUI_ROW_EQUIPMENT_DETAIL; i < GUI_MAX_ROWS; i++) {
     gui->setText(std::string(), i);
     gui->setColor(descColor.get(), i);
@@ -10190,17 +10283,20 @@ void PlayerEntity::showInformationForSelectedUpgradeWithFormatString(
   if (eqKey) {
     if (!oo::str::hasPrefix(*eqKey, "More:")) {
       std::optional<std::string> desc =
-          (OOEquipmentType::equipmentTypeWithIdentifier(*eqKey).get() != nullptr
-               ? OOEquipmentType::equipmentTypeWithIdentifier(*eqKey)
+          (oo::EquipmentType::equipmentTypeWithIdentifier(*eqKey).get() !=
+                   nullptr
+               ? oo::EquipmentType::equipmentTypeWithIdentifier(*eqKey)
                      .get()
                      ->descriptiveText()
                : std::optional<std::string>());
       const std::string eq_key_damaged = *eqKey + "_DAMAGED";
       int weight =
-          (OOEquipmentType::equipmentTypeWithIdentifier(*eqKey).get() != nullptr
-               ? OOEquipmentType::equipmentTypeWithIdentifier(*eqKey)
-                     .get()
-                     ->requiredCargoSpace()
+          (oo::EquipmentType::equipmentTypeWithIdentifier(*eqKey).get() !=
+                   nullptr
+               ? static_cast<int>(
+                     oo::EquipmentType::equipmentTypeWithIdentifier(*eqKey)
+                         .get()
+                         ->requiredCargoSpace())
                : 0);
       if (hasEquipmentItem(oo::PList(eq_key_damaged))) {
         desc = oo::str::formatRuntime(
@@ -10219,7 +10315,7 @@ void PlayerEntity::showInformationForSelectedUpgradeWithFormatString(
       }
       if (formatString.has_value())
         desc = oo::str::formatRuntime(*formatString, {TextArg(desc)});
-      gui->addLongText(desc, GUI_ROW_EQUIPMENT_DETAIL, OOGUIAlignment::kLeft);
+      gui->addLongText(desc, GUI_ROW_EQUIPMENT_DETAIL, oo::GUIAlignment::kLeft);
     }
   }
 }
@@ -10231,8 +10327,8 @@ void PlayerEntity::setGuiToInterfacesScreen(int skip) {
   if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
     UNIVERSE->gameController()
         ->setMouseInteractionModeForUIWithMouseInteraction(true);
-  if (gui_screen != OOGUIScreenID::kInterfaces) {
-    noteGUIWillChangeTo(OOGUIScreenID::kInterfaces);
+  if (gui_screen != oo::GUIScreenID::kInterfaces) {
+    noteGUIWillChangeTo(oo::GUIScreenID::kInterfaces);
   }
 
   // build an array of available interfaces
@@ -10251,26 +10347,26 @@ void PlayerEntity::setGuiToInterfacesScreen(int skip) {
                      [interfaces](const std::string& a, const std::string& b) {
                        return interfaces->find(a)->second->interfaceCompare(
                                   interfaces->find(b)->second.get()) ==
-                              OOComparisonResult::kAscending;
+                              oo::ComparisonResult::kAscending;
                      });
   }
   int i;
 
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
 
   // GUI stuff
   {
     ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-    OOGUIRow start_row = GUI_ROW_INTERFACES_START;
-    OOGUIRow row = start_row;
-    bool guiChanged = (gui_screen != OOGUIScreenID::kInterfaces);
+    oo::GUIRow start_row = GUI_ROW_INTERFACES_START;
+    oo::GUIRow row = start_row;
+    bool guiChanged = (gui_screen != oo::GUIScreenID::kInterfaces);
 
     gui->clearAndKeepBackground(!guiChanged);
     gui->setTitle(OO_DESC("interfaces-title"));
 
-    gui_screen = OOGUIScreenID::kInterfaces;
+    gui_screen = oo::GUIScreenID::kInterfaces;
 
-    OOGUITabSettings tab_stops;
+    oo::GUITabSettings tab_stops;
     tab_stops[0] = 0;
     tab_stops[1] = -480;
     gui->overrideTabs(tab_stops, kGuiInterfaceTabs, 2);
@@ -10280,14 +10376,15 @@ void PlayerEntity::setGuiToInterfacesScreen(int skip) {
     std::size_t count = interfaceKeys.size();
 
     if (count > 0) {
-      if (skip > 0)  // lose the first row to Back <--
-      {
+      if (skip > 0) {
+        // lose the first row to Back <--
         unsigned previous;
 
         if (count <= n_rows || skip < static_cast<std::ptrdiff_t>(n_rows)) {
           previous = 0;  // single page
         } else {
-          previous = skip - (n_rows - 2);  // multi-page.
+          // multi-page.
+          previous = static_cast<unsigned int>(skip) - (n_rows - 2);
           if (previous < 2) {
             previous = 0;  // if only one previous item, just show it
           }
@@ -10295,7 +10392,7 @@ void PlayerEntity::setGuiToInterfacesScreen(int skip) {
 
         gui->setKey(std::format("More:{}", static_cast<int>(previous)), row);
         gui->setColor(gui->colorFromSetting(kGuiInterfaceScrollColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
                       row);
         gui->setArray({OO_DESC("gui-back"), " <-- "}, row);
@@ -10303,9 +10400,10 @@ void PlayerEntity::setGuiToInterfacesScreen(int skip) {
       }
 
       for (i = skip; i < static_cast<std::ptrdiff_t>(count) &&
-                     (row - start_row < static_cast<OOGUIRow>(n_rows));
+                     (row - start_row < static_cast<oo::GUIRow>(n_rows));
            i++) {
-        const std::string& interfaceKey = interfaceKeys[i];
+        const std::string& interfaceKey =
+            interfaceKeys[static_cast<std::size_t>(i)];
         ::OOJSInterfaceDefinition* definition =
             interfaces->find(interfaceKey)->second.get();
 
@@ -10329,14 +10427,16 @@ void PlayerEntity::setGuiToInterfacesScreen(int skip) {
       if (i < static_cast<std::ptrdiff_t>(count)) {
         // just overwrite the last item :-)
         gui->setColor(gui->colorFromSetting(kGuiInterfaceScrollColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
                       row - 1);
         gui->setArray({OO_DESC("gui-more"), " --> "}, row - 1);
         gui->setKey(std::format("More:{}", i - 1), row - 1);
       }
 
-      gui->setSelectableRange(NSMakeRange(start_row, row - start_row));
+      gui->setSelectableRange(
+          NSMakeRange(static_cast<std::size_t>(start_row),
+                      static_cast<std::size_t>(row - start_row)));
 
       if (gui->getSelectedRow() != start_row) {
         gui->setSelectedRow(start_row);
@@ -10345,9 +10445,9 @@ void PlayerEntity::setGuiToInterfacesScreen(int skip) {
       showInformationForSelectedInterface();
     } else {
       gui->setText(OO_DESC("interfaces-no-interfaces-available-for-use"),
-                   GUI_ROW_NO_INTERFACES, OOGUIAlignment::kLeft);
+                   GUI_ROW_NO_INTERFACES, oo::GUIAlignment::kLeft);
       gui->setColor(gui->colorFromSetting(kGuiInterfaceNoneColor,
-                                          OOColor::greenColor().get())
+                                          oo::Color::greenColor().get())
                         .get(),
                     GUI_ROW_NO_INTERFACES);
 
@@ -10395,7 +10495,7 @@ void PlayerEntity::showInformationForSelectedInterface() {
   for (i = GUI_ROW_EQUIPMENT_DETAIL; i < GUI_MAX_ROWS; i++) {
     gui->setText("", i);
     gui->setColor(gui->colorFromSetting(kGuiInterfaceDescriptionColor,
-                                        OOColor::greenColor().get())
+                                        oo::Color::greenColor().get())
                       .get(),
                   i);
   }
@@ -10405,7 +10505,7 @@ void PlayerEntity::showInformationForSelectedInterface() {
         InterfaceForKey(dockedStation(), interfaceKey);
     if (definition) {
       gui->addLongText(definition->summary(), GUI_ROW_INTERFACES_DETAIL,
-                       OOGUIAlignment::kLeft);
+                       oo::GUIAlignment::kLeft);
     }
   }
 }
@@ -10433,8 +10533,8 @@ void PlayerEntity::activateSelectedInterface() {
   if (definition) {
     if (UNIVERSE != nullptr && UNIVERSE->getGameView() != nullptr)
       UNIVERSE->getGameView()->clearKeys();
-    definition->runCallback(
-        *key);  // a definition was found, so key has a value
+    // a definition was found, so key has a value
+    definition->runCallback(*key);
   } else {
     OO_LOG("interface.missingCallback",
            "Unable to find callback definition for key {}",
@@ -10455,57 +10555,59 @@ void PlayerEntity::setupStartScreenGui() {
   gui->setTitle("Oolite");
 
   text = OO_DESC("game-copyright");
-  gui->setText(text, 15, OOGUIAlignment::kCenter);
-  gui->setColor(OOColor::whiteColor().get(), 15);
+  gui->setText(text, 15, oo::GUIAlignment::kCenter);
+  gui->setColor(oo::Color::whiteColor().get(), 15);
 
   text = OO_DESC("theme-music-credit");
-  gui->setText(text, 17, OOGUIAlignment::kCenter);
-  gui->setColor(OOColor::grayColor().get(), 17);
+  gui->setText(text, 17, oo::GUIAlignment::kCenter);
+  gui->setColor(oo::Color::grayColor().get(), 17);
 
   int initialRow = 22;
   int row = initialRow;
 
   text = OO_DESC("oolite-start-option-1");
-  gui->setText(text, row, OOGUIAlignment::kCenter);
-  gui->setColor(OOColor::yellowColor().get(), row);
+  gui->setText(text, row, oo::GUIAlignment::kCenter);
+  gui->setColor(oo::Color::yellowColor().get(), row);
   gui->setKey(std::format("Start:{}", row), row);
 
   ++row;
 
   text = OO_DESC("oolite-start-option-2");
-  gui->setText(text, row, OOGUIAlignment::kCenter);
-  gui->setColor(OOColor::yellowColor().get(), row);
+  gui->setText(text, row, oo::GUIAlignment::kCenter);
+  gui->setColor(oo::Color::yellowColor().get(), row);
   gui->setKey(std::format("Start:{}", row), row);
 
   ++row;
 
   text = OO_DESC("oolite-start-option-3");
-  gui->setText(text, row, OOGUIAlignment::kCenter);
-  gui->setColor(OOColor::yellowColor().get(), row);
+  gui->setText(text, row, oo::GUIAlignment::kCenter);
+  gui->setColor(oo::Color::yellowColor().get(), row);
   gui->setKey(std::format("Start:{}", row), row);
 
   ++row;
 
   text = OO_DESC("oolite-start-option-4");
-  gui->setText(text, row, OOGUIAlignment::kCenter);
-  gui->setColor(OOColor::yellowColor().get(), row);
+  gui->setText(text, row, oo::GUIAlignment::kCenter);
+  gui->setColor(oo::Color::yellowColor().get(), row);
   gui->setKey(std::format("Start:{}", row), row);
 
   ++row;
 
   text = OO_DESC("oolite-start-option-5");
-  gui->setText(text, row, OOGUIAlignment::kCenter);
-  gui->setColor(OOColor::yellowColor().get(), row);
+  gui->setText(text, row, oo::GUIAlignment::kCenter);
+  gui->setColor(oo::Color::yellowColor().get(), row);
   gui->setKey(std::format("Start:{}", row), row);
 
   ++row;
 
   text = OO_DESC("oolite-start-option-6");
-  gui->setText(text, row, OOGUIAlignment::kCenter);
-  gui->setColor(OOColor::yellowColor().get(), row);
+  gui->setText(text, row, oo::GUIAlignment::kCenter);
+  gui->setColor(oo::Color::yellowColor().get(), row);
   gui->setKey(std::format("Start:{}", row), row);
 
-  gui->setSelectableRange(NSMakeRange(initialRow, row - initialRow + 1));
+  gui->setSelectableRange(
+      NSMakeRange(static_cast<std::size_t>(initialRow),
+                  static_cast<std::size_t>(row - initialRow + 1)));
   gui->setSelectedRow(initialRow);
 
   gui->setBackgroundTextureKey("intro");
@@ -10518,7 +10620,7 @@ void PlayerEntity::setupStartScreenGui() {
 void PlayerEntity::setGuiToIntroFirstGo(bool justCobra) {
   std::string text;
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUIRow msgLine = 2;
+  oo::GUIRow msgLine = 2;
 
   if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
     UNIVERSE->gameController()
@@ -10530,7 +10632,7 @@ void PlayerEntity::setGuiToIntroFirstGo(bool justCobra) {
 
   if (justCobra) {
     if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
-    OOCacheManager::sharedCache()
+    oo::CacheManager::sharedCache()
         ->flush();  // At first startup, a lot of stuff is cached
   }
 
@@ -10541,10 +10643,11 @@ void PlayerEntity::setGuiToIntroFirstGo(bool justCobra) {
     // ResourceManager::paths(); done in Universe already
     const std::optional<std::string> errors = ResourceManager::errors();
     if (errors.has_value()) {
-      OOGUIRow ms_start = msgLine;
-      OOGUIRow i = msgLine =
-          gui->addLongText(errors, ms_start, OOGUIAlignment::kLeft);
-      for (i--; i >= ms_start; i--) gui->setColor(OOColor::redColor().get(), i);
+      oo::GUIRow ms_start = msgLine;
+      oo::GUIRow i = msgLine =
+          gui->addLongText(errors, ms_start, oo::GUIAlignment::kLeft);
+      for (i--; i >= ms_start; i--)
+        gui->setColor(oo::Color::redColor().get(), i);
       msgLine++;
     }
 
@@ -10563,17 +10666,18 @@ void PlayerEntity::setGuiToIntroFirstGo(bool justCobra) {
           messageSourceList += source;
         }
         messageToDisplay = ExpandKeyWithSeed(
-            OOStringExpanderDefaultRandomSeed(), "oxp-containing-messages-list",
+            oo::StringExpanderDefaultRandomSeed(),
+            "oxp-containing-messages-list",
             {{"messageSourceList", oo::PList(messageSourceList)}});
       } else {
         messageToDisplay = OOExpandKey("oxp-containing-messages-found");
       }
 
-      OOGUIRow ms_start = msgLine;
-      OOGUIRow i = msgLine =
-          gui->addLongText(messageToDisplay, ms_start, OOGUIAlignment::kLeft);
+      oo::GUIRow ms_start = msgLine;
+      oo::GUIRow i = msgLine =
+          gui->addLongText(messageToDisplay, ms_start, oo::GUIAlignment::kLeft);
       for (i--; i >= ms_start; i--) {
-        gui->setColor(OOColor::orangeColor().get(), i);
+        gui->setColor(oo::Color::orangeColor().get(), i);
       }
       msgLine++;
     }
@@ -10583,21 +10687,21 @@ void PlayerEntity::setGuiToIntroFirstGo(bool justCobra) {
     unsigned i;
     for (i = 0; i < arguments.size(); i++) {
       if ((arguments[i] == "-message") && (i < arguments.size() - 1)) {
-        OOGUIRow ms_start = msgLine;
+        oo::GUIRow ms_start = msgLine;
         const std::string& message = arguments[i + 1];
-        OOGUIRow i = msgLine =
-            gui->addLongText(message, ms_start, OOGUIAlignment::kCenter);
-        for (i--; i >= ms_start; i--) {
-          gui->setColor(OOColor::magentaColor().get(), i);
+        oo::GUIRow row = msgLine =
+            gui->addLongText(message, ms_start, oo::GUIAlignment::kCenter);
+        for (row--; row >= ms_start; row--) {
+          gui->setColor(oo::Color::magentaColor().get(), row);
         }
       }
       if (arguments[i] == "-showversion") {
-        OOGUIRow ms_start = msgLine;
+        oo::GUIRow ms_start = msgLine;
         const std::string version = "Version " OO_VERSION_FULL;
-        OOGUIRow i = msgLine =
-            gui->addLongText(version, ms_start, OOGUIAlignment::kCenter);
-        for (i--; i >= ms_start; i--) {
-          gui->setColor(OOColor::magentaColor().get(), i);
+        oo::GUIRow row = msgLine =
+            gui->addLongText(version, ms_start, oo::GUIAlignment::kCenter);
+        for (row--; row >= ms_start; row--) {
+          gui->setColor(oo::Color::magentaColor().get(), row);
         }
       }
     }
@@ -10608,8 +10712,8 @@ void PlayerEntity::setGuiToIntroFirstGo(bool justCobra) {
     gui->setTitle(text);
 
     text = OO_DESC("oolite-ship-library-exit");
-    gui->setText(text, 27, OOGUIAlignment::kCenter);
-    gui->setColor(OOColor::yellowColor().get(), 27);
+    gui->setText(text, 27, oo::GUIAlignment::kCenter);
+    gui->setColor(oo::Color::yellowColor().get(), 27);
   }
 
   gui->setShowTextCursor(false);
@@ -10618,10 +10722,10 @@ void PlayerEntity::setGuiToIntroFirstGo(bool justCobra) {
 
   if (gui != nullptr) {
     gui_screen =
-        justCobra ? OOGUIScreenID::kIntro1 : OOGUIScreenID::kShipLibrary;
+        justCobra ? oo::GUIScreenID::kIntro1 : oo::GUIScreenID::kShipLibrary;
   }
-  if (status() == OOEntityStatus::kStartGame) {
-    OOMusicController::sharedController()->playThemeMusic();
+  if (status() == oo::EntityStatus::kStartGame) {
+    oo::MusicController::sharedController()->playThemeMusic();
   }
 
   setShowDemoShips(true);
@@ -10641,18 +10745,18 @@ void PlayerEntity::setGuiToOXZManager() {
     UNIVERSE->getGameView()->clearMouse();
   if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
 
-  gui_screen = OOGUIScreenID::kOXZManager;
+  gui_screen = oo::GUIScreenID::kOXZManager;
 
   UNIVERSE->getGui()->clearAndKeepBackground(false);
 
-  ::OOOXZManager::sharedManager()->gui();
+  ::oo::OXZManager::sharedManager()->gui();
 
-  OOMusicController::sharedController()->playThemeMusic();
+  oo::MusicController::sharedController()->playThemeMusic();
   UNIVERSE->getGui()->setBackgroundTextureKey("oxz-manager");
   if (UNIVERSE != nullptr) UNIVERSE->enterGUIViewModeWithMouseInteraction(true);
 }
 
-void PlayerEntity::noteGUIWillChangeTo(OOGUIScreenID toScreen) {
+void PlayerEntity::noteGUIWillChangeTo(oo::GUIScreenID toScreen) {
   JSContext* context = OOJSAcquireContext();
   ShipScriptEvent(context, this, "guiScreenWillChange",
                   OOJSValueFromGUIScreenID(context, toScreen),
@@ -10660,21 +10764,22 @@ void PlayerEntity::noteGUIWillChangeTo(OOGUIScreenID toScreen) {
   OOJSRelinquishContext(context);
 }
 
-void PlayerEntity::noteGUIDidChangeFrom(OOGUIScreenID fromScreen,
-                                        OOGUIScreenID toScreen) {
+void PlayerEntity::noteGUIDidChangeFrom(oo::GUIScreenID fromScreen,
+                                        oo::GUIScreenID toScreen) {
   noteGUIDidChangeFrom(fromScreen, toScreen, false);
 }
 
-void PlayerEntity::noteGUIDidChangeFrom(OOGUIScreenID fromScreen,
-                                        OOGUIScreenID toScreen, bool refresh) {
+void PlayerEntity::noteGUIDidChangeFrom(oo::GUIScreenID fromScreen,
+                                        oo::GUIScreenID toScreen,
+                                        bool refresh) {
   // No events triggered if we're changing screens while paused, or if screen
   // never actually changed.
   if (fromScreen != toScreen || refresh) {
     // MKW - release GUI Screen ship, if we have one
     switch (fromScreen) {
-      case OOGUIScreenID::kShipyard:
-      case OOGUIScreenID::kLoad:
-      case OOGUIScreenID::kSave:
+      case oo::GUIScreenID::kShipyard:
+      case oo::GUIScreenID::kLoad:
+      case oo::GUIScreenID::kSave:
         demoShip = nullptr;
         break;
       default:
@@ -10682,12 +10787,12 @@ void PlayerEntity::noteGUIDidChangeFrom(OOGUIScreenID fromScreen,
         break;
     }
 
-    if (toScreen == OOGUIScreenID::kSystemData) {
+    if (toScreen == oo::GUIScreenID::kSystemData) {
       // system data screen: ensure correct sun light color is used on miniature
       // planet
       if ((UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr) != nullptr)
         UNIVERSE->sun()->setSunColor(
-            OOColor::colorWithDescription(
+            oo::Color::colorWithDescription(
                 ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager()
                                       : nullptr) != nullptr
                      ? UNIVERSE->getSystemManager()->getProperty(
@@ -10698,7 +10803,7 @@ void PlayerEntity::noteGUIDidChangeFrom(OOGUIScreenID fromScreen,
       // any other screen: reset local sun light color
       if ((UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr) != nullptr)
         UNIVERSE->sun()->setSunColor(
-            OOColor::colorWithDescription(
+            oo::Color::colorWithDescription(
                 ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager()
                                       : nullptr) != nullptr
                      ? UNIVERSE->getSystemManager()->getProperty(
@@ -10719,7 +10824,8 @@ void PlayerEntity::noteGUIDidChangeFrom(OOGUIScreenID fromScreen,
   }
 }
 
-void PlayerEntity::noteViewDidChangeFrom(OOViewID fromView, OOViewID toView) {
+void PlayerEntity::noteViewDidChangeFrom(oo::ViewID fromView,
+                                         oo::ViewID toView) {
   noteSwitchToView(toView, fromView);
 }
 
@@ -10759,25 +10865,24 @@ void PlayerEntity::buySelectedItem() {
   // FIXME: this is nuts, should be associating lines with keys in some sensible
   // way. --Ahruman 20080311
   if (itemTextIs(FORWARD_FACING_STRING))
-    chosen_weapon_facing = OOWeaponFacing::kForward;
+    chosen_weapon_facing = oo::WeaponFacing::kForward;
   if (itemTextIs(AFT_FACING_STRING))
-    chosen_weapon_facing = OOWeaponFacing::kAft;
+    chosen_weapon_facing = oo::WeaponFacing::kAft;
   if (itemTextIs(PORT_FACING_STRING))
-    chosen_weapon_facing = OOWeaponFacing::kPort;
+    chosen_weapon_facing = oo::WeaponFacing::kPort;
   if (itemTextIs(STARBOARD_FACING_STRING))
-    chosen_weapon_facing = OOWeaponFacing::kStarboard;
+    chosen_weapon_facing = oo::WeaponFacing::kStarboard;
 
-  OOCreditsQuantity old_credits = credits;
-  ::OOEquipmentType* eqInfo =
+  oo::CreditsQuantity old_credits = credits;
+  ::oo::EquipmentType* eqInfo =
       (key.has_value()
-           ? OOEquipmentType::equipmentTypeWithIdentifier(*key).get()
+           ? oo::EquipmentType::equipmentTypeWithIdentifier(*key).get()
            : nullptr);
   bool isRepair = hasEquipmentItem(
       OptionalKeyPList((eqInfo != nullptr ? eqInfo->damagedIdentifier()
                                           : std::optional<std::string>())));
-  if (tryBuyingItem(key.value_or(
-          std::string())))  // (a nil key bought nothing, as "" does)
-  {
+  if (tryBuyingItem(key.value_or(std::string()))) {
+    // (a nil key bought nothing, as "" does)
     if (credits == old_credits) {
       // laser pre-purchase, or free equipment
       playMenuNavigationDown();
@@ -10796,8 +10901,9 @@ void PlayerEntity::buySelectedItem() {
       } else {
         adjust = (eqInfo != nullptr ? eqInfo->installTime() : 0);
       }
-      double time_adjust =
-          (old_credits > credits) ? (old_credits - credits) : 0.0;
+      double time_adjust = (old_credits > credits)
+                               ? (static_cast<double>(old_credits - credits))
+                               : 0.0;
       if (UNIVERSE != nullptr) UNIVERSE->forceWitchspaceEntries();
       if (adjust == 0) {
         ship_clock_adjust += time_adjust + 600.0;
@@ -10809,13 +10915,12 @@ void PlayerEntity::buySelectedItem() {
       oo::PList::Array boughtArguments;
       if (key.has_value())
         boughtArguments = {oo::PList(*key),
-                           oo::PList::signedInteger(
-                               static_cast<long long>(old_credits - credits))};
+                           oo::PList::signedInteger(static_cast<std::int64_t>(
+                               old_credits - credits))};
       doScriptEvent(OOJSID("playerBoughtEquipment"), boughtArguments);
-      if (gui_screen ==
-          OOGUIScreenID::kEquipShip)  // if we haven't changed gui screen inside
-                                      // playerBoughtEquipment
-      {
+      if (gui_screen == oo::GUIScreenID::kEquipShip) {
+        // if we haven't changed gui screen inside
+        // playerBoughtEquipment
         // show any change due to playerBoughtEquipment
         setGuiToEquipShipScreen(0);
         // then try to go back where we were
@@ -10831,11 +10936,11 @@ void PlayerEntity::buySelectedItem() {
   }
 }
 
-OOCreditsQuantity PlayerEntity::adjustPriceByScriptForEqKey(
-    const std::string& eqKey, OOCreditsQuantity price) {
+oo::CreditsQuantity PlayerEntity::adjustPriceByScriptForEqKey(
+    const std::string& eqKey, oo::CreditsQuantity price) {
   const std::optional<std::string> condition_script =
-      (OOEquipmentType::equipmentTypeWithIdentifier(eqKey).get() != nullptr
-           ? OOEquipmentType::equipmentTypeWithIdentifier(eqKey)
+      (oo::EquipmentType::equipmentTypeWithIdentifier(eqKey).get() != nullptr
+           ? oo::EquipmentType::equipmentTypeWithIdentifier(eqKey)
                  .get()
                  ->conditionScript()
            : std::optional<std::string>());
@@ -10843,8 +10948,8 @@ OOCreditsQuantity PlayerEntity::adjustPriceByScriptForEqKey(
     ::OOScript* condScript =
         (UNIVERSE != nullptr ? UNIVERSE->getConditionScript(*condition_script)
                              : nullptr);
-    if (condScript != nullptr)  // should always be non-nil, but just in case
-    {
+    if (condScript != nullptr) {
+      // should always be non-nil, but just in case
       JSContext* JScontext = OOJSAcquireContext();
       bool OK;
       OOJSVal result = OOJSUndefinedValue();
@@ -10854,14 +10959,14 @@ OOCreditsQuantity PlayerEntity::adjustPriceByScriptForEqKey(
 
       OK = (condScript != nullptr
                 ? condScript->callMethod(OOJSID("updateEquipmentPrice"),
-                                         JScontext, args,
-                                         sizeof args / sizeof *args, &result)
+                                         JScontext, args, std::size(args),
+                                         &result)
                 : false);
 
       if (OK) {
         OK = OOJSValueToInt32(JScontext, result, &newPrice);
         if (OK && newPrice >= 0) {
-          price = static_cast<OOCreditsQuantity>(newPrice);
+          price = static_cast<oo::CreditsQuantity>(newPrice);
         }
         if (!OK) OOJSReportPendingException(JScontext);
       }
@@ -10876,15 +10981,15 @@ OOCreditsQuantity PlayerEntity::adjustPriceByScriptForEqKey(
 
 bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
   // note this doesn't check the availability by tech-level
-  ::OOEquipmentType* eqType =
-      OOEquipmentType::equipmentTypeWithIdentifier(eqKey).get();
-  OOCreditsQuantity pricePerUnit = (eqType != nullptr ? eqType->price() : 0);
+  ::oo::EquipmentType* eqType =
+      oo::EquipmentType::equipmentTypeWithIdentifier(eqKey).get();
+  oo::CreditsQuantity pricePerUnit = (eqType != nullptr ? eqType->price() : 0);
   const std::optional<std::string> eqKeyDamaged =
       (eqType != nullptr ? eqType->damagedIdentifier()
                          : std::optional<std::string>());
-  double price = pricePerUnit;
+  double price = static_cast<double>(pricePerUnit);
   double priceFactor = 1.0;
-  OOCreditsQuantity tradeIn = 0;
+  oo::CreditsQuantity tradeIn = 0;
   bool isRepair = false;
 
   // repairs cost 50%
@@ -10897,7 +11002,8 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
     price = renovationCosts();
   }
 
-  price = adjustPriceByScriptForEqKey(eqKey, price);
+  price = static_cast<double>(adjustPriceByScriptForEqKey(
+      eqKey, static_cast<oo::CreditsQuantity>(price)));
 
   ::StationEntity* dockedStation = this->dockedStation();
   if (dockedStation) {
@@ -10908,24 +11014,24 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
 
   price *= priceFactor;  // increased prices at some stations
 
-  if (price > credits) {
+  if (price > static_cast<double>(credits)) {
     return false;
   }
 
   if ((eqType != nullptr ? eqType->isPrimaryWeapon() : false)) {
-    if (chosen_weapon_facing == OOWeaponFacing::kNone) {
+    if (chosen_weapon_facing == oo::WeaponFacing::kNone) {
       setGuiToEquipShipScreen(0, eqKey);  // reset
       return true;
     }
 
-    OOWeaponType chosen_weapon =
-        OOWeaponTypeFromEquipmentIdentifierStrict(eqKey);
-    OOWeaponType current_weapon = nullptr;
+    oo::WeaponType chosen_weapon =
+        oo::WeaponTypeFromEquipmentIdentifierStrict(eqKey);
+    oo::WeaponType current_weapon = nullptr;
 
     std::size_t multiplier = 1;
 
     switch (chosen_weapon_facing) {
-      case OOWeaponFacing::kForward:
+      case oo::WeaponFacing::kForward:
         current_weapon = forward_weapon_type;
         forward_weapon_type = chosen_weapon;
         if (_multiplyWeapons) {
@@ -10933,7 +11039,7 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
         }
         break;
 
-      case OOWeaponFacing::kAft:
+      case oo::WeaponFacing::kAft:
         current_weapon = aft_weapon_type;
         aft_weapon_type = chosen_weapon;
         if (_multiplyWeapons) {
@@ -10941,7 +11047,7 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
         }
         break;
 
-      case OOWeaponFacing::kPort:
+      case oo::WeaponFacing::kPort:
         current_weapon = port_weapon_type;
         port_weapon_type = chosen_weapon;
         if (_multiplyWeapons) {
@@ -10949,7 +11055,7 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
         }
         break;
 
-      case OOWeaponFacing::kStarboard:
+      case oo::WeaponFacing::kStarboard:
         current_weapon = starboard_weapon_type;
         starboard_weapon_type = chosen_weapon;
         if (_multiplyWeapons) {
@@ -10957,53 +11063,55 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
         }
         break;
 
-      case OOWeaponFacing::kNone:
+      case oo::WeaponFacing::kNone:
         break;
     }
 
-    price *= multiplier;
+    price *= static_cast<double>(multiplier);
 
-    if (price > credits) {
+    if (price > static_cast<double>(credits)) {
       // not enough money - ensure that weapon
       // type is reset to what it was before
       // the attempt to buy took place
       switch (chosen_weapon_facing) {
-        case OOWeaponFacing::kForward:
+        case oo::WeaponFacing::kForward:
           forward_weapon_type = current_weapon;
           break;
-        case OOWeaponFacing::kAft:
+        case oo::WeaponFacing::kAft:
           aft_weapon_type = current_weapon;
           break;
-        case OOWeaponFacing::kPort:
+        case oo::WeaponFacing::kPort:
           port_weapon_type = current_weapon;
           break;
-        case OOWeaponFacing::kStarboard:
+        case oo::WeaponFacing::kStarboard:
           starboard_weapon_type = current_weapon;
           break;
-        case OOWeaponFacing::kNone:
+        case oo::WeaponFacing::kNone:
           break;
       }
       return false;
     }
-    credits -= price;
+    credits = static_cast<oo::CreditsQuantity>(static_cast<double>(credits) -
+                                               (price));
 
     // Refund current_weapon
     if (current_weapon != nullptr) {
       const std::optional<std::string> weaponKey =
-          OOEquipmentIdentifierFromWeaponType(current_weapon);
+          oo::EquipmentIdentifierFromWeaponType(current_weapon);
       tradeIn = (weaponKey.has_value()
                      ? (UNIVERSE != nullptr
                             ? UNIVERSE->getEquipmentPriceForKey(*weaponKey)
                             : 0)
+                     // (a nil key priced 0)
                      : 0) *
-                multiplier;  // (a nil key priced 0)
+                multiplier;
     }
 
     doTradeIn(tradeIn, priceFactor);
     // If equipped, remove damaged weapon after repairs. -- But there's no way
     // we should get a damaged weapon. Ever.
-    removeEquipmentItem(
-        eqKeyDamaged.value_or(std::string()));  // none: "", as nil was
+    // none: "", as nil was
+    removeEquipmentItem(eqKeyDamaged.value_or(std::string()));
     return true;
   }
 
@@ -11026,14 +11134,15 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
 
   if ((eqKey == "EQ_FUEL")) {
 #if MASS_DEPENDENT_FUEL_PRICES
-    OOCreditsQuantity creditsForRefuel =
-        (fuelCapacity() - getFuel()) * pricePerUnit * fuelChargeRate();
+    oo::CreditsQuantity creditsForRefuel = static_cast<oo::CreditsQuantity>(
+        static_cast<GLfloat>((fuelCapacity() - getFuel()) * pricePerUnit) *
+        fuelChargeRate());
 #else
-    OOCreditsQuantity creditsForRefuel =
+    oo::CreditsQuantity creditsForRefuel =
         (fuelCapacity() - getFuel()) * pricePerUnit;
 #endif
-    if (credits >= creditsForRefuel)  // Ensure we don't overflow
-    {
+    if (credits >= creditsForRefuel) {
+      // Ensure we don't overflow
       credits -= creditsForRefuel;
       fuel = fuelCapacity();
       return true;
@@ -11044,37 +11153,41 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
 
   // check energy unit replacement
   if (oo::str::hasSuffix(eqKey, "ENERGY_UNIT") &&
-      energyUnitType() != OOEnergyUnitType::kNone) {
+      energyUnitType() != oo::EnergyUnitType::kNone) {
     switch (energyUnitType()) {
-      case OOEnergyUnitType::kNaval:
+      case oo::EnergyUnitType::kNaval:
         removeEquipmentItem("EQ_NAVAL_ENERGY_UNIT");
         tradeIn =
             (UNIVERSE != nullptr
                  ? UNIVERSE->getEquipmentPriceForKey("EQ_NAVAL_ENERGY_UNIT")
+                 // 50 % refund
                  : 0) /
-            2;  // 50 % refund
+            2;
         break;
-      case OOEnergyUnitType::kNavalDamaged:
+      case oo::EnergyUnitType::kNavalDamaged:
         removeEquipmentItem("EQ_NAVAL_ENERGY_UNIT_DAMAGED");
         tradeIn =
             (UNIVERSE != nullptr
                  ? UNIVERSE->getEquipmentPriceForKey("EQ_NAVAL_ENERGY_UNIT")
+                 // half of the working one
                  : 0) /
-            4;  // half of the working one
+            4;
         break;
-      case OOEnergyUnitType::kNormal:
+      case oo::EnergyUnitType::kNormal:
         removeEquipmentItem("EQ_ENERGY_UNIT");
         tradeIn = (UNIVERSE != nullptr
                        ? UNIVERSE->getEquipmentPriceForKey("EQ_ENERGY_UNIT")
+                       // 75 % refund
                        : 0) *
-                  3 / 4;  // 75 % refund
+                  3 / 4;
         break;
-      case OOEnergyUnitType::kNormalDamaged:
+      case oo::EnergyUnitType::kNormalDamaged:
         removeEquipmentItem("EQ_ENERGY_UNIT_DAMAGED");
         tradeIn = (UNIVERSE != nullptr
                        ? UNIVERSE->getEquipmentPriceForKey("EQ_ENERGY_UNIT")
+                       // half of the working one
                        : 0) *
-                  3 / 8;  // half of the working one
+                  3 / 8;
         break;
 
       default:
@@ -11085,7 +11198,7 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
 
   // maintain ship
   if ((eqKey == "EQ_RENOVATION")) {
-    OOTechLevelID techLevel = oo::kNotFound;
+    oo::TechLevelID techLevel = oo::kNotFound;
     if (dockedStation != nullptr)
       techLevel =
           (dockedStation != nullptr ? dockedStation->getEquivalentTechLevel()
@@ -11093,11 +11206,12 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
     if (techLevel == oo::kNotFound)
       techLevel =
           (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList())
-              .get<unsigned int>(std::string(KEY_TECHLEVEL));
+              .get<unsigned int>(KEY_TECHLEVEL);
 
-    credits -= price;
-    ship_trade_in_factor +=
-        5 + techLevel;  // you get better value at high-tech repair bases
+    credits = static_cast<oo::CreditsQuantity>(static_cast<double>(credits) -
+                                               (price));
+    // you get better value at high-tech repair bases
+    ship_trade_in_factor += 5 + techLevel;
     if (ship_trade_in_factor > 100) ship_trade_in_factor = 100;
 
     clearSubEntities();
@@ -11118,7 +11232,8 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
 
     bool mounted_okay = mountMissile(weapon);
     if (mounted_okay) {
-      credits -= price;
+      credits = static_cast<oo::CreditsQuantity>(static_cast<double>(credits) -
+                                                 (price));
       safeAllMissiles();
       tidyMissilePylons();
       setActiveMissile(0);
@@ -11128,25 +11243,29 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
 
   if ((eqKey == "EQ_PASSENGER_BERTH")) {
     changePassengerBerths(+1);
-    credits -= price;
+    credits = static_cast<oo::CreditsQuantity>(static_cast<double>(credits) -
+                                               (price));
     return true;
   }
 
   if ((eqKey == "EQ_PASSENGER_BERTH_REMOVAL")) {
     changePassengerBerths(-1);
-    credits -= price;
+    credits = static_cast<oo::CreditsQuantity>(static_cast<double>(credits) -
+                                               (price));
     return true;
   }
 
   if ((eqKey == "EQ_MISSILE_REMOVAL")) {
-    credits -= price;
+    credits = static_cast<oo::CreditsQuantity>(static_cast<double>(credits) -
+                                               (price));
     tradeIn += removeMissiles();
     doTradeIn(tradeIn, priceFactor);
     return true;
   }
 
   if (canAddEquipment(eqKey, "purchase")) {
-    credits -= price;
+    credits = static_cast<oo::CreditsQuantity>(static_cast<double>(credits) -
+                                               (price));
     addEquipmentItem(eqKey, false, "purchase");  // no need to validate twice.
     if (isRepair) {
       doScriptEvent(OOJSID("equipmentRepaired"), {oo::PList(eqKey)});
@@ -11157,57 +11276,56 @@ bool PlayerEntity::tryBuyingItem(const std::string& eqKey) {
   return false;
 }
 
-bool PlayerEntity::setWeaponMount(OOWeaponFacing facing,
+bool PlayerEntity::setWeaponMount(oo::WeaponFacing facing,
                                   const std::string& eqKey) {
   return setWeaponMount(facing, eqKey, std::string("purchase"));
 }
 
-bool PlayerEntity::setWeaponMount(OOWeaponFacing facing,
+bool PlayerEntity::setWeaponMount(oo::WeaponFacing facing,
                                   const std::string& eqKey,
                                   const std::optional<std::string>& context) {
   const oo::PList shipyardInfo =
-      OOShipRegistry::sharedRegistry()->shipyardInfoForKey(
+      oo::ShipRegistry::sharedRegistry()->shipyardInfoForKey(
           shipDataKey().value_or(""));
   unsigned available_facings = shipyardInfo.get<unsigned int>(
-      std::string(KEY_WEAPON_FACINGS),
+      KEY_WEAPON_FACINGS,
       weaponFacings());  // use defaults  explicitly
 
   // facing exists?
-  if (!OOWeaponFacingIsIn(available_facings, facing)) {
+  if (!oo::WeaponFacingIsIn(available_facings, facing)) {
     return false;
   }
 
   // weapon allowed (or NONE)?
   if (eqKey != "EQ_WEAPON_NONE") {
-    if (!canAddEquipment(
-            eqKey,
-            context.value_or(std::string())))  // nil context read as "", as now
-    {
+    if (!canAddEquipment(eqKey, context.value_or(std::string()))) {
+      // nil context read as "", as now
       return false;
     }
   }
 
   // sets WEAPON_NONE if not recognised
-  OOWeaponType chosen_weapon = OOWeaponTypeFromEquipmentIdentifierStrict(eqKey);
+  oo::WeaponType chosen_weapon =
+      oo::WeaponTypeFromEquipmentIdentifierStrict(eqKey);
 
   switch (facing) {
-    case OOWeaponFacing::kForward:
+    case oo::WeaponFacing::kForward:
       forward_weapon_type = chosen_weapon;
       break;
 
-    case OOWeaponFacing::kAft:
+    case oo::WeaponFacing::kAft:
       aft_weapon_type = chosen_weapon;
       break;
 
-    case OOWeaponFacing::kPort:
+    case oo::WeaponFacing::kPort:
       port_weapon_type = chosen_weapon;
       break;
 
-    case OOWeaponFacing::kStarboard:
+    case oo::WeaponFacing::kStarboard:
       starboard_weapon_type = chosen_weapon;
       break;
 
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kNone:
       break;
   }
 
@@ -11225,14 +11343,15 @@ bool PlayerEntity::changePassengerBerths(int addRemove) {
       (maxAvailableCargoSpace() - current_cargo < PASSENGER_BERTH_SPACE &&
        addRemove == 1))
     return false;
-  max_passengers += addRemove;
-  max_cargo -= PASSENGER_BERTH_SPACE * addRemove;
+  max_passengers += static_cast<unsigned int>(addRemove);
+  max_cargo -=
+      static_cast<oo::CargoQuantity>(PASSENGER_BERTH_SPACE * addRemove);
   return true;
 }
 
-OOCreditsQuantity PlayerEntity::removeMissiles() {
+oo::CreditsQuantity PlayerEntity::removeMissiles() {
   safeAllMissiles();
-  OOCreditsQuantity tradeIn = 0;
+  oo::CreditsQuantity tradeIn = 0;
   unsigned i;
   for (i = 0; i < missiles; i++) {
     const std::optional<std::string> weapon_key =
@@ -11240,9 +11359,9 @@ OOCreditsQuantity PlayerEntity::removeMissiles() {
                                     : std::optional<std::string>());
 
     if (weapon_key.has_value())
-      tradeIn += static_cast<int>(
+      tradeIn += static_cast<oo::CreditsQuantity>(static_cast<int>(
           UNIVERSE != nullptr ? UNIVERSE->getEquipmentPriceForKey(*weapon_key)
-                              : 0);
+                              : 0));
   }
 
   for (i = 0; i < max_missiles; i++) {
@@ -11253,10 +11372,12 @@ OOCreditsQuantity PlayerEntity::removeMissiles() {
   return tradeIn;
 }
 
-void PlayerEntity::doTradeIn(OOCreditsQuantity tradeInValue,
+void PlayerEntity::doTradeIn(oo::CreditsQuantity tradeInValue,
                              double priceFactor) {
   if (tradeInValue != 0) {
-    if (priceFactor < 1.0) tradeInValue *= priceFactor;
+    if (priceFactor < 1.0)
+      tradeInValue = static_cast<oo::CreditsQuantity>(
+          static_cast<double>(tradeInValue) * (priceFactor));
     credits += tradeInValue;
   }
 }
@@ -11264,21 +11385,20 @@ void PlayerEntity::doTradeIn(OOCreditsQuantity tradeInValue,
 // Cargo quantities, the local market, market filters and sorters, market screen
 // rows. (Sends to self are member calls.)
 
-OOCargoQuantity PlayerEntity::cargoQuantityForType(const std::string& type) {
-  OOCargoQuantity amount =
+oo::CargoQuantity PlayerEntity::cargoQuantityForType(const std::string& type) {
+  oo::CargoQuantity amount =
       (shipCommodityData != nullptr ? shipCommodityData->quantityForGood(type)
                                     : 0);
 
-  if (status() != OOEntityStatus::kDocked) {
+  if (status() != oo::EntityStatus::kDocked) {
     std::ptrdiff_t i;
     ::ShipEntity* cargoItem = nullptr;
 
-    for (i = cargo.size() - 1; i >= 0; i--) {
-      cargoItem = oo::ToShip(cargo[i].get());
+    for (i = static_cast<std::ptrdiff_t>(cargo.size() - 1); i >= 0; i--) {
+      cargoItem = oo::ToShip(cargo[static_cast<std::size_t>(i)].get());
       if ((cargoItem != nullptr ? cargoItem->commodityType()
-                                : std::optional<std::string>()) ==
-          type)  // (a nil commodity type never matched)
-      {
+                                : std::optional<std::string>()) == type) {
+        // (a nil commodity type never matched)
         amount += (cargoItem != nullptr ? cargoItem->commodityAmount() : 0);
       }
     }
@@ -11287,41 +11407,41 @@ OOCargoQuantity PlayerEntity::cargoQuantityForType(const std::string& type) {
   return amount;
 }
 
-OOCargoQuantity PlayerEntity::setCargoQuantityForType(const std::string& type,
-                                                      OOCargoQuantity amount) {
-  OOMassUnit unit =
+oo::CargoQuantity PlayerEntity::setCargoQuantityForType(
+    const std::string& type, oo::CargoQuantity amount) {
+  oo::MassUnit unit =
       (shipCommodityData != nullptr ? shipCommodityData->massUnitForGood(type)
-                                    : OOMassUnit::kTons);
-  if (getSpecialCargo().has_value() && unit == OOMassUnit::kTons)
+                                    : oo::MassUnit::kTons);
+  if (getSpecialCargo().has_value() && unit == oo::MassUnit::kTons)
     return 0;  // don't do anything if we've got a special cargo...
 
-  OOCargoQuantity oldAmount = cargoQuantityForType(type);
-  OOCargoQuantity available = availableCargoSpace();
-  bool inPods = (status() != OOEntityStatus::kDocked);
+  oo::CargoQuantity oldAmount = cargoQuantityForType(type);
+  oo::CargoQuantity available = availableCargoSpace();
+  bool inPods = (status() != oo::EntityStatus::kDocked);
 
   // check it against the max amount.
-  if (unit == OOMassUnit::kTons && (available + oldAmount) < amount) {
+  if (unit == oo::MassUnit::kTons && (available + oldAmount) < amount) {
     amount = available + oldAmount;
-  }
-  // if we have 1499 kg the ship registers only 1 ton, so it's possible to
-  // exceed the max cargo: eg: with maxAvailableCargoSpace 2 & gold 1499kg, you
-  // can still add 1 ton alloy.
-  else if (unit == OOMassUnit::kKilograms && amount > oldAmount) {
+  } else if (unit == oo::MassUnit::kKilograms && amount > oldAmount) {
+    // if we have 1499 kg the ship registers only 1 ton, so it's possible to
+    // exceed the max cargo: eg: with maxAvailableCargoSpace 2 & gold 1499kg,
+    // you can still add 1 ton alloy.
     // Allow up to 0.5 ton of kg (& g) goods above the cargo capacity but
     // respect existing quantities.
-    OOCargoQuantity safeAmount =
+    oo::CargoQuantity safeAmount =
         available * KILOGRAMS_PER_POD + MAX_KILOGRAMS_IN_SAFE;
     if (safeAmount < amount)
       amount = (safeAmount < oldAmount) ? oldAmount : safeAmount;
-  } else if (unit == OOMassUnit::kGrams && amount > oldAmount) {
-    OOCargoQuantity safeAmount = available * GRAMS_PER_POD + MAX_GRAMS_IN_SAFE;
+  } else if (unit == oo::MassUnit::kGrams && amount > oldAmount) {
+    oo::CargoQuantity safeAmount =
+        available * GRAMS_PER_POD + MAX_GRAMS_IN_SAFE;
     if (safeAmount < amount)
       amount = (safeAmount < oldAmount) ? oldAmount : safeAmount;
   }
 
   if (inPods) {
-    if (amount > oldAmount)  // increase
-    {
+    if (amount > oldAmount) {
+      // increase
       loadCargoPodsForType(type, (amount - oldAmount));
     } else {
       unloadCargoPodsForType(type, (oldAmount - amount));
@@ -11341,7 +11461,7 @@ void PlayerEntity::calculateCurrentCargo() {
   current_cargo = cargoQuantityOnBoard();
 }
 
-OOCargoQuantity PlayerEntity::cargoQuantityOnBoard() {
+oo::CargoQuantity PlayerEntity::cargoQuantityOnBoard() {
   if (getSpecialCargo().has_value()) {
     return maxAvailableCargoSpace();
   }
@@ -11355,27 +11475,28 @@ OOCargoQuantity PlayerEntity::cargoQuantityOnBoard() {
           Optimised this method, to compensate for increased usage - Kaks
      20091002
   */
-  OOCargoQuantity cargoQtyOnBoard = 0;
+  oo::CargoQuantity cargoQtyOnBoard = 0;
 
   for (const std::string& good :
        (shipCommodityData != nullptr ? shipCommodityData->goods()
                                      : std::vector<std::string>())) {
-    OOCargoQuantity quantity =
+    oo::CargoQuantity quantity =
         (shipCommodityData != nullptr ? shipCommodityData->quantityForGood(good)
                                       : 0);
 
-    OOMassUnit commodityUnits =
+    oo::MassUnit commodityUnits =
         (shipCommodityData != nullptr ? shipCommodityData->massUnitForGood(good)
-                                      : OOMassUnit::kTons);
+                                      : oo::MassUnit::kTons);
 
-    if (commodityUnits != OOMassUnit::kTons) {
+    if (commodityUnits != oo::MassUnit::kTons) {
       // calculate the number of pods that would be used
       // we're using integer math, so 99/100 = 0 ,  100/100 = 1, etc...
 
+      // otherwise we're in trouble!
       assert(KILOGRAMS_PER_POD > MAX_KILOGRAMS_IN_SAFE &&
-             GRAMS_PER_POD > MAX_GRAMS_IN_SAFE);  // otherwise we're in trouble!
+             GRAMS_PER_POD > MAX_GRAMS_IN_SAFE);
 
-      if (commodityUnits == OOMassUnit::kKilograms)
+      if (commodityUnits == oo::MassUnit::kKilograms)
         quantity =
             ((KILOGRAMS_PER_POD - MAX_KILOGRAMS_IN_SAFE - 1) + quantity) /
             KILOGRAMS_PER_POD;
@@ -11390,7 +11511,7 @@ OOCargoQuantity PlayerEntity::cargoQuantityOnBoard() {
   return cargoQtyOnBoard;
 }
 
-::OOCommodityMarket* PlayerEntity::localMarket() {
+::oo::CommodityMarket* PlayerEntity::localMarket() {
   ::StationEntity* station = dockedStation();
   if (station == nullptr) {
     if ((primaryTarget() != nullptr && primaryTarget()->getIsStation()) &&
@@ -11406,54 +11527,54 @@ OOCargoQuantity PlayerEntity::cargoQuantityOnBoard() {
       return nullptr;
     }
   }
-  ::OOCommodityMarket* localMarket =
+  ::oo::CommodityMarket* localMarket =
       (station != nullptr ? station->getLocalMarket()
-                          : static_cast<OOCommodityMarket*>(nullptr));
+                          : static_cast<oo::CommodityMarket*>(nullptr));
   if (localMarket == nullptr) {
     localMarket =
         (station != nullptr ? station->initialiseLocalMarket()
-                            : static_cast<OOCommodityMarket*>(nullptr));
+                            : static_cast<oo::CommodityMarket*>(nullptr));
   }
 
   return localMarket;
 }
 
 std::vector<std::string> PlayerEntity::applyMarketFilter(
-    const std::vector<std::string>& goods, ::OOCommodityMarket* market) {
-  if (marketFilterMode == OOMarketFilterMode::kOff) {
+    const std::vector<std::string>& goods, ::oo::CommodityMarket* market) {
+  if (marketFilterMode == oo::MarketFilterMode::kOff) {
     return goods;
   }
   std::vector<std::string> filteredGoods;
   filteredGoods.reserve(goods.size());
   for (const std::string& good : goods) {
     switch (marketFilterMode) {
-      case OOMarketFilterMode::kOff:
+      case oo::MarketFilterMode::kOff:
         // never reached, but keeps compiler happy
         filteredGoods.push_back(good);
         break;
-      case OOMarketFilterMode::kTrade:
+      case oo::MarketFilterMode::kTrade:
         if (market->quantityForGood(good) > 0 ||
             cargoQuantityForType(good) > 0) {
           filteredGoods.push_back(good);
         }
         break;
-      case OOMarketFilterMode::kHold:
+      case oo::MarketFilterMode::kHold:
         if (cargoQuantityForType(good) > 0) {
           filteredGoods.push_back(good);
         }
         break;
-      case OOMarketFilterMode::kStock:
+      case oo::MarketFilterMode::kStock:
         if (market->quantityForGood(good) > 0) {
           filteredGoods.push_back(good);
         }
         break;
-      case OOMarketFilterMode::kLegal:
+      case oo::MarketFilterMode::kLegal:
         if (market->exportLegalityForGood(good) == 0 &&
             market->importLegalityForGood(good) == 0) {
           filteredGoods.push_back(good);
         }
         break;
-      case OOMarketFilterMode::kRestricted:
+      case oo::MarketFilterMode::kRestricted:
         if (market->exportLegalityForGood(good) > 0 ||
             market->importLegalityForGood(good) > 0) {
           filteredGoods.push_back(good);
@@ -11465,13 +11586,13 @@ std::vector<std::string> PlayerEntity::applyMarketFilter(
 }
 
 std::vector<std::string> PlayerEntity::applyMarketSorter(
-    const std::vector<std::string>& goods, ::OOCommodityMarket* market) {
+    const std::vector<std::string>& goods, ::oo::CommodityMarket* market) {
   // -sortedArrayUsingFunction:context: was a stable sort (probed), so
   // std::stable_sort gives the same order
   const auto sortedBy = [&goods](int (*sorter)(const std::string&,
                                                const std::string&,
-                                               OOCommodityMarket*),
-                                 ::OOCommodityMarket* sortMarket) {
+                                               oo::CommodityMarket*),
+                                 ::oo::CommodityMarket* sortMarket) {
     std::vector<std::string> sorted = goods;
     std::stable_sort(sorted.begin(), sorted.end(),
                      [sorter, context = sortMarket](const std::string& a,
@@ -11481,17 +11602,17 @@ std::vector<std::string> PlayerEntity::applyMarketSorter(
     return sorted;
   };
   switch (marketSorterMode) {
-    case OOMarketSorterMode::kAlpha:
+    case oo::MarketSorterMode::kAlpha:
       return sortedBy(marketSorterByName, market);
-    case OOMarketSorterMode::kPrice:
+    case oo::MarketSorterMode::kPrice:
       return sortedBy(marketSorterByPrice, market);
-    case OOMarketSorterMode::kStock:
+    case oo::MarketSorterMode::kStock:
       return sortedBy(marketSorterByQuantity, market);
-    case OOMarketSorterMode::kHold:
+    case oo::MarketSorterMode::kHold:
       return sortedBy(marketSorterByQuantity, shipCommodityData.get());
-    case OOMarketSorterMode::kUnit:
+    case oo::MarketSorterMode::kUnit:
       return sortedBy(marketSorterByMassUnit, market);
-    case OOMarketSorterMode::kOff:
+    case oo::MarketSorterMode::kOff:
       // keep default sort order
       break;
   }
@@ -11500,7 +11621,7 @@ std::vector<std::string> PlayerEntity::applyMarketSorter(
 
 void PlayerEntity::showMarketScreenHeaders() {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUITabSettings tab_stops;
+  oo::GUITabSettings tab_stops;
   tab_stops[0] = 0;
   tab_stops[1] = 137;
   tab_stops[2] = 187;
@@ -11510,46 +11631,46 @@ void PlayerEntity::showMarketScreenHeaders() {
   gui->overrideTabs(tab_stops, kGuiMarketTabs, 6);
   gui->setTabStops(tab_stops);
 
-  gui->setColor(
-      gui->colorFromSetting(kGuiMarketHeadingColor, OOColor::greenColor().get())
-          .get(),
-      GUI_ROW_MARKET_KEY);
+  gui->setColor(gui->colorFromSetting(kGuiMarketHeadingColor,
+                                      oo::Color::greenColor().get())
+                    .get(),
+                GUI_ROW_MARKET_KEY);
   gui->setArray({OO_DESC("commodity-column-title"),
-                 OOPadStringToEms(OO_DESC("price-column-title"), 3.5),
-                 OOPadStringToEms(OO_DESC("for-sale-column-title"), 3.75),
-                 OOPadStringToEms(OO_DESC("in-hold-column-title"), 5.75),
+                 oo::PadStringToEms(OO_DESC("price-column-title"), 3.5),
+                 oo::PadStringToEms(OO_DESC("for-sale-column-title"), 3.75),
+                 oo::PadStringToEms(OO_DESC("in-hold-column-title"), 5.75),
                  OO_DESC("oolite-legality-column-title"),
                  OO_DESC("oolite-extras-column-title")},
                 GUI_ROW_MARKET_KEY);
   gui->setArray(
       {OO_DESC("commodity-column-title"), OO_DESC("oolite-extras-column-title"),
-       OOPadStringToEms(OO_DESC("price-column-title"), 3.5),
-       OOPadStringToEms(OO_DESC("for-sale-column-title"), 3.75),
-       OOPadStringToEms(OO_DESC("in-hold-column-title"), 5.75),
+       oo::PadStringToEms(OO_DESC("price-column-title"), 3.5),
+       oo::PadStringToEms(OO_DESC("for-sale-column-title"), 3.75),
+       oo::PadStringToEms(OO_DESC("in-hold-column-title"), 5.75),
        OO_DESC("oolite-legality-column-title")},
       GUI_ROW_MARKET_KEY);
 }
 
-void PlayerEntity::showMarketScreenDataLine(OOGUIRow row,
+void PlayerEntity::showMarketScreenDataLine(oo::GUIRow row,
                                             const std::string& good,
-                                            ::OOCommodityMarket* localMarket,
-                                            OOCargoQuantity quantity) {
+                                            ::oo::CommodityMarket* localMarket,
+                                            oo::CargoQuantity quantity) {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   const std::string desc =
       std::format(" {} ", (shipCommodityData != nullptr
                                ? shipCommodityData->nameForGood(good)
                                : std::optional<std::string>())
                               .value_or("(null)"));  // %@ of nil
-  OOCargoQuantity available_units =
+  oo::CargoQuantity available_units =
       (localMarket != nullptr ? localMarket->quantityForGood(good) : 0);
-  OOCargoQuantity units_in_hold = quantity;
-  OOCreditsQuantity pricePerUnit =
+  oo::CargoQuantity units_in_hold = quantity;
+  oo::CreditsQuantity pricePerUnit =
       (localMarket != nullptr ? localMarket->priceForGood(good) : 0);
-  OOMassUnit unit =
+  oo::MassUnit unit =
       (shipCommodityData != nullptr ? shipCommodityData->massUnitForGood(good)
-                                    : OOMassUnit::kTons);
+                                    : oo::MassUnit::kTons);
 
-  const std::string available = OOPadStringToEms(
+  const std::string available = oo::PadStringToEms(
       ((available_units > 0)
            ? std::format("{}", static_cast<int>(available_units))
            : OO_DESC("commodity-quantity-none")),
@@ -11557,13 +11678,13 @@ void PlayerEntity::showMarketScreenDataLine(OOGUIRow row,
 
   std::size_t priceDecimal = pricePerUnit % 10;
   const std::string price = std::format(
-      " {}.{} ", OOPadStringToEms(std::format("{}", pricePerUnit / 10), 2.5),
+      " {}.{} ", oo::PadStringToEms(std::format("{}", pricePerUnit / 10), 2.5),
       priceDecimal);
 
   // this works with up to 9999 tons of gemstones. Any more than that, they
   // deserve the formatting they get! :)
 
-  const std::string owned = OOPadStringToEms(
+  const std::string owned = oo::PadStringToEms(
       (units_in_hold > 0) ? std::format("{}", static_cast<int>(units_in_hold))
                           : OO_DESC("commodity-quantity-none"),
       4.5);
@@ -11630,7 +11751,7 @@ std::optional<std::string> PlayerEntity::marketScreenTitle() {
   if (dockedStation == nullptr ||
       dockedStation == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr)) {
     if ((UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr) != nullptr) {
-      return ExpandKeyWithSeed(OOStringExpanderDefaultRandomSeed(),
+      return ExpandKeyWithSeed(oo::StringExpanderDefaultRandomSeed(),
                                "system-commodity-market",
                                {{"system", oo::PList(system)}});
     } else {
@@ -11642,7 +11763,7 @@ std::optional<std::string> PlayerEntity::marketScreenTitle() {
         (dockedStation != nullptr ? dockedStation->getDisplayName()
                                   : std::optional<std::string>())
             .value_or("");
-    return ExpandKeyWithSeed(OOStringExpanderDefaultRandomSeed(),
+    return ExpandKeyWithSeed(oo::StringExpanderDefaultRandomSeed(),
                              "station-commodity-market",
                              {{"station", oo::PList(station)}});
   }
@@ -11652,11 +11773,11 @@ std::optional<std::string> PlayerEntity::marketScreenTitle() {
 // adding equipment. (Sends to self are member calls.)
 
 void PlayerEntity::setGuiToMarketScreen() {
-  ::OOCommodityMarket* localMarket = this->localMarket();
+  ::oo::CommodityMarket* localMarket = this->localMarket();
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
 
-  gui_screen = OOGUIScreenID::kMarket;
+  gui_screen = oo::GUIScreenID::kMarket;
   bool guiChanged = (oldScreen != gui_screen);
 
   if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
@@ -11664,13 +11785,13 @@ void PlayerEntity::setGuiToMarketScreen() {
         ->setMouseInteractionModeForUIWithMouseInteraction(true);
 
   // fix problems with economies in witchspace
-  std::shared_ptr<OOCommodityMarket>
+  std::shared_ptr<oo::CommodityMarket>
       blankMarket;  // held for the screen, as the autoreleased market was
   if (localMarket == nullptr) {
     blankMarket =
         ((UNIVERSE != nullptr ? UNIVERSE->getCommodities() : nullptr) != nullptr
              ? UNIVERSE->getCommodities()->generateBlankMarket()
-             : std::shared_ptr<OOCommodityMarket>());
+             : std::shared_ptr<oo::CommodityMarket>());
     localMarket = blankMarket.get();
   }
 
@@ -11682,12 +11803,13 @@ void PlayerEntity::setGuiToMarketScreen() {
       localMarket);
   std::ptrdiff_t maxOffset = 0;
   if (goods.size() > (GUI_ROW_MARKET_END - GUI_ROW_MARKET_START)) {
-    maxOffset = goods.size() - (GUI_ROW_MARKET_END - GUI_ROW_MARKET_START);
+    maxOffset = static_cast<std::ptrdiff_t>(
+        goods.size() - (GUI_ROW_MARKET_END - GUI_ROW_MARKET_START));
   }
 
   std::size_t commodityCount =
       (shipCommodityData != nullptr ? shipCommodityData->count() : 0);
-  std::vector<OOCargoQuantity> quantityInHold(commodityCount);
+  std::vector<oo::CargoQuantity> quantityInHold(commodityCount);
 
   for (std::size_t i = 0; i < commodityCount; i++) {
     quantityInHold[i] =
@@ -11720,7 +11842,8 @@ void PlayerEntity::setGuiToMarketScreen() {
       }
     }
     if (maxOffset > 0) {
-      std::ptrdiff_t goodsIndex = IndexOfGood(goods, marketSelectedCommodity);
+      std::ptrdiff_t goodsIndex = static_cast<std::ptrdiff_t>(
+          IndexOfGood(goods, marketSelectedCommodity));
       // validate marketOffset when returning from infoscreen
       if (goodsIndex <= marketOffset) {
         // is off top of list, move list upwards
@@ -11744,9 +11867,9 @@ void PlayerEntity::setGuiToMarketScreen() {
 
   // GUI stuff
   {
-    OOGUIRow start_row = GUI_ROW_MARKET_START;
-    OOGUIRow row = start_row;
-    OOGUIRow active_row = gui->getSelectedRow();
+    oo::GUIRow start_row = GUI_ROW_MARKET_START;
+    oo::GUIRow row = start_row;
+    oo::GUIRow active_row = gui->getSelectedRow();
 
     gui->clearAndKeepBackground(!guiChanged);
 
@@ -11772,7 +11895,8 @@ void PlayerEntity::setGuiToMarketScreen() {
           ++i;
           continue;
         }
-        showMarketScreenDataLine(row, good, localMarket, quantityInHold[i++]);
+        showMarketScreenDataLine(row, good, localMarket,
+                                 quantityInHold[static_cast<std::size_t>(i++)]);
         if (good == selectedCommodity) {
           active_row = row;
         }
@@ -11789,7 +11913,7 @@ void PlayerEntity::setGuiToMarketScreen() {
         }
         gui->setKey(">>>", GUI_ROW_MARKET_LAST);
         gui->setColor(gui->colorFromSetting(kGuiMarketScrollColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
                       GUI_ROW_MARKET_LAST);
         gui->setArray({OO_DESC("gui-more"), "", "", "", " --> "},
@@ -11801,7 +11925,7 @@ void PlayerEntity::setGuiToMarketScreen() {
         }
         gui->setKey("<<<", GUI_ROW_MARKET_START);
         gui->setColor(gui->colorFromSetting(kGuiMarketScrollColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
                       GUI_ROW_MARKET_START);
         gui->setArray({OO_DESC("gui-back"), "", "", "", " <-- "},
@@ -11810,7 +11934,7 @@ void PlayerEntity::setGuiToMarketScreen() {
     } else {
       // filter is excluding everything
       gui->setColor(gui->colorFromSetting(kGuiMarketFilteredAllColor,
-                                          OOColor::yellowColor().get())
+                                          oo::Color::yellowColor().get())
                         .get(),
                     GUI_ROW_MARKET_START);
       gui->setText(OO_DESC("oolite-market-filtered-all"), GUI_ROW_MARKET_START);
@@ -11830,7 +11954,7 @@ void PlayerEntity::setGuiToMarketScreen() {
                           .value_or(std::string()))
               .value_or(std::string());
       const std::string filterText = ExpandKeyWithSeed(
-          OOStringExpanderDefaultRandomSeed(), "oolite-market-filter-line",
+          oo::StringExpanderDefaultRandomSeed(), "oolite-market-filter-line",
           {{"filterMode", oo::PList(filterMode)}});
       const std::string sortMode =
           OOExpandKey(OOExpand("oolite-market-sorter-[marketSorterMode]",
@@ -11838,18 +11962,20 @@ void PlayerEntity::setGuiToMarketScreen() {
                           .value_or(std::string()))
               .value_or(std::string());
       const std::string sorterText = ExpandKeyWithSeed(
-          OOStringExpanderDefaultRandomSeed(), "oolite-market-sorter-line",
+          oo::StringExpanderDefaultRandomSeed(), "oolite-market-sorter-line",
           {{"sortMode", oo::PList(sortMode)}});
       gui->setArray({filterText, "", sorterText}, GUI_ROW_MARKET_END);
     }
     gui->setColor(gui->colorFromSetting(kGuiMarketFilterInfoColor,
-                                        OOColor::greenColor().get())
+                                        oo::Color::greenColor().get())
                       .get(),
                   GUI_ROW_MARKET_END);
 
     showMarketCashAndLoadLine();
 
-    gui->setSelectableRange(NSMakeRange(start_row, row - start_row));
+    gui->setSelectableRange(
+        NSMakeRange(static_cast<std::size_t>(start_row),
+                    static_cast<std::size_t>(row - start_row)));
     gui->setSelectedRow(active_row);
 
     gui->setShowTextCursor(false);
@@ -11863,18 +11989,18 @@ void PlayerEntity::setGuiToMarketScreen() {
 
   if (guiChanged) {
     gui->setForegroundTextureKey(std::optional<std::string>(
-        status() == OOEntityStatus::kDocked ? "docked_overlay" : "overlay"));
+        status() == oo::EntityStatus::kDocked ? "docked_overlay" : "overlay"));
     gui->setBackgroundTextureKey("market");
     noteGUIDidChangeFrom(oldScreen, gui_screen);
   }
 }
 
 void PlayerEntity::setGuiToMarketInfoScreen() {
-  ::OOCommodityMarket* localMarket = this->localMarket();
+  ::oo::CommodityMarket* localMarket = this->localMarket();
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
 
-  gui_screen = OOGUIScreenID::kMarketInfo;
+  gui_screen = oo::GUIScreenID::kMarketInfo;
   bool guiChanged = (oldScreen != gui_screen);
 
   if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
@@ -11882,13 +12008,13 @@ void PlayerEntity::setGuiToMarketInfoScreen() {
         ->setMouseInteractionModeForUIWithMouseInteraction(true);
 
   // fix problems with economies in witchspace
-  std::shared_ptr<OOCommodityMarket>
+  std::shared_ptr<oo::CommodityMarket>
       blankMarket;  // held for the screen, as the autoreleased market was
   if (localMarket == nullptr) {
     blankMarket =
         ((UNIVERSE != nullptr ? UNIVERSE->getCommodities() : nullptr) != nullptr
              ? UNIVERSE->getCommodities()->generateBlankMarket()
-             : std::shared_ptr<OOCommodityMarket>());
+             : std::shared_ptr<oo::CommodityMarket>());
     localMarket = blankMarket.get();
   }
 
@@ -11902,7 +12028,7 @@ void PlayerEntity::setGuiToMarketInfoScreen() {
   std::size_t i, j,
       commodityCount =
           (shipCommodityData != nullptr ? shipCommodityData->count() : 0);
-  std::vector<OOCargoQuantity> quantityInHold(commodityCount);
+  std::vector<oo::CargoQuantity> quantityInHold(commodityCount);
 
   for (i = 0; i < commodityCount; i++) {
     quantityInHold[i] =
@@ -11922,7 +12048,7 @@ void PlayerEntity::setGuiToMarketInfoScreen() {
 
   // GUI stuff
   {
-    if (EXPECT_NOT(!marketSelectedCommodity.has_value())) {
+    if (!marketSelectedCommodity.has_value()) [[unlikely]] {
       j = oo::kNotFound;
     } else {
       j = IndexOfGood(goods, marketSelectedCommodity);
@@ -11935,13 +12061,12 @@ void PlayerEntity::setGuiToMarketInfoScreen() {
 
     gui->clearAndKeepBackground(!guiChanged);
 
-    const std::string selectedCommodity =
-        *marketSelectedCommodity;  // (non-nil here)
+    // (non-nil here)
+    const std::string selectedCommodity = *marketSelectedCommodity;
+    // the format first, as Clang evaluates the arguments: a description that is
+    // an array draws
     const std::string informationFormat =
-        OO_DESC("oolite-commodity-information-@");  // the format first, as
-                                                    // Clang evaluates the
-                                                    // arguments: a description
-                                                    // that is an array draws
+        OO_DESC("oolite-commodity-information-@");
     gui->setTitle(oo::str::formatRuntime(
         informationFormat,
         {TextArg((shipCommodityData != nullptr
@@ -11952,20 +12077,19 @@ void PlayerEntity::setGuiToMarketInfoScreen() {
     showMarketScreenDataLine(GUI_ROW_MARKET_START, selectedCommodity,
                              localMarket, quantityInHold[j]);
 
-    OOCargoQuantity contracted = contractedVolumeForGood(selectedCommodity);
+    oo::CargoQuantity contracted = contractedVolumeForGood(selectedCommodity);
     if (contracted > 0) {
-      OOMassUnit unit =
+      oo::MassUnit unit =
           (shipCommodityData != nullptr
                ? shipCommodityData->massUnitForGood(selectedCommodity)
-               : OOMassUnit::kTons);
+               : oo::MassUnit::kTons);
       gui->setColor(
           gui->colorFromSetting(kGuiMarketContractedColor, nullptr).get(),
           GUI_ROW_MARKET_START + 1);
-      const std::string contractedFormat = OO_DESC(
-          "oolite-commodity-contracted-d-@");  // the format first, as Clang
-                                               // evaluates the arguments: a
-                                               // description that is an array
-                                               // draws
+      // the format first, as Clang evaluates the arguments: a description that
+      // is an array draws
+      const std::string contractedFormat =
+          OO_DESC("oolite-commodity-contracted-d-@");
       gui->setText(
           oo::str::formatRuntime(
               contractedFormat,
@@ -11977,17 +12101,18 @@ void PlayerEntity::setGuiToMarketInfoScreen() {
         (shipCommodityData != nullptr
              ? shipCommodityData->commentForGood(selectedCommodity)
              : std::optional<std::string>());
-    OOGUIRow i = 0;
+    oo::GUIRow row = 0;
     if (!info.has_value() || info->empty()) {
-      i = gui->addLongText(OO_DESC("oolite-commodity-no-comment"),
-                           GUI_ROW_MARKET_START + 2, OOGUIAlignment::kLeft);
+      row = gui->addLongText(OO_DESC("oolite-commodity-no-comment"),
+                             GUI_ROW_MARKET_START + 2, oo::GUIAlignment::kLeft);
     } else {
-      i = gui->addLongText(info, GUI_ROW_MARKET_START + 2,
-                           OOGUIAlignment::kLeft);
+      row = gui->addLongText(info, GUI_ROW_MARKET_START + 2,
+                             oo::GUIAlignment::kLeft);
     }
-    for (i--; i > GUI_ROW_MARKET_START + 2; --i) {
+    for (row--; row > GUI_ROW_MARKET_START + 2; --row) {
       gui->setColor(
-          gui->colorFromSetting(kGuiMarketDescriptionColor, nullptr).get(), i);
+          gui->colorFromSetting(kGuiMarketDescriptionColor, nullptr).get(),
+          row);
     }
 
     showMarketCashAndLoadLine();
@@ -12001,7 +12126,7 @@ void PlayerEntity::setGuiToMarketInfoScreen() {
 
   if (guiChanged) {
     gui->setForegroundTextureKey(std::optional<std::string>(
-        status() == OOEntityStatus::kDocked ? "docked_overlay" : "overlay"));
+        status() == oo::EntityStatus::kDocked ? "docked_overlay" : "overlay"));
     gui->setBackgroundTextureKey("marketinfo");
     noteGUIDidChangeFrom(oldScreen, gui_screen);
   }
@@ -12009,19 +12134,19 @@ void PlayerEntity::setGuiToMarketInfoScreen() {
 
 void PlayerEntity::showMarketCashAndLoadLine() {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOCargoQuantity currentCargo = current_cargo;
-  OOCargoQuantity cargoCapacity = maxAvailableCargoSpace();
+  oo::CargoQuantity currentCargo = current_cargo;
+  oo::CargoQuantity cargoCapacity = maxAvailableCargoSpace();
   gui->setText(
       OOExpandKey("market-cash-and-load", credits, currentCargo, cargoCapacity)
           .value_or(std::string()),
       GUI_ROW_MARKET_CASH);
   gui->setColor(
-      gui->colorFromSetting(kGuiMarketCashColor, OOColor::yellowColor().get())
+      gui->colorFromSetting(kGuiMarketCashColor, oo::Color::yellowColor().get())
           .get(),
       GUI_ROW_MARKET_CASH);
 }
 
-OOGUIScreenID PlayerEntity::guiScreen() { return gui_screen; }
+oo::GUIScreenID PlayerEntity::guiScreen() { return gui_screen; }
 
 bool PlayerEntity::tryBuyingCommodity(const std::string& index, bool all) {
   if (index == "<<<" || index == ">>>") {
@@ -12031,29 +12156,33 @@ bool PlayerEntity::tryBuyingCommodity(const std::string& index, bool all) {
 
   if (!isDocked()) return false;  // can't buy if not docked.
 
-  ::OOCommodityMarket* localMarket = this->localMarket();
-  OOCreditsQuantity pricePerUnit =
+  ::oo::CommodityMarket* localMarket = this->localMarket();
+  oo::CreditsQuantity pricePerUnit =
       (localMarket != nullptr ? localMarket->priceForGood(index) : 0);
-  OOMassUnit unit =
+  oo::MassUnit unit =
       (localMarket != nullptr ? localMarket->massUnitForGood(index)
-                              : OOMassUnit::kTons);
+                              : oo::MassUnit::kTons);
 
-  if (specialCargo.has_value() && unit == OOMassUnit::kTons) {
+  if (specialCargo.has_value() && unit == oo::MassUnit::kTons) {
     return false;  // can't buy tons of stuff when carrying a specialCargo
   }
   int manifest_quantity =
-      (shipCommodityData != nullptr ? shipCommodityData->quantityForGood(index)
-                                    : 0);
+      (shipCommodityData != nullptr
+           ? static_cast<int>(shipCommodityData->quantityForGood(index))
+           : 0);
   int market_quantity =
-      (localMarket != nullptr ? localMarket->quantityForGood(index) : 0);
+      (localMarket != nullptr
+           ? static_cast<int>(localMarket->quantityForGood(index))
+           : 0);
 
   int purchase = 1;
   if (all) {
     // if cargo contracts, put a break point on the contract volume
-    int contracted = contractedVolumeForGood(index);
+    int contracted = static_cast<int>(contractedVolumeForGood(index));
     if (manifest_quantity >= contracted) {
-      purchase =
-          (localMarket != nullptr ? localMarket->capacityForGood(index) : 0);
+      purchase = (localMarket != nullptr
+                      ? static_cast<int>(localMarket->capacityForGood(index))
+                      : 0);
     } else {
       purchase = contracted - manifest_quantity;
     }
@@ -12061,27 +12190,30 @@ bool PlayerEntity::tryBuyingCommodity(const std::string& index, bool all) {
   if (purchase > market_quantity) {
     purchase = market_quantity;  // limit to what's available
   }
-  if (purchase * pricePerUnit > credits) {
-    purchase = floor(credits / pricePerUnit);  // limit to what's affordable
+  if (static_cast<oo::CreditsQuantity>(purchase) * pricePerUnit > credits) {
+    // limit to what's affordable
+    purchase = static_cast<int>(floor(credits / pricePerUnit));
   }
   // TODO - fix brokenness here...
-  if (unit == OOMassUnit::kTons &&
-      purchase + current_cargo > maxAvailableCargoSpace()) {
-    purchase = availableCargoSpace();  // limit to available cargo space
+  if (unit == oo::MassUnit::kTons &&
+      static_cast<oo::CargoQuantity>(purchase) + current_cargo >
+          maxAvailableCargoSpace()) {
+    // limit to available cargo space
+    purchase = static_cast<int>(availableCargoSpace());
   } else {
     if (current_cargo == maxAvailableCargoSpace()) {
       // other cases are fine so long as buying is limited to <1000kg /
       // <1000000g but if this case is true, we need to see if there is more
       // space in the manifest (safe) or an already-accounted-for pod
-      if (unit == OOMassUnit::kKilograms) {
+      if (unit == oo::MassUnit::kKilograms) {
         if (manifest_quantity % KILOGRAMS_PER_POD <= MAX_KILOGRAMS_IN_SAFE &&
             (manifest_quantity + purchase) % KILOGRAMS_PER_POD >
                 MAX_KILOGRAMS_IN_SAFE) {
           // going from < n500 to >= n500 would increase pods needed by 1
           purchase = MAX_KILOGRAMS_IN_SAFE - manifest_quantity;  // max possible
         }
-      } else  // OOMassUnit::kGrams
-      {
+      } else {
+        // OOMassUnit::kGrams
         if (manifest_quantity % GRAMS_PER_POD <= MAX_GRAMS_IN_SAFE &&
             (manifest_quantity + purchase) % GRAMS_PER_POD >
                 MAX_GRAMS_IN_SAFE) {
@@ -12095,10 +12227,13 @@ bool PlayerEntity::tryBuyingCommodity(const std::string& index, bool all) {
     return false;  // stop if that results in nothing to be bought
   }
 
-  if (localMarket != nullptr) localMarket->removeQuantity(purchase, index);
+  if (localMarket != nullptr)
+    localMarket->removeQuantity(static_cast<oo::CargoQuantity>(purchase),
+                                index);
   if (shipCommodityData != nullptr)
-    shipCommodityData->addQuantity(purchase, index);
-  credits -= pricePerUnit * purchase;
+    shipCommodityData->addQuantity(static_cast<oo::CargoQuantity>(purchase),
+                                   index);
+  credits -= pricePerUnit * static_cast<oo::CreditsQuantity>(purchase);
 
   calculateCurrentCargo();
 
@@ -12108,16 +12243,17 @@ bool PlayerEntity::tryBuyingCommodity(const std::string& index, bool all) {
 
   doScriptEvent(OOJSID("playerBoughtCargo"),
                 {oo::PList(index), oo::PList::signedInteger(purchase),
-                 oo::PList::unsignedInteger(
-                     pricePerUnit)});  // the same number kinds (signed,
-                                       // unsigned long long)
+                 // the same number kinds (signed, unsigned long long)
+                 oo::PList::unsignedInteger(pricePerUnit)});
   if ((localMarket != nullptr ? localMarket->exportLegalityForGood(index) : 0) >
       0) {
-    roleWeightFlags.insert_or_assign(
-        "bought-illegal", oo::PList::signedInteger(1));  // +numberWithInt:
+    // +numberWithInt:
+    roleWeightFlags.insert_or_assign("bought-illegal",
+                                     oo::PList::signedInteger(1));
   } else {
-    roleWeightFlags.insert_or_assign(
-        "bought-legal", oo::PList::signedInteger(1));  // +numberWithInt:
+    // +numberWithInt:
+    roleWeightFlags.insert_or_assign("bought-legal",
+                                     oo::PList::signedInteger(1));
   }
 
   return true;
@@ -12131,24 +12267,28 @@ bool PlayerEntity::trySellingCommodity(const std::string& index, bool all) {
 
   if (!isDocked()) return false;  // can't sell if not docked.
 
-  ::OOCommodityMarket* localMarket = this->localMarket();
+  ::oo::CommodityMarket* localMarket = this->localMarket();
   int available_units =
-      (shipCommodityData != nullptr ? shipCommodityData->quantityForGood(index)
-                                    : 0);
-  OOCreditsQuantity pricePerUnit =
+      (shipCommodityData != nullptr
+           ? static_cast<int>(shipCommodityData->quantityForGood(index))
+           : 0);
+  oo::CreditsQuantity pricePerUnit =
       (localMarket != nullptr ? localMarket->priceForGood(index) : 0);
 
   if (available_units == 0) return false;
 
   int market_quantity =
-      (localMarket != nullptr ? localMarket->quantityForGood(index) : 0);
+      (localMarket != nullptr
+           ? static_cast<int>(localMarket->quantityForGood(index))
+           : 0);
 
-  int capacity =
-      (localMarket != nullptr ? localMarket->capacityForGood(index) : 0);
+  int capacity = (localMarket != nullptr
+                      ? static_cast<int>(localMarket->capacityForGood(index))
+                      : 0);
   int sell = 1;
   if (all) {
     // if cargo contracts, put a break point on the contract volume
-    int contracted = contractedVolumeForGood(index);
+    int contracted = static_cast<int>(contractedVolumeForGood(index));
     if (available_units <= contracted) {
       sell = capacity;
     } else {
@@ -12162,10 +12302,12 @@ bool PlayerEntity::trySellingCommodity(const std::string& index, bool all) {
     sell = capacity - market_quantity;  // avoid flooding the market
   if (sell <= 0) return false;  // stop if that results in nothing to be sold
 
-  if (localMarket != nullptr) localMarket->addQuantity(sell, index);
+  if (localMarket != nullptr)
+    localMarket->addQuantity(static_cast<oo::CargoQuantity>(sell), index);
   if (shipCommodityData != nullptr)
-    shipCommodityData->removeQuantity(sell, index);
-  credits += pricePerUnit * sell;
+    shipCommodityData->removeQuantity(static_cast<oo::CargoQuantity>(sell),
+                                      index);
+  credits += pricePerUnit * static_cast<oo::CreditsQuantity>(sell);
 
   calculateCurrentCargo();
 
@@ -12175,16 +12317,15 @@ bool PlayerEntity::trySellingCommodity(const std::string& index, bool all) {
 
   doScriptEvent(OOJSID("playerSoldCargo"),
                 {oo::PList(index), oo::PList::signedInteger(sell),
-                 oo::PList::unsignedInteger(
-                     pricePerUnit)});  // the same number kinds (signed,
-                                       // unsigned long long)
+                 // the same number kinds (signed, unsigned long long)
+                 oo::PList::unsignedInteger(pricePerUnit)});
 
   return true;
 }
 
 bool PlayerEntity::isMining() { return using_mining_laser; }
 
-OOSpeechSettings PlayerEntity::getIsSpeechOn() { return isSpeechOn; }
+oo::SpeechSettings PlayerEntity::getIsSpeechOn() { return isSpeechOn; }
 
 bool PlayerEntity::canAddEquipment(const std::string& equipmentKey,
                                    const std::string& context) {
@@ -12194,8 +12335,8 @@ bool PlayerEntity::canAddEquipment(const std::string& equipmentKey,
     return false;
   if (!ShipEntity::canAddEquipment(equipmentKey, context)) return false;
 
-  ::OOEquipmentType* eqType =
-      OOEquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
+  ::oo::EquipmentType* eqType =
+      oo::EquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
   const oo::PList conditions =
       (eqType != nullptr)
           ? (eqType != nullptr ? eqType->conditions() : oo::PList())
@@ -12240,8 +12381,8 @@ bool PlayerEntity::addEquipmentItem(const std::string& equipmentKey,
 
   if (OK) {
     if (hasEquipmentItemProviding("EQ_ADVANCED_COMPASS") &&
-        getCompassMode() == OOCompassMode::kBasic) {
-      setCompassMode(OOCompassMode::kPlanet);
+        getCompassMode() == oo::CompassMode::kBasic) {
+      setCompassMode(oo::CompassMode::kPlanet);
     }
 
     if (!equipmentKey.empty())
@@ -12264,15 +12405,15 @@ void PlayerEntity::addEquipmentWithScriptToCustomKeyArray(
     if (eqScripts[i].first == equipmentKey) {
       // check if this equipment item is already in the array
       for (j = 0; j < customEquipActivation.size(); j++) {
-        if (StringForKey(customEquipActivation[j],
-                         std::string(CUSTOMEQUIP_EQUIPKEY)) == equipmentKey)
+        if (StringForKey(customEquipActivation[j], CUSTOMEQUIP_EQUIPKEY) ==
+            equipmentKey)
           return;
       }
       // if we get here, this item is new
       // add the basic info at this point (equipkey and name only; a nil name
       // ended the list)
-      ::OOEquipmentType* eq =
-          OOEquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
+      ::oo::EquipmentType* eq =
+          oo::EquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
       oo::PList::Dict customKey;
       customKey[std::string(CUSTOMEQUIP_EQUIPKEY)] = equipmentKey;
       const std::optional<std::string> equipmentName =
@@ -12295,7 +12436,7 @@ void PlayerEntity::addEquipmentWithScriptToCustomKeyArray(
       customActivatePressed.push_back(false);
       customModePressed.push_back(false);
 
-      oo::Defaults::standard().setObject(std::string(KEYCONFIG_CUSTOMEQUIP),
+      oo::Defaults::standard().setObject(KEYCONFIG_CUSTOMEQUIP,
                                          oo::PList(customEquipActivation));
       return;
     }
@@ -12306,13 +12447,15 @@ void PlayerEntity::validateCustomEquipActivationArray() {
   int i;
   bool update = false;
   std::optional<std::string> equipmentKey;
-  if (customEquipActivation.size() == 0) return;
-  for (i = customEquipActivation.size() - 1; i >= 0; i--) {
-    equipmentKey = StringForKey(customEquipActivation[i],
-                                std::string(CUSTOMEQUIP_EQUIPKEY));
-    ::OOEquipmentType* eq =
+  if (customEquipActivation.empty()) return;
+  for (i = static_cast<int>(customEquipActivation.size() - 1); i >= 0; i--) {
+    equipmentKey =
+        StringForKey(customEquipActivation[static_cast<std::size_t>(i)],
+                     CUSTOMEQUIP_EQUIPKEY);
+    ::oo::EquipmentType* eq =
         (equipmentKey.has_value()
-             ? OOEquipmentType::equipmentTypeWithIdentifier(*equipmentKey).get()
+             ? oo::EquipmentType::equipmentTypeWithIdentifier(*equipmentKey)
+                   .get()
              : nullptr);
     if (!eq) {
       customEquipActivation.erase(customEquipActivation.begin() + i);
@@ -12322,15 +12465,15 @@ void PlayerEntity::validateCustomEquipActivationArray() {
     }
   }
   if (update) {
-    oo::Defaults::standard().setObject(std::string(KEYCONFIG_CUSTOMEQUIP),
+    oo::Defaults::standard().setObject(KEYCONFIG_CUSTOMEQUIP,
                                        oo::PList(customEquipActivation));
   }
 }
 
 void PlayerEntity::removeEquipmentItem(const std::string& equipmentKey) {
   if (!hasEquipmentItemProviding("EQ_ADVANCED_COMPASS") &&
-      getCompassMode() != OOCompassMode::kBasic) {
-    setCompassMode(OOCompassMode::kBasic);
+      getCompassMode() != oo::CompassMode::kBasic) {
+    setCompassMode(oo::CompassMode::kBasic);
   }
   ShipEntity::removeEquipmentItem(equipmentKey);
   if (!hasOneEquipmentItem(equipmentKey, false,
@@ -12391,8 +12534,8 @@ void PlayerEntity::addEquipmentFromCollection(const oo::PList& equipment) {
     // excluding valid equipment, just because the required equipment existed
     // but had not been yet added to the equipment list at the time of the
     // canAddEquipment validation check. Nikos, 20080817.
-    count = dict.get<std::size_t>(
-        eqDesc);  // (0 for a list: nothing is added from one here, as before)
+    // (0 for a list: nothing is added from one here, as before)
+    count = dict.get<std::size_t>(eqDesc);
     for (i = 0; i < count; i++) {
       addEquipmentItem(eqDesc, false, "loading");
     }
@@ -12432,7 +12575,7 @@ bool PlayerEntity::hasOneEquipmentItem(const std::string& itemKey,
   return false;
 }
 
-bool PlayerEntity::hasPrimaryWeapon(OOWeaponType weaponType) {
+bool PlayerEntity::hasPrimaryWeapon(oo::WeaponType weaponType) {
   // -isEqualToString: of the identifiers: a nil weapon (nullopt) matches
   // nothing.
   const std::optional<std::string> weaponIdentifier =
@@ -12457,7 +12600,7 @@ bool PlayerEntity::hasPrimaryWeapon(OOWeaponType weaponType) {
   return ShipEntity::hasPrimaryWeapon(weaponType);
 }
 
-bool PlayerEntity::removeExternalStore(::OOEquipmentType* eqType) {
+bool PlayerEntity::removeExternalStore(::oo::EquipmentType* eqType) {
   // Look for matching missile.
   unsigned i;
   for (i = 0; i < max_missiles; i++) {
@@ -12471,9 +12614,9 @@ bool PlayerEntity::removeExternalStore(::OOEquipmentType* eqType) {
             : ((void)(missileForPylon(i) != nullptr
                           ? missileForPylon(i)->getPrimaryRole()
                           : std::optional<std::string>()),
-               false))  // nil: NO, after still choosing a primary role, as
-                        // -hasPrimaryRole: did
-    {
+               false)) {
+      // nil: NO, after still choosing a primary role, as
+      // -hasPrimaryRole: did
       removeFromPylon(i);
 
       // Just remove one at a time.
@@ -12493,7 +12636,7 @@ bool PlayerEntity::removeFromPylon(std::size_t pylon) {
              : std::optional<std::string>());
     ShipEntity::removeExternalStore(
         missileRole.has_value()
-            ? OOEquipmentType::equipmentTypeWithIdentifier(*missileRole).get()
+            ? oo::EquipmentType::equipmentTypeWithIdentifier(*missileRole).get()
             : nullptr);
 
     // Remove the missile (must wait until we've finished with its identifier
@@ -12536,8 +12679,8 @@ bool PlayerEntity::hasHostileTarget() {
 
 void PlayerEntity::receiveCommsMessage(const std::string& message_text,
                                        ::ShipEntity* other) {
-  if (status() == OOEntityStatus::kDead ||
-      status() == OOEntityStatus::kDocked) {
+  if (status() == oo::EntityStatus::kDead ||
+      status() == oo::EntityStatus::kDocked) {
     // only when in flight
     return;
   }
@@ -12555,27 +12698,30 @@ void PlayerEntity::receiveCommsMessage(const std::string& message_text,
 void PlayerEntity::getFined() {
   if (legalStatusValue == 0) return;  // nothing to pay for
 
-  OOGovernmentID local_gov =
+  oo::GovernmentID local_gov = static_cast<oo::GovernmentID>(
       (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList())
-          .get<int>(std::string(KEY_GOVERNMENT));
+          .get<int>(KEY_GOVERNMENT));
   if ((UNIVERSE != nullptr ? UNIVERSE->inInterstellarSpace() : false))
-    local_gov = 1;  // equivalent to Feudal. I'm assuming any station in
-                    // interstellar space is military. -- Ahruman 2008-05-29
-  OOCreditsQuantity fine = 500 + ((local_gov < 2 || local_gov > 5) ? 500 : 0);
-  fine *= legalStatusValue;
+    // equivalent to Feudal. I'm assuming any station in interstellar space is
+    // military. -- Ahruman 2008-05-29
+    local_gov = 1;
+  oo::CreditsQuantity fine = 500 + ((local_gov < 2 || local_gov > 5) ? 500 : 0);
+  fine *= static_cast<oo::CreditsQuantity>(legalStatusValue);
   if (fine > credits) {
-    int payback = static_cast<int>(legalStatusValue * credits / fine);
-    setBounty((legalStatusValue - payback), OOLegalStatusReason::kPaidFine);
+    int payback = static_cast<int>(
+        static_cast<oo::CreditsQuantity>(legalStatusValue) * credits / fine);
+    setBounty((static_cast<oo::CreditsQuantity>(legalStatusValue - payback)),
+              oo::LegalStatusReason::kPaidFine);
     credits = 0;
   } else {
-    setBounty(0, OOLegalStatusReason::kPaidFine);
+    setBounty(0, oo::LegalStatusReason::kPaidFine);
     credits -= fine;
   }
 
   // one of the fined-@-credits strings includes expansion tokens
   const std::string fined_message = oo::str::formatRuntime(
       OOExpandKey("fined-@-credits").value_or(std::string()),
-      {OOCredits(fine)});
+      {oo::Credits(fine)});
   addMessageToReport(fined_message);
   if (UNIVERSE != nullptr) UNIVERSE->forceWitchspaceEntries();
   ship_clock_adjust += 24 * 3600;  // take up a day
@@ -12591,22 +12737,24 @@ int PlayerEntity::tradeInFactor() { return ship_trade_in_factor; }
 
 double PlayerEntity::renovationCosts() {
   // 5% of value of ships wear + correction for missing subentities.
-  OOCreditsQuantity shipValue =
+  oo::CreditsQuantity shipValue =
       (UNIVERSE != nullptr ? UNIVERSE->tradeInValueForCommanderDictionary(
                                  commanderDataDictionary())
                            : 0);
 
-  double costs = 0.005 * (100 - ship_trade_in_factor) * shipValue;
-  costs += 0.01 * shipValue * missingSubEntitiesAdjustment();
+  double costs =
+      0.005 * (100 - ship_trade_in_factor) * static_cast<double>(shipValue);
+  costs += 0.01 * static_cast<double>(shipValue) *
+           static_cast<double>(missingSubEntitiesAdjustment());
   costs *= renovationFactor();
   return cunningFee(costs, 0.05);
 }
 
 double PlayerEntity::renovationFactor() {
-  ::OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+  ::oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   const oo::PList shipyardInfo =
       registry->shipyardInfoForKey(shipDataKey().value_or(""));
-  return shipyardInfo.get<double>(std::string(KEY_RENOVATION_MULTIPLIER), 1.0);
+  return shipyardInfo.get<double>(KEY_RENOVATION_MULTIPLIER, 1.0);
 }
 
 void PlayerEntity::setDefaultViewOffsets() {
@@ -12621,7 +12769,7 @@ void PlayerEntity::setDefaultViewOffsets() {
 }
 
 void PlayerEntity::setDefaultCustomViews() {
-  const oo::PList shipInfo = OOShipRegistry::sharedRegistry()->shipInfoForKey(
+  const oo::PList shipInfo = oo::ShipRegistry::sharedRegistry()->shipInfoForKey(
       std::string(PLAYER_SHIP_DESC));
   const oo::PList* customViews = shipInfo.find("custom_views");
 
@@ -12634,16 +12782,16 @@ void PlayerEntity::setDefaultCustomViews() {
 
 Vector PlayerEntity::weaponViewOffset() {
   switch (currentWeaponFacing) {
-    case OOWeaponFacing::kForward:
+    case oo::WeaponFacing::kForward:
       return forwardViewOffset;
-    case OOWeaponFacing::kAft:
+    case oo::WeaponFacing::kAft:
       return aftViewOffset;
-    case OOWeaponFacing::kPort:
+    case oo::WeaponFacing::kPort:
       return portViewOffset;
-    case OOWeaponFacing::kStarboard:
+    case oo::WeaponFacing::kStarboard:
       return starboardViewOffset;
 
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kNone:
       // N.b.: this case should never happen.
       return customViewOffset;
   }
@@ -12654,7 +12802,7 @@ void PlayerEntity::setUpTrumbles() {
   std::u16string
       trumbleDigrams;  // UTF-16 units, as the old mutable string held them
   uint16_t xchar = static_cast<uint16_t>(0);
-  uint16_t digramchars[2];
+  std::array<uint16_t, 2> digramchars;
 
   while (trumbleDigrams.size() < PLAYER_MAX_TRUMBLES + 2) {
     const std::optional<std::string> commanderName = this->commanderName();
@@ -12669,13 +12817,16 @@ void PlayerEntity::setUpTrumbles() {
   }
   int i;
   for (i = 0; i < PLAYER_MAX_TRUMBLES; i++) {
-    digramchars[0] = (trumbleDigrams[i] & 0x007f) | 0x0020;
-    digramchars[1] = ((trumbleDigrams[i + 1] ^ xchar) & 0x007f) | 0x0020;
+    digramchars[0] =
+        (trumbleDigrams[static_cast<std::size_t>(i)] & 0x007f) | 0x0020;
+    digramchars[1] =
+        ((trumbleDigrams[static_cast<std::size_t>(i + 1)] ^ xchar) & 0x007f) |
+        0x0020;
     xchar = digramchars[0];
     const std::string digramstring = {
         static_cast<char>(digramchars[0]),
         static_cast<char>(digramchars[1])};  // both ASCII
-    trumble[i] = oo::makeShared<OOTrumble>(this, digramstring);
+    trumble[i] = oo::makeShared<oo::Trumble>(this, digramstring);
   }
 
   trumbleCount = 0;
@@ -12683,7 +12834,7 @@ void PlayerEntity::setUpTrumbles() {
   setTrumbleAppetiteAccumulator(0.0f);
 }
 
-void PlayerEntity::addTrumble(OOTrumble* papaTrumble) {
+void PlayerEntity::addTrumble(oo::Trumble* papaTrumble) {
   if (trumbleCount >= PLAYER_MAX_TRUMBLES) {
     return;
   }
@@ -12691,7 +12842,7 @@ void PlayerEntity::addTrumble(OOTrumble* papaTrumble) {
   trumbleCount++;
 }
 
-void PlayerEntity::removeTrumble(OOTrumble* deadTrumble) {
+void PlayerEntity::removeTrumble(oo::Trumble* deadTrumble) {
   if (trumbleCount <= 0) {
     return;
   }
@@ -12711,7 +12862,7 @@ void PlayerEntity::removeTrumble(OOTrumble* deadTrumble) {
             trumble[trumbleCount]);  // swap with the current last trumble
 }
 
-std::shared_ptr<OOTrumble>* PlayerEntity::trumbleArray() { return trumble; }
+std::shared_ptr<oo::Trumble>* PlayerEntity::trumbleArray() { return trumble; }
 
 std::size_t PlayerEntity::getTrumbleCount() { return trumbleCount; }
 
@@ -12725,9 +12876,9 @@ oo::PList PlayerEntity::trumbleValue() {
 
   clear_checksum();
   mungChecksumWithString(commanderName());
-  munge_checksum(credits);
+  munge_checksum(static_cast<std::int64_t>(credits));
   munge_checksum(ship_kills);
-  trumbleHash = munge_checksum(trumbleCount);
+  trumbleHash = munge_checksum(static_cast<std::int64_t>(trumbleCount));
 
   oo::Defaults::standard().setInteger(namekey, trumbleHash);
 
@@ -12759,9 +12910,9 @@ void PlayerEntity::setTrumbleValueFrom(const oo::PList& trumbleValue) {
 
   if (!trumbleValue.isNull()) {
     bool possible_cheat = false;
-    if (!trumbleValue.isArray())
+    if (!trumbleValue.isArray()) {
       info_failed = true;
-    else {
+    } else {
       const oo::PList& values = trumbleValue;
       if (values.count() >= 1) putativeNTrumbles = values.at<int>(0);
       if (values.count() >= 2) putativeHash = values.at<int>(1);
@@ -12771,7 +12922,7 @@ void PlayerEntity::setTrumbleValueFrom(const oo::PList& trumbleValue) {
     // calculate a hash for the putative values
     clear_checksum();
     mungChecksumWithString(commanderName());
-    munge_checksum(credits);
+    munge_checksum(static_cast<std::int64_t>(credits));
     munge_checksum(ship_kills);
     trumbleHash = munge_checksum(putativeNTrumbles);
 
@@ -12786,7 +12937,7 @@ void PlayerEntity::setTrumbleValueFrom(const oo::PList& trumbleValue) {
       // try to determine trumbleCount from the key in the saved game
       clear_checksum();
       mungChecksumWithString(commanderName());
-      munge_checksum(credits);
+      munge_checksum(static_cast<std::int64_t>(credits));
       munge_checksum(ship_kills);
       trumbleHash = munge_checksum(i);
       if (putativeHash == trumbleHash) {
@@ -12798,10 +12949,9 @@ void PlayerEntity::setTrumbleValueFrom(const oo::PList& trumbleValue) {
     if (possible_cheat && !info_failed)
       OO_LOG("cheat.verified", "{}",
              "CHEAT DEFEATED - that's not the way to get rid of trumbles!");
-  } else
-  // if trumbleValue comes in as nil, then probably someone has toyed with the
-  // save file by removing the entire trumbles array
-  {
+  } else {
+    // if trumbleValue comes in as nil, then probably someone has toyed with the
+    // save file by removing the entire trumbles array
     OO_LOG("cheat.tentative", "{}", "POSSIBLE CHEAT DETECTED");
     info_failed = true;
   }
@@ -12813,7 +12963,7 @@ void PlayerEntity::setTrumbleValueFrom(const oo::PList& trumbleValue) {
     for (i = 1; (info_failed) && (i < PLAYER_MAX_TRUMBLES); i++) {
       clear_checksum();
       mungChecksumWithString(commanderName());
-      munge_checksum(credits);
+      munge_checksum(static_cast<std::int64_t>(credits));
       munge_checksum(ship_kills);
       trumbleHash = munge_checksum(i);
       if (putativeHash == trumbleHash) {
@@ -12827,22 +12977,22 @@ void PlayerEntity::setTrumbleValueFrom(const oo::PList& trumbleValue) {
              "CHEAT DEFEATED - that's not the way to get rid of trumbles!");
   }
   // at this stage we've done the best we can to stop cheaters
-  trumbleCount = putativeNTrumbles;
+  trumbleCount = static_cast<std::size_t>(putativeNTrumbles);
 
   if ((!putativeTrumbleArray.isNull()) &&
       (putativeTrumbleArray.count() == PLAYER_MAX_TRUMBLES)) {
     for (i = 0; i < PLAYER_MAX_TRUMBLES; i++)
       trumble[i]->setFromDictionary(
-          putativeTrumbleArray.at(i)->isDict()
-              ? *putativeTrumbleArray.at(i)
+          putativeTrumbleArray.at(static_cast<std::size_t>(i))->isDict()
+              ? *putativeTrumbleArray.at(static_cast<std::size_t>(i))
               : oo::PList());  // null PList unless a dictionary
   }
 
   clear_checksum();
   mungChecksumWithString(commanderName());
-  munge_checksum(credits);
+  munge_checksum(static_cast<std::int64_t>(credits));
   munge_checksum(ship_kills);
-  trumbleHash = munge_checksum(trumbleCount);
+  trumbleHash = munge_checksum(static_cast<std::int64_t>(trumbleCount));
 
   oo::Defaults::standard().setInteger(namekey, trumbleHash);
 }
@@ -12859,9 +13009,8 @@ void PlayerEntity::mungChecksumWithString(
     const std::optional<std::string>& str) {
   if (!str.has_value()) return;
 
-  for (char16_t unit : oo::utf8ToUtf16(
-           *str))  // the UTF-16 units, as -characterAtIndex: gave them
-  {
+  for (char16_t unit : oo::utf8ToUtf16(*str)) {
+    // the UTF-16 units, as -characterAtIndex: gave them
     munge_checksum(unit);
   }
 }
@@ -12884,17 +13033,17 @@ void PlayerEntity::setScoopsActive() { scoopsActive = true; }
 void PlayerEntity::setFoundTarget(Entity* targetEntity) {
   /* Rare, but can happen, e.g. if a Q-mine goes off nearby during
    * the sequence */
-  if (status() == OOEntityStatus::kEscapeSequence) {
+  if (status() == oo::EntityStatus::kEscapeSequence) {
     return;
   }
   _foundTarget = std::weak_ptr<Entity>(oo::share(targetEntity));
 }
 
 // override shipentity addTarget to implement target_memory
-void PlayerEntity::addTarget(Entity* targetEntity)  // the C++ entity
-{
-  if (status() != OOEntityStatus::kInFlight &&
-      status() != OOEntityStatus::kWitchspaceCountdown)
+void PlayerEntity::addTarget(Entity* targetEntity) {
+  // the C++ entity
+  if (status() != oo::EntityStatus::kInFlight &&
+      status() != oo::EntityStatus::kWitchspaceCountdown)
     return;
   if (targetEntity == this) return;
 
@@ -12903,12 +13052,12 @@ void PlayerEntity::addTarget(Entity* targetEntity)  // the C++ entity
   if (targetEntity != nullptr && targetEntity->getIsWormhole()) {
     assert(hasEquipmentItemProviding("EQ_WORMHOLE_SCANNER"));
     addScannedWormhole(static_cast<WormholeEntity*>(targetEntity));
-  }
-  // wormholes don't go in target memory
-  else if (hasEquipmentItemProviding("EQ_TARGET_MEMORY") &&
-           targetEntity != nullptr) {
-    const std::weak_ptr<Entity> targetRef = std::weak_ptr<Entity>(
-        oo::share(targetEntity));  // was [targetEntity weakSelf]
+  } else if (hasEquipmentItemProviding("EQ_TARGET_MEMORY") &&
+             targetEntity != nullptr) {
+    // wormholes don't go in target memory
+    // was [targetEntity weakSelf]
+    const std::weak_ptr<Entity> targetRef =
+        std::weak_ptr<Entity>(oo::share(targetEntity));
     // -indexOfObject: compared the weak references (proxies) by identity;
     // oo::sameObject compares the same identity
     const auto slotFor =
@@ -12944,21 +13093,20 @@ void PlayerEntity::addTarget(Entity* targetEntity)  // the C++ entity
   if (ident_engaged) {
     playIdentLockedOn();
     printIdentLockedOnForMissile(false);
-  } else if (oo::EntityIsShip(targetEntity) &&
-             weaponsOnline())  // Only let missiles target-lock onto ships
-  {
+  } else if (oo::EntityIsShip(targetEntity) && weaponsOnline()) {
+    // Only let missiles target-lock onto ships
     if ((oo::ToShip(missile_entity[activeMissile].get()) != nullptr
              ? oo::ToShip(missile_entity[activeMissile].get())->getIsMissile()
              : false)) {
-      missile_status = OOMissileStatus::kTargetLocked;
+      missile_status = oo::MissileStatus::kTargetLocked;
       if (oo::ToShip(missile_entity[activeMissile].get()) != nullptr)
         oo::ToShip(missile_entity[activeMissile].get())
             ->addTarget(targetEntity);
       playMissileLockedOn();
       printIdentLockedOnForMissile(true);
-    } else  // It's a mine or something
-    {
-      missile_status = OOMissileStatus::kArmed;
+    } else {
+      // It's a mine or something
+      missile_status = oo::MissileStatus::kArmed;
       playIdentLockedOn();
       printIdentLockedOnForMissile(false);
     }
@@ -12983,19 +13131,18 @@ std::vector<std::weak_ptr<Entity>> PlayerEntity::targetMemory() {
 
 bool PlayerEntity::moveTargetMemoryBy(std::ptrdiff_t delta) {
   unsigned i = 0;
-  while (i++ < PLAYER_TARGET_MEMORY_SIZE)  // limit loops
-  {
+  while (i++ < PLAYER_TARGET_MEMORY_SIZE) {
+    // limit loops
     std::ptrdiff_t idx =
         static_cast<std::ptrdiff_t>(target_memory_index) + delta;
     while (idx < 0) idx += PLAYER_TARGET_MEMORY_SIZE;
     while (idx >= PLAYER_TARGET_MEMORY_SIZE) idx -= PLAYER_TARGET_MEMORY_SIZE;
-    target_memory_index = idx;
+    target_memory_index = static_cast<std::size_t>(idx);
 
     const std::weak_ptr<Entity>& targ_ref =
         target_memory.at(target_memory_index);
-    if (!oo::isUnset(
-            targ_ref))  // a weak reference (-isProxy), not an empty slot
-    {
+    if (!oo::isUnset(targ_ref)) {
+      // a weak reference (-isProxy), not an empty slot
       ::ShipEntity* potential_target = oo::ToShip(targ_ref.lock().get());
 
       if ((potential_target) && (potential_target->isShip) &&
@@ -13005,7 +13152,7 @@ bool PlayerEntity::moveTargetMemoryBy(std::ptrdiff_t delta) {
             (!(potential_target != nullptr ? potential_target->isCloaked()
                                            : false))) {
           ShipEntity::addTarget(potential_target);
-          if (missile_status != OOMissileStatus::kSafe) {
+          if (missile_status != oo::MissileStatus::kSafe) {
             if ((oo::ToShip(missile_entity[activeMissile].get()) != nullptr
                      ? oo::ToShip(missile_entity[activeMissile].get())
                            ->getIsMissile()
@@ -13013,10 +13160,10 @@ bool PlayerEntity::moveTargetMemoryBy(std::ptrdiff_t delta) {
               if (oo::ToShip(missile_entity[activeMissile].get()) != nullptr)
                 oo::ToShip(missile_entity[activeMissile].get())
                     ->addTarget(potential_target);
-              missile_status = OOMissileStatus::kTargetLocked;
+              missile_status = oo::MissileStatus::kTargetLocked;
               printIdentLockedOnForMissile(true);
             } else {
-              missile_status = OOMissileStatus::kArmed;
+              missile_status = oo::MissileStatus::kArmed;
               playIdentLockedOn();
               printIdentLockedOnForMissile(false);
             }
@@ -13049,7 +13196,7 @@ void PlayerEntity::printIdentLockedOnForMissile(bool missile) {
           .value_or("");  // (disengaged raised in the expansion; was nil)
   if (UNIVERSE != nullptr)
     UNIVERSE->addMessage(
-        ExpandKeyWithSeed(OOStringExpanderDefaultRandomSeed(), fmt,
+        ExpandKeyWithSeed(oo::StringExpanderDefaultRandomSeed(), fmt,
                           {{"target", oo::PList(target)}}),
         4.5);
 }
@@ -13063,7 +13210,7 @@ void PlayerEntity::setCustomViewQuaternion(Quaternion q) {
   setCustomViewData();
 }
 
-OOMatrix PlayerEntity::getCustomViewMatrix() { return customViewMatrix; }
+oo::Matrix PlayerEntity::getCustomViewMatrix() { return customViewMatrix; }
 
 Vector PlayerEntity::getCustomViewOffset() { return customViewOffset; }
 
@@ -13079,23 +13226,25 @@ void PlayerEntity::setCustomViewRotationCenter(Vector center) {
   customViewRotationCenter = center;
 }
 
-void PlayerEntity::customViewZoomIn(OOScalar rate) {
+void PlayerEntity::customViewZoomIn(oo::Scalar rate) {
   customViewOffset =
       vector_subtract(customViewOffset, customViewRotationCenter);
-  customViewOffset = vector_multiply_scalar(customViewOffset, 1.0 / rate);
-  OOScalar m = magnitude(customViewOffset);
+  customViewOffset = vector_multiply_scalar(
+      customViewOffset, static_cast<oo::Scalar>(1.0 / rate));
+  oo::Scalar m = magnitude(customViewOffset);
   if (m < CUSTOM_VIEW_MAX_ZOOM_IN * collision_radius) {
     scale_vector(&customViewOffset,
-                 CUSTOM_VIEW_MAX_ZOOM_IN * collision_radius / m);
+                 static_cast<oo::Scalar>(CUSTOM_VIEW_MAX_ZOOM_IN *
+                                         collision_radius / m));
   }
   customViewOffset = vector_add(customViewOffset, customViewRotationCenter);
 }
 
-void PlayerEntity::customViewZoomOut(OOScalar rate) {
+void PlayerEntity::customViewZoomOut(oo::Scalar rate) {
   customViewOffset =
       vector_subtract(customViewOffset, customViewRotationCenter);
   customViewOffset = vector_multiply_scalar(customViewOffset, rate);
-  OOScalar m = magnitude(customViewOffset);
+  oo::Scalar m = magnitude(customViewOffset);
   if (m > CUSTOM_VIEW_MAX_ZOOM_OUT * collision_radius) {
     scale_vector(&customViewOffset,
                  CUSTOM_VIEW_MAX_ZOOM_OUT * collision_radius / m);
@@ -13103,10 +13252,10 @@ void PlayerEntity::customViewZoomOut(OOScalar rate) {
   customViewOffset = vector_add(customViewOffset, customViewRotationCenter);
 }
 
-void PlayerEntity::customViewRotateLeft(OOScalar angle) {
+void PlayerEntity::customViewRotateLeft(oo::Scalar angle) {
   customViewOffset =
       vector_subtract(customViewOffset, customViewRotationCenter);
-  OOScalar m = magnitude(customViewOffset);
+  oo::Scalar m = magnitude(customViewOffset);
   quaternion_rotate_about_axis(&customViewQuaternion, customViewUpVector,
                                -angle);
   setCustomViewData();
@@ -13115,10 +13264,10 @@ void PlayerEntity::customViewRotateLeft(OOScalar angle) {
   customViewOffset = vector_add(customViewOffset, customViewRotationCenter);
 }
 
-void PlayerEntity::customViewRotateRight(OOScalar angle) {
+void PlayerEntity::customViewRotateRight(oo::Scalar angle) {
   customViewOffset =
       vector_subtract(customViewOffset, customViewRotationCenter);
-  OOScalar m = magnitude(customViewOffset);
+  oo::Scalar m = magnitude(customViewOffset);
   quaternion_rotate_about_axis(&customViewQuaternion, customViewUpVector,
                                angle);
   setCustomViewData();
@@ -13127,10 +13276,10 @@ void PlayerEntity::customViewRotateRight(OOScalar angle) {
   customViewOffset = vector_add(customViewOffset, customViewRotationCenter);
 }
 
-void PlayerEntity::customViewRotateUp(OOScalar angle) {
+void PlayerEntity::customViewRotateUp(oo::Scalar angle) {
   customViewOffset =
       vector_subtract(customViewOffset, customViewRotationCenter);
-  OOScalar m = magnitude(customViewOffset);
+  oo::Scalar m = magnitude(customViewOffset);
   quaternion_rotate_about_axis(&customViewQuaternion, customViewRightVector,
                                -angle);
   setCustomViewData();
@@ -13139,10 +13288,10 @@ void PlayerEntity::customViewRotateUp(OOScalar angle) {
   customViewOffset = vector_add(customViewOffset, customViewRotationCenter);
 }
 
-void PlayerEntity::customViewRotateDown(OOScalar angle) {
+void PlayerEntity::customViewRotateDown(oo::Scalar angle) {
   customViewOffset =
       vector_subtract(customViewOffset, customViewRotationCenter);
-  OOScalar m = magnitude(customViewOffset);
+  oo::Scalar m = magnitude(customViewOffset);
   quaternion_rotate_about_axis(&customViewQuaternion, customViewRightVector,
                                angle);
   setCustomViewData();
@@ -13151,10 +13300,10 @@ void PlayerEntity::customViewRotateDown(OOScalar angle) {
   customViewOffset = vector_add(customViewOffset, customViewRotationCenter);
 }
 
-void PlayerEntity::customViewRollRight(OOScalar angle) {
+void PlayerEntity::customViewRollRight(oo::Scalar angle) {
   customViewOffset =
       vector_subtract(customViewOffset, customViewRotationCenter);
-  OOScalar m = magnitude(customViewOffset);
+  oo::Scalar m = magnitude(customViewOffset);
   quaternion_rotate_about_axis(&customViewQuaternion, customViewForwardVector,
                                -angle);
   setCustomViewData();
@@ -13163,10 +13312,10 @@ void PlayerEntity::customViewRollRight(OOScalar angle) {
   customViewOffset = vector_add(customViewOffset, customViewRotationCenter);
 }
 
-void PlayerEntity::customViewRollLeft(OOScalar angle) {
+void PlayerEntity::customViewRollLeft(oo::Scalar angle) {
   customViewOffset =
       vector_subtract(customViewOffset, customViewRotationCenter);
-  OOScalar m = magnitude(customViewOffset);
+  oo::Scalar m = magnitude(customViewOffset);
   quaternion_rotate_about_axis(&customViewQuaternion, customViewForwardVector,
                                angle);
   setCustomViewData();
@@ -13175,7 +13324,7 @@ void PlayerEntity::customViewRollLeft(OOScalar angle) {
   customViewOffset = vector_add(customViewOffset, customViewRotationCenter);
 }
 
-void PlayerEntity::customViewPanUp(OOScalar angle) {
+void PlayerEntity::customViewPanUp(oo::Scalar angle) {
   quaternion_rotate_about_axis(&customViewQuaternion, customViewRightVector,
                                angle);
   setCustomViewData();
@@ -13186,7 +13335,7 @@ void PlayerEntity::customViewPanUp(OOScalar angle) {
           dot_product(customViewOffset, customViewForwardVector)));
 }
 
-void PlayerEntity::customViewPanDown(OOScalar angle) {
+void PlayerEntity::customViewPanDown(oo::Scalar angle) {
   quaternion_rotate_about_axis(&customViewQuaternion, customViewRightVector,
                                -angle);
   setCustomViewData();
@@ -13201,7 +13350,7 @@ void PlayerEntity::customViewPanDown(OOScalar angle) {
 // scripts and script events, galactic hyperspace, jump cause, commander and
 // save names. (Sends to self are member calls.)
 
-void PlayerEntity::customViewPanLeft(OOScalar angle) {
+void PlayerEntity::customViewPanLeft(oo::Scalar angle) {
   quaternion_rotate_about_axis(&customViewQuaternion, customViewUpVector,
                                angle);
   setCustomViewData();
@@ -13212,7 +13361,7 @@ void PlayerEntity::customViewPanLeft(OOScalar angle) {
           dot_product(customViewOffset, customViewForwardVector)));
 }
 
-void PlayerEntity::customViewPanRight(OOScalar angle) {
+void PlayerEntity::customViewPanRight(oo::Scalar angle) {
   quaternion_rotate_about_axis(&customViewQuaternion, customViewUpVector,
                                -angle);
   setCustomViewData();
@@ -13254,7 +13403,7 @@ void PlayerEntity::setCustomViewData() {
 
   Quaternion q1 = customViewQuaternion;
   q1.w = -q1.w;
-  customViewMatrix = OOMatrixForQuaternionRotation(q1);
+  customViewMatrix = oo::MatrixForQuaternionRotation(q1);
 }
 
 void PlayerEntity::setCustomViewDataFromDictionary(const oo::PList& viewDict,
@@ -13281,18 +13430,19 @@ void PlayerEntity::setCustomViewDataFromDictionary(const oo::PList& viewDict,
           dot_product(customViewOffset, customViewForwardVector)));
   customViewDescription = StringForKey(viewDict, "view_description");
 
+  // nil compares unequal
   const std::optional<std::string> facing =
-      StringForKey(viewDict, "weapon_facing");  // nil compares unequal
+      StringForKey(viewDict, "weapon_facing");
   const std::string lowerFacing =
       facing.has_value() ? oo::str::lowercase(*facing) : std::string();
   if (facing.has_value() && lowerFacing == "aft") {
-    currentWeaponFacing = OOWeaponFacing::kAft;
+    currentWeaponFacing = oo::WeaponFacing::kAft;
   } else if (facing.has_value() && lowerFacing == "port") {
-    currentWeaponFacing = OOWeaponFacing::kPort;
+    currentWeaponFacing = oo::WeaponFacing::kPort;
   } else if (facing.has_value() && lowerFacing == "starboard") {
-    currentWeaponFacing = OOWeaponFacing::kStarboard;
+    currentWeaponFacing = oo::WeaponFacing::kStarboard;
   } else if (facing.has_value() && lowerFacing == "forward") {
-    currentWeaponFacing = OOWeaponFacing::kForward;
+    currentWeaponFacing = oo::WeaponFacing::kForward;
   }
   // if the weapon facing is unset / unknown,
   // don't change current weapon facing!
@@ -13344,65 +13494,65 @@ void PlayerEntity::setMissionBackgroundDescriptor(const oo::PList& descriptor) {
   _missionBackgroundDescriptor = descriptor;
 }
 
-OOGUIBackgroundSpecial PlayerEntity::missionBackgroundSpecial() {
+oo::GUIBackgroundSpecial PlayerEntity::missionBackgroundSpecial() {
   return _missionBackgroundSpecial;
 }
 
 void PlayerEntity::setMissionBackgroundSpecial(const std::string& special) {
   if (special.empty()) {  // (nil, from the bridge)
-    _missionBackgroundSpecial = OOGUIBackgroundSpecial::kNone;
+    _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kNone;
   } else if (special == "SHORT_RANGE_CHART") {
-    _missionBackgroundSpecial = OOGUIBackgroundSpecial::kShort;
+    _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kShort;
   } else if (special == "SHORT_RANGE_CHART_SHORTEST") {
     if (hasEquipmentItemProviding("EQ_ADVANCED_NAVIGATIONAL_ARRAY")) {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kShortAnaShortest;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kShortAnaShortest;
     } else {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kShort;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kShort;
     }
   } else if (special == "SHORT_RANGE_CHART_QUICKEST") {
     if (hasEquipmentItemProviding("EQ_ADVANCED_NAVIGATIONAL_ARRAY")) {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kShortAnaQuickest;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kShortAnaQuickest;
     } else {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kShort;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kShort;
     }
   } else if (special == "CUSTOM_CHART") {
-    _missionBackgroundSpecial = OOGUIBackgroundSpecial::kCustom;
+    _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kCustom;
   } else if (special == "CUSTOM_CHART_SHORTEST") {
     if (hasEquipmentItemProviding("EQ_ADVANCED_NAVIGATIONAL_ARRAY")) {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kCustomAnaShortest;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kCustomAnaShortest;
     } else {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kCustom;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kCustom;
     }
   } else if (special == "CUSTOM_CHART_QUICKEST") {
     if (hasEquipmentItemProviding("EQ_ADVANCED_NAVIGATIONAL_ARRAY")) {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kCustomAnaQuickest;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kCustomAnaQuickest;
     } else {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kCustom;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kCustom;
     }
   } else if (special == "LONG_RANGE_CHART") {
-    _missionBackgroundSpecial = OOGUIBackgroundSpecial::kLong;
+    _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kLong;
   } else if (special == "LONG_RANGE_CHART_SHORTEST") {
     if (hasEquipmentItemProviding("EQ_ADVANCED_NAVIGATIONAL_ARRAY")) {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kLongAnaShortest;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kLongAnaShortest;
     } else {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kLong;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kLong;
     }
   } else if (special == "LONG_RANGE_CHART_QUICKEST") {
     if (hasEquipmentItemProviding("EQ_ADVANCED_NAVIGATIONAL_ARRAY")) {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kLongAnaQuickest;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kLongAnaQuickest;
     } else {
-      _missionBackgroundSpecial = OOGUIBackgroundSpecial::kLong;
+      _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kLong;
     }
   } else {
-    _missionBackgroundSpecial = OOGUIBackgroundSpecial::kNone;
+    _missionBackgroundSpecial = oo::GUIBackgroundSpecial::kNone;
   }
 }
 
-void PlayerEntity::setMissionExitScreen(OOGUIScreenID screen) {
+void PlayerEntity::setMissionExitScreen(oo::GUIScreenID screen) {
   _missionExitScreen = screen;
 }
 
-OOGUIScreenID PlayerEntity::missionExitScreen() { return _missionExitScreen; }
+oo::GUIScreenID PlayerEntity::missionExitScreen() { return _missionExitScreen; }
 
 oo::PList PlayerEntity::equipScreenBackgroundDescriptor() {
   return _equipScreenBackgroundDescriptor;
@@ -13462,16 +13612,17 @@ void PlayerEntity::doScriptEvent(OOJSPropID message, JSContext* context,
 // ORDER-SENSITIVE (decision D): the world scripts run in load order (was the
 // dictionary's order).
 bool PlayerEntity::doWorldEventUntilMissionScreen(OOJSPropID message) {
-  if (OOGameObserver* observer = ::GameController::currentObserver()) {
+  if (oo::GameObserver* observer = ::GameController::currentObserver()) {
     observer->worldEvent(UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0,
                          OOStringFromJSID(message).value_or(""));
   }
+  // a snapshot, as the enumerator kept the dictionary
   const std::vector<std::pair<std::string, std::shared_ptr<OOScript>>> scripts =
-      worldScripts;  // a snapshot, as the enumerator kept the dictionary
+      worldScripts;
   auto scriptEntry = scripts.begin();
 
   // Check for the presence of report messages first.
-  if (gui_screen != OOGUIScreenID::kMission && !dockingReport.empty() &&
+  if (gui_screen != oo::GUIScreenID::kMission && !dockingReport.empty() &&
       isDocked() &&
       !(dockedStation() != nullptr ? dockedStation()->suppressArrivalReports()
                                    : false)) {
@@ -13482,7 +13633,7 @@ bool PlayerEntity::doWorldEventUntilMissionScreen(OOJSPropID message) {
 
   JSContext* context = OOJSAcquireContext();
   while (scriptEntry != scripts.end() &&
-         gui_screen != OOGUIScreenID::kMission && isDocked()) {
+         gui_screen != oo::GUIScreenID::kMission && isDocked()) {
     if (scriptEntry->second.get() != nullptr)
       scriptEntry->second.get()->callMethod(message, context, nullptr, 0,
                                             nullptr);
@@ -13490,7 +13641,7 @@ bool PlayerEntity::doWorldEventUntilMissionScreen(OOJSPropID message) {
   }
   OOJSRelinquishContext(context);
 
-  if (gui_screen == OOGUIScreenID::kMission) {
+  if (gui_screen == oo::GUIScreenID::kMission) {
     // remove any comms/console messages from the screen!
     UNIVERSE->messageGUI()->clear();
     return true;
@@ -13501,10 +13652,10 @@ bool PlayerEntity::doWorldEventUntilMissionScreen(OOJSPropID message) {
 
 void PlayerEntity::doWorldScriptEvent(OOJSPropID message, JSContext* context,
                                       JSValue* argv, int argc,
-                                      OOTimeDelta limit) {
+                                      oo::TimeDelta limit) {
   OOCParameterAssert(context != nullptr);
 
-  if (OOGameObserver* observer = ::GameController::currentObserver()) {
+  if (oo::GameObserver* observer = ::GameController::currentObserver()) {
     observer->worldEvent(UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0,
                          OOStringFromJSID(message).value_or(""));
   }
@@ -13522,21 +13673,23 @@ void PlayerEntity::doWorldScriptEvent(OOJSPropID message, JSContext* context,
 }
 
 void PlayerEntity::setGalacticHyperspaceBehaviour(
-    OOGalacticHyperspaceBehaviour inBehaviour) {
-  if (OOGalacticHyperspaceBehaviour::kUnknown < inBehaviour &&
-      inBehaviour <= kOOGalacticHyperspaceBehaviourMax) {
+    oo::GalacticHyperspaceBehaviour inBehaviour) {
+  if (oo::GalacticHyperspaceBehaviour::kUnknown < inBehaviour &&
+      inBehaviour <= oo::kGalacticHyperspaceBehaviourMax) {
     galacticHyperspaceBehaviour = inBehaviour;
   }
 }
 
-OOGalacticHyperspaceBehaviour PlayerEntity::getGalacticHyperspaceBehaviour() {
+oo::GalacticHyperspaceBehaviour PlayerEntity::getGalacticHyperspaceBehaviour() {
   return galacticHyperspaceBehaviour;
 }
 
 void PlayerEntity::setGalacticHyperspaceFixedCoords(NSPoint point) {
   return setGalacticHyperspaceFixedCoordsX(
-      OOClamp_0_max_f(round(point.x), 255.0f),
-      OOClamp_0_max_f(round(point.y), 255.0f));
+      static_cast<unsigned char>(
+          oo::Clamp_0_max_f(static_cast<float>(round(point.x)), 255.0f)),
+      static_cast<unsigned char>(
+          oo::Clamp_0_max_f(static_cast<float>(round(point.y)), 255.0f)));
 }
 
 void PlayerEntity::setGalacticHyperspaceFixedCoordsX(unsigned char x,
@@ -13553,11 +13706,11 @@ void PlayerEntity::setWitchspaceCountdown(int spin_time) {
   witchspaceCountdown = spin_time;
 }
 
-OOLongRangeChartMode PlayerEntity::getLongRangeChartMode() {
+oo::LongRangeChartMode PlayerEntity::getLongRangeChartMode() {
   return longRangeChartMode;
 }
 
-void PlayerEntity::setLongRangeChartMode(OOLongRangeChartMode mode) {
+void PlayerEntity::setLongRangeChartMode(oo::LongRangeChartMode mode) {
   longRangeChartMode = mode;
 }
 
@@ -13576,26 +13729,26 @@ GLfloat PlayerEntity::fuelChargeRate() {
 
   // Experimental: the state of repair affects the fuel charge rate - more fuel
   // needed for jumps, etc...
-  if (EXPECT(ship_trade_in_factor <= 90 && ship_trade_in_factor >= 75)) {
-    const int tradeInHundreds =
-        ship_trade_in_factor /
-        100;                        // integer division kept: upstream behaviour
-    rate *= 2.0 - tradeInHundreds;  // between 1.1x and 1.25x
+  if (ship_trade_in_factor <= 90 && ship_trade_in_factor >= 75) [[likely]] {
+    // integer division kept: upstream behaviour
+    const int tradeInHundreds = ship_trade_in_factor / 100;
+    // between 1.1x and 1.25x
+    rate *= static_cast<GLfloat>(2.0 - tradeInHundreds);
     // fuelPrices: shipDataKey repair status ship_trade_in_factor rate (retired
     // log)
   }
 
   return rate;
 #else
-  return ShipEntity::fuelChargeRate();  // the method was compiled out: the
-                                        // ship's answered
+  // the method was compiled out: the ship's answered
+  return ShipEntity::fuelChargeRate();
 #endif
 }
 
 void PlayerEntity::setDockTarget(::ShipEntity* entity) {
   if ((entity != nullptr ? entity->getIsStation() : false))
     _dockTarget =
-        (entity != nullptr ? entity->getUniversalID() : OOUniversalID{});
+        (entity != nullptr ? entity->getUniversalID() : oo::UniversalID{});
   else
     _dockTarget = NO_TARGET;
   //_dockTarget = [entity isStation] ? [entity universalID]: NO_TARGET;
@@ -13637,30 +13790,30 @@ bool PlayerEntity::isDocked() {
   bool isDockedStatus = false;
 
   switch (status()) {
-    case OOEntityStatus::kDocked:
-    case OOEntityStatus::kDocking:
-    case OOEntityStatus::kStartGame:
+    case oo::EntityStatus::kDocked:
+    case oo::EntityStatus::kDocking:
+    case oo::EntityStatus::kStartGame:
       isDockedStatus = true;
       break;
       // special case - can be either docked or not, so avoid safety check below
-    case OOEntityStatus::kRestartGame:
+    case oo::EntityStatus::kRestartGame:
       return false;
-    case OOEntityStatus::kEffect:
-    case OOEntityStatus::kActive:
-    case OOEntityStatus::kCockpitDisplay:
-    case OOEntityStatus::kTest:
-    case OOEntityStatus::kInactive:
-    case OOEntityStatus::kDead:
-    case OOEntityStatus::kInFlight:
-    case OOEntityStatus::kAutopilotEngaged:
-    case OOEntityStatus::kLaunching:
-    case OOEntityStatus::kWitchspaceCountdown:
-    case OOEntityStatus::kEnteringWitchspace:
-    case OOEntityStatus::kExitingWitchspace:
-    case OOEntityStatus::kEscapeSequence:
-    case OOEntityStatus::kInHold:
-    case OOEntityStatus::kBeingScooped:
-    case OOEntityStatus::kHandlingError:
+    case oo::EntityStatus::kEffect:
+    case oo::EntityStatus::kActive:
+    case oo::EntityStatus::kCockpitDisplay:
+    case oo::EntityStatus::kTest:
+    case oo::EntityStatus::kInactive:
+    case oo::EntityStatus::kDead:
+    case oo::EntityStatus::kInFlight:
+    case oo::EntityStatus::kAutopilotEngaged:
+    case oo::EntityStatus::kLaunching:
+    case oo::EntityStatus::kWitchspaceCountdown:
+    case oo::EntityStatus::kEnteringWitchspace:
+    case oo::EntityStatus::kExitingWitchspace:
+    case oo::EntityStatus::kEscapeSequence:
+    case oo::EntityStatus::kInHold:
+    case oo::EntityStatus::kBeingScooped:
+    case oo::EntityStatus::kHandlingError:
       break;
       // no default, so that we get notified by the compiler if something is
       // missing
@@ -13673,21 +13826,22 @@ bool PlayerEntity::isDocked() {
       // there are a number of possible current statuses, not just
       // OOEntityStatus::kDocked
       OO_LOG_ERR(
-          kOOLogInconsistentState,
+          oo::kLogInconsistentState,
           "status is {}, but dockedStation is nil; treating as not docked. {}",
-          OOStringFromEntityStatus(status()),
+          oo::StringFromEntityStatus(status()),
           "This is an internal error, please report it.");
-      setStatus(OOEntityStatus::kInFlight);
+      setStatus(oo::EntityStatus::kInFlight);
       isDockedStatus = false;
     }
   } else {
-    if (dockedStation() != nullptr && status() != OOEntityStatus::kLaunching) {
+    if (dockedStation() != nullptr &&
+        status() != oo::EntityStatus::kLaunching) {
       OO_LOG_ERR(
-          kOOLogInconsistentState,
+          oo::kLogInconsistentState,
           "status is {}, but dockedStation is not nil; treating as docked. {}",
-          OOStringFromEntityStatus(status()),
+          oo::StringFromEntityStatus(status()),
           "This is an internal error, please report it.");
-      setStatus(OOEntityStatus::kDocked);
+      setStatus(oo::EntityStatus::kDocked);
       isDockedStatus = true;
     }
   }
@@ -13697,44 +13851,46 @@ bool PlayerEntity::isDocked() {
 }
 
 bool PlayerEntity::clearedToDock() {
-  return dockingClearanceStatus > OODockingClearanceStatus::kRequested ||
-         dockingClearanceStatus == OODockingClearanceStatus::kNotRequired;
+  return dockingClearanceStatus > oo::DockingClearanceStatus::kRequested ||
+         dockingClearanceStatus == oo::DockingClearanceStatus::kNotRequired;
 }
 
 void PlayerEntity::setDockingClearanceStatus(
-    OODockingClearanceStatus newValue) {
+    oo::DockingClearanceStatus newValue) {
   dockingClearanceStatus = newValue;
-  if (dockingClearanceStatus == OODockingClearanceStatus::kNone) {
+  if (dockingClearanceStatus == oo::DockingClearanceStatus::kNone) {
     targetDockStation = nullptr;
-  } else if (dockingClearanceStatus == OODockingClearanceStatus::kRequested ||
-             dockingClearanceStatus == OODockingClearanceStatus::kNotRequired) {
+  } else if (dockingClearanceStatus == oo::DockingClearanceStatus::kRequested ||
+             dockingClearanceStatus ==
+                 oo::DockingClearanceStatus::kNotRequired) {
     if ((primaryTarget() != nullptr && primaryTarget()->getIsStation())) {
       targetDockStation = oo::ToStation(primaryTarget());
     } else {
       OO_LOG("player.badDockingTarget", "Attempt to dock at {}.",
              oo::EntityDescription(primaryTarget()));
       targetDockStation = nullptr;
-      dockingClearanceStatus = OODockingClearanceStatus::kNone;
+      dockingClearanceStatus = oo::DockingClearanceStatus::kNone;
     }
   }
 }
 
-OODockingClearanceStatus PlayerEntity::getDockingClearanceStatus() {
+oo::DockingClearanceStatus PlayerEntity::getDockingClearanceStatus() {
   return dockingClearanceStatus;
 }
 
 void PlayerEntity::penaltyForUnauthorizedDocking() {
-  OOCreditsQuantity amountToPay = 0;
-  OOCreditsQuantity calculatedFine = credits * 0.05;
-  OOCreditsQuantity maximumFine = 50000ULL;
+  oo::CreditsQuantity amountToPay = 0;
+  oo::CreditsQuantity calculatedFine =
+      static_cast<oo::CreditsQuantity>(static_cast<double>(credits) * 0.05);
+  oo::CreditsQuantity maximumFine = 50000ULL;
 
   if (clearedToDock()) return;
 
-  amountToPay = MIN(maximumFine, calculatedFine);
+  amountToPay = std::min(maximumFine, calculatedFine);
   credits -= amountToPay;
   addMessageToReport(
       oo::str::formatRuntime(OO_DESC("station-docking-clearance-fined-@-cr"),
-                             {OOCredits(amountToPay)}));
+                             {oo::Credits(amountToPay)}));
 }
 
 //
@@ -13800,10 +13956,11 @@ void PlayerEntity::initialiseMissionDestinations(const oo::PList& destinations,
   }
 
   if (legacy.isArray()) {
-    OOSystemID dest;
+    oo::SystemID dest;
     for (size_t legacyMarker = 0; legacyMarker < legacy.count();
          legacyMarker++) {
-      dest = legacy.at<int>(legacyMarker);  // -intValue
+      // -intValue
+      dest = static_cast<oo::SystemID>(legacy.at<int>(legacyMarker));
       addMissionDestinationMarker(defaultMarker(dest));
     }
   }
@@ -13843,7 +14000,7 @@ oo::PList PlayerEntity::getMissionDestinations() {
 oo::PList::Dict* PlayerEntity::shipyardRecord() { return &shipyard_record; }
 
 void PlayerEntity::setLastShot(
-    const std::vector<std::shared_ptr<OOLaserShotEntity>>& shot) {
+    const std::vector<std::shared_ptr<oo::LaserShotEntity>>& shot) {
   lastShot = shot;
 }
 
@@ -13853,14 +14010,14 @@ void PlayerEntity::setExtraMissionKeys(const oo::PList& keys) {
   std::map<std::string, oo::PList, std::less<>> final;
   if (const oo::PList::Dict* keyDict = keys.getIf<oo::PList::Dict>()) {
     for (const auto& [key, value] : *keyDict) {
-      final[key] = processKeyCode(
-          (value.isArray() ? value : oo::PList()));  // oo_arrayForKey:
+      // oo_arrayForKey:
+      final[key] = processKeyCode((value.isArray() ? value : oo::PList()));
     }
   }
   extraMissionKeys = std::move(final);
 }
 
-void PlayerEntity::clearExtraGuiScreenKeys(OOGUIScreenID gui,
+void PlayerEntity::clearExtraGuiScreenKeys(oo::GUIScreenID gui,
                                            const std::string& key) {
   const auto screenKeys = extraGuiScreenKeys.find(gui);
   if (screenKeys == extraGuiScreenKeys.end()) return;
@@ -13883,7 +14040,7 @@ void PlayerEntity::clearExtraGuiScreenKeys(OOGUIScreenID gui,
 }
 
 bool PlayerEntity::setExtraGuiScreenKeys(
-    OOGUIScreenID gui, ::OOJSGuiScreenKeyDefinition* definition) {
+    oo::GUIScreenID gui, ::OOJSGuiScreenKeyDefinition* definition) {
   // process all the keys in the definition
   bool result = true;
   oo::PList::Dict final;
@@ -13894,8 +14051,8 @@ bool PlayerEntity::setExtraGuiScreenKeys(
 
   if (const oo::PList::Dict* keyDict = keys.getIf<oo::PList::Dict>()) {
     for (const auto& [key, value] : *keyDict) {
-      oo::PList item = processKeyCode(
-          (value.isArray() ? value : oo::PList()));  // oo_arrayForKey:
+      // oo_arrayForKey:
+      oo::PList item = processKeyCode((value.isArray() ? value : oo::PList()));
       checklist.push_back(item);
       final[key] = std::move(item);
     }
@@ -13913,10 +14070,8 @@ bool PlayerEntity::setExtraGuiScreenKeys(
       // if we find this name already in the array, remove it
       if (def_existing && def_existing->name().has_value() &&
           def_existing->name() ==
-              ((definition != nullptr)
-                   ? definition->name()
-                   : std::nullopt))  // (-isEqualToString: of nil was NO)
-      {
+              ((definition != nullptr) ? definition->name() : std::nullopt)) {
+        // (-isEqualToString: of nil was NO)
         newarray.erase(newarray.begin() + static_cast<std::ptrdiff_t>(i));
       } else {
         // check whether any of those keycodes is already in use on this screen
@@ -13926,17 +14081,15 @@ bool PlayerEntity::setExtraGuiScreenKeys(
         const oo::PList::Dict* keydefsDict = keydefs.getIf<oo::PList::Dict>();
 
         for (const auto& [key, keydef] :
-             (keydefsDict != nullptr)
-                 ? *keydefsDict
-                 : oo::PList::Dict())  // byte order (was -allKeys order): only
-                                       // the log order can differ
-        {
+             (keydefsDict != nullptr) ? *keydefsDict : oo::PList::Dict()) {
+          // byte order (was -allKeys order): only
+          // the log order can differ
           std::size_t j = checklist.size();
           while (j--) {
             // the "%@" texts of the two key-code arrays
             if (oo::DescriptionOf(keydef) == oo::DescriptionOf(checklist[j])) {
               result = false;
-              OO_LOG(kOOLogException,
+              OO_LOG(oo::kLogException,
                      "***** Exception in setExtraGuiScreenKeys: {} : {} ({})",
                      "invalid key settings", "key already in use", key);
             }
@@ -14007,9 +14160,9 @@ void PlayerEntity::dumpSelfState() {
   ADD_FLAG_IF_SET(using_mining_laser);
   ADD_FLAG_IF_SET(mouse_control_on);
   //	ADD_FLAG_IF_SET(isSpeechOn);
-  ADD_FLAG_IF_SET(keyboardRollOverride);   // Handle keyboard roll...
-  ADD_FLAG_IF_SET(keyboardPitchOverride);  // ...and pitch override separately -
-                                           // (fix for BUG #17490)
+  ADD_FLAG_IF_SET(keyboardRollOverride);  // Handle keyboard roll...
+  // ...and pitch override separately - (fix for BUG #17490)
+  ADD_FLAG_IF_SET(keyboardPitchOverride);
   ADD_FLAG_IF_SET(keyboardYawOverride);
   ADD_FLAG_IF_SET(waitingForStickCallback);
   for (const std::string& flag : flags)
@@ -14082,8 +14235,9 @@ bool PlayerEntity::suppressClangStuff() const {
          n_key_dump_target_state && n_key_dump_entity_list &&
          n_key_debug_full && n_key_debug_collision &&
          n_key_debug_console_connect && n_key_debug_bounding_boxes &&
-         n_key_debug_shaders && n_key_debug_off && _sysInfoLight.x &&
-         selFunctionIdx && !stickFunctions.empty() && !keyFunctions.empty() &&
+         n_key_debug_shaders && n_key_debug_off &&
+         static_cast<bool>(_sysInfoLight.x) && selFunctionIdx &&
+         !stickFunctions.empty() && !keyFunctions.empty() &&
          !customEquipActivation.empty() && !customActivatePressed.empty() &&
          !customModePressed.empty() && !kbdLayouts.empty() &&
          showingLongRangeChart && _missionAllowInterrupt &&

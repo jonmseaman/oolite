@@ -26,45 +26,45 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include "OOEnumFlags.h"
-#include "OOFoundation.h"
-#include "OOOpenGL.h"
+#include "EnumFlags.h"
+#include "Foundation.h"
 #include "OOScript.h"  // std::shared_ptr<OOScript> members and results
+#include "OpenGL.h"
 #include "oofnd/Data.hpp"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
-#include "oofnd/objc/OOObject.h"
-class OOSystemDescriptionManager;  // OOSystemDescriptionManager.h
-class OOSound;
-class OOMusic;
 
-enum class OOResourceMergeMode : std::int32_t {
+namespace oo {
+
+class SystemDescriptionManager;  // OOSystemDescriptionManager.h
+class Sound;
+class Music;
+
+enum class ResourceMergeMode : std::int32_t {
   kNone,   // Just use the last file in search order.
   kBasic,  // Merge files by adding the top-level items of each file.
-  kSmart,  // Merge files by merging the top-level elements of each file
-           // (second-order merge, but not recursive)
+  // Merge files by merging the top-level elements of each file (second-order
+  // merge, but not recursive)
+  kSmart,
 };
-static_assert(static_cast<std::int32_t>(OOResourceMergeMode::kNone) == 0);
-static_assert(static_cast<std::int32_t>(OOResourceMergeMode::kBasic) == 1);
-static_assert(static_cast<std::int32_t>(OOResourceMergeMode::kSmart) == 2);
+
+}  // namespace oo
+
+static_assert(std::to_underlying(oo::ResourceMergeMode::kNone) == 0);
+static_assert(std::to_underlying(oo::ResourceMergeMode::kBasic) == 1);
+static_assert(std::to_underlying(oo::ResourceMergeMode::kSmart) == 2);
 
 /* 'All' doesn't quite mean 'all' - OXPs with the tag
  * "oolite-scenario-only" will only be loaded if required by a
@@ -93,17 +93,18 @@ class ResourceManager {
   static std::vector<std::string>
   rootPaths();  // Places add-ons are searched for, not including add-on paths.
   static std::vector<std::string>
-  userRootPaths();  // Places users are expected to place add-ons, not including
-                    // built-in data or managed add-ons directory.
+  // Places users are expected to place add-ons, not including built-in data or
+  // managed add-ons directory.
+  userRootPaths();
   static std::optional<std::string>
   builtInPath();  // Path for built-in data only.
   static std::vector<std::string>
   pathsWithAddOns();  // Root paths + add-on paths.
   static std::vector<std::string>
   paths();  // builtInPath or pathsWithAddOns, depending on useAddOns state.
+  // potential privacy concerns
   static std::vector<std::string> maskUserNameInPathArray(
-      const std::vector<std::string>&
-          inputPathArray);  // potential privacy concerns
+      const std::vector<std::string>& inputPathArray);
   static std::optional<std::string> maskUserName(const std::string& name,
                                                  const std::string& path);
   static std::optional<std::string>
@@ -116,14 +117,14 @@ class ResourceManager {
   static oo::PList manifestForIdentifier(const std::string& identifier);
 
   static std::optional<std::string>
-  errors();  // Errors which occurred during path scanning - essentially a list
-             // of OXPs whose requires.plist is bad. nullopt when there are
-             // none.
+  // Errors which occurred during path scanning - essentially a list of OXPs
+  // whose requires.plist is bad. nullopt when there are none.
+  errors();
 
   // Clear ResourceManager-internal caches (not those handled by OOCacheManager)
   static void clearCaches();
 
-  static std::shared_ptr<OOSystemDescriptionManager>
+  static std::shared_ptr<oo::SystemDescriptionManager>
   systemDescriptionManager();  // a new manager
   static oo::PList shaderBindingTypesDictionary();
   // nullopt when not found (was nil); folderName nullopt where nil was passed.
@@ -133,14 +134,14 @@ class ResourceManager {
   static std::optional<std::string> pathForFileNamed(
       const std::string& fileName, const std::optional<std::string>& folderName,
       bool useCache);
-  static std::shared_ptr<OOMusic> ooMusicNamed(
+  static std::shared_ptr<oo::Music> ooMusicNamed(
       const std::string& fileName,
-      const std::optional<std::string>&
-          folderName);  // a new music each call (not cached); null when none
-  static OOSound* ooSoundNamed(
+      // a new music each call (not cached); null when none
+      const std::optional<std::string>& folderName);
+  static oo::Sound* ooSoundNamed(
       const std::string& fileName,
-      const std::optional<std::string>&
-          folderName);  // borrowed: the cache keeps it (was autoreleased)
+      // borrowed: the cache keeps it (was autoreleased)
+      const std::optional<std::string>& folderName);
   // nullopt when no file was found (was nil); folderName nullopt where nil was
   // passed.
   static std::optional<std::string> stringFromFilesNamed(
@@ -177,7 +178,7 @@ class ResourceManager {
       bool mergeFiles);
   static oo::PList dictionaryFromFilesNamed(
       const std::string& fileName, const std::optional<std::string>& folderName,
-      OOResourceMergeMode mergeMode, bool cache);
+      oo::ResourceMergeMode mergeMode, bool cache);
   static oo::PList arrayFromFilesNamed(
       const std::string& fileName, const std::optional<std::string>& folderName,
       bool mergeFiles);
@@ -195,8 +196,8 @@ class ResourceManager {
   // These have special merging rules.
   static oo::PList logControlDictionary();
   static oo::PList
-  roleCategoriesDictionary();  // category -> array of its roles, each once (a
-                               // set), in first-seen order
+  // category -> array of its roles, each once (a set), in first-seen order
+  roleCategoriesDictionary();
 
   // compatibility checks (a manifest or relation is a Dict; title is nullopt
   // where nil was passed)
@@ -216,21 +217,21 @@ class ResourceManager {
   static void logPaths();
   static void preloadFileLists();
   static void preloadFileListFromOXZ(const std::string& path,
-                                     const std::vector<std::string>& folders);
-  static void preloadFileListFromFolder(
-      const std::string& path, const std::vector<std::string>& folders);
+                                     std::span<const std::string> folders);
+  static void preloadFileListFromFolder(const std::string& path,
+                                        std::span<const std::string> folders);
   static void preloadFilePathFor(const std::string& fileName,
                                  const std::string& subFolder,
                                  const std::string& path);
-  static OOSound* retrieveFileNamed(
+  static oo::Sound* retrieveFileNamed(
       const std::string& fileName, const std::optional<std::string>& folderName,
-      std::map<std::string, std::shared_ptr<OOSound>, std::less<>>* ioCache,
+      std::map<std::string, std::shared_ptr<oo::Sound>, std::less<>>* ioCache,
       std::optional<std::string> key,
-      bool useCache);  // the class was always OOSound; borrowed: the cache
-                       // keeps it
+      // the class was always OOSound; borrowed: the cache keeps it
+      bool useCache);
   static bool directoryExists(const std::string& inPath, bool inCreate);
   static bool checkCacheUpToDateForPaths(
-      const std::vector<std::string>& searchPaths);
+      std::span<const std::string> searchPaths);
   static void mergeRoleCategories(const oo::PList& catData,
                                   oo::PList& categories);
   static void checkOXPMessagesInPath(const std::string& path);

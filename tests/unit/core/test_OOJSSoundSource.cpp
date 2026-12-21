@@ -16,18 +16,19 @@
 	Run: tests/run.sh unit
 */
 
-#include "OOFoundation.h"
+#include <gtest/gtest.h>
+
+#include "Foundation.h"
 #include "OOJSEngineCore.h"
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
 
 
-#include "OOSoundSource.h"
+#include "SoundSource.h"
 #include "OOJSPrivateObject.h"
 #include "OOJSSoundSource.h"
 
-#include "oo_test.hpp"
 
 #include <cmath>
 #include <cstdarg>
@@ -40,14 +41,14 @@
 
 // The sound: an object the binding hands on (the root's members its vtable names; OOALSound.mm is
 // not linked). A C++ stand-in.
-OOSound::OOSound()  {}
-std::optional<std::string> OOSound::name()  { return std::nullopt; }
-ALuint OOSound::soundBuffer()  { return 0; }
-bool OOSound::soundIncomplete()  { return false; }
-void OOSound::rewind()  {}
-std::optional<std::string> OOSound::descriptionComponents() const  { return std::nullopt; }
+oo::Sound::Sound()  {}
+std::optional<std::string> oo::Sound::name()  { return std::nullopt; }
+ALuint oo::Sound::soundBuffer()  { return 0; }
+bool oo::Sound::soundIncomplete()  { return false; }
+void oo::Sound::rewind()  {}
+std::optional<std::string> oo::Sound::descriptionComponents() const  { return std::nullopt; }
 
-class TestSound final : public OOSound
+class TestSound final : public oo::Sound
 {
 public:
 	std::string _name;
@@ -61,7 +62,7 @@ public:
 */
 struct SourceRecord
 {
-	std::shared_ptr<OOSound> _sound;
+	std::shared_ptr<oo::Sound> _sound;
 	bool _loop = false;
 	uint8_t _repeatCount = 0;
 	bool _playing = false;
@@ -74,34 +75,39 @@ struct SourceRecord
 };
 
 namespace {
-std::map<const OOSoundSource *, SourceRecord> sRecords;
+std::map<const oo::SoundSource *, SourceRecord> sRecords;
 } // namespace
 
-OOSoundSource::OOSoundSource()  { sRecords[this]; }
-OOSoundSource::~OOSoundSource()  { sRecords.erase(this); }
-void OOSoundSource::channel(OOSoundChannel *, OOSound *)  {}
-std::optional<std::string> OOSoundSource::descriptionComponents() const  { return std::nullopt; }
+oo::SoundSource::SoundSource()  { sRecords[this]; }
+namespace oo {
 
-OOSound *OOSoundSource::sound()  { return sRecords[this]._sound.get(); }
-void OOSoundSource::setSound(OOSound *inSound)  { sRecords[this]._sound = oo::share(inSound); }
-bool OOSoundSource::loop()  { return sRecords[this]._loop; }
-void OOSoundSource::setLoop(bool inLoop)  { sRecords[this]._loop = inLoop; }
-uint8_t OOSoundSource::repeatCount()  { return sRecords[this]._repeatCount; }
-void OOSoundSource::setRepeatCount(uint8_t inCount)  { sRecords[this]._repeatCount = inCount; }
-bool OOSoundSource::isPlaying()  { return sRecords[this]._playing; }
-void OOSoundSource::play()  { sRecords[this]._plays++; sRecords[this]._playing = true; }
-void OOSoundSource::playOrRepeat()  { sRecords[this]._playOrRepeats++; sRecords[this]._playing = true; }
-void OOSoundSource::stop()  { sRecords[this]._stops++; sRecords[this]._playing = false; }
-void OOSoundSource::setPositional(bool inPositional)  { sRecords[this]._positional = inPositional; }
-bool OOSoundSource::positional()  { return sRecords[this]._positional; }
-void OOSoundSource::setPosition(Vector inPosition)  { sRecords[this]._position = inPosition; }
-Vector OOSoundSource::position()  { return sRecords[this]._position; }
-void OOSoundSource::setGain(float gain)  { sRecords[this]._gain = gain; }
+SoundSource::~SoundSource()  { sRecords.erase(this); }
 
-float OOSoundSource::gain()
+}  // namespace oo
+
+void oo::SoundSource::channel(oo::SoundChannel *, oo::Sound *)  {}
+std::optional<std::string> oo::SoundSource::descriptionComponents() const  { return std::nullopt; }
+
+oo::Sound *oo::SoundSource::sound()  { return sRecords[this]._sound.get(); }
+void oo::SoundSource::setSound(oo::Sound *inSound)  { sRecords[this]._sound = oo::share(inSound); }
+bool oo::SoundSource::loop()  { return sRecords[this]._loop; }
+void oo::SoundSource::setLoop(bool inLoop)  { sRecords[this]._loop = inLoop; }
+uint8_t oo::SoundSource::repeatCount()  { return sRecords[this]._repeatCount; }
+void oo::SoundSource::setRepeatCount(uint8_t inCount)  { sRecords[this]._repeatCount = inCount; }
+bool oo::SoundSource::isPlaying()  { return sRecords[this]._playing; }
+void oo::SoundSource::play()  { sRecords[this]._plays++; sRecords[this]._playing = true; }
+void oo::SoundSource::playOrRepeat()  { sRecords[this]._playOrRepeats++; sRecords[this]._playing = true; }
+void oo::SoundSource::stop()  { sRecords[this]._stops++; sRecords[this]._playing = false; }
+void oo::SoundSource::setPositional(bool inPositional)  { sRecords[this]._positional = inPositional; }
+bool oo::SoundSource::positional()  { return sRecords[this]._positional; }
+void oo::SoundSource::setPosition(Vector inPosition)  { sRecords[this]._position = inPosition; }
+Vector oo::SoundSource::position()  { return sRecords[this]._position; }
+void oo::SoundSource::setGain(float gain)  { sRecords[this]._gain = gain; }
+
+float oo::SoundSource::gain()
 {
 	const float gain = sRecords[this]._gain;
-	if (gain == 0.99f)  OORaiseException(OOInvalidArgumentException, "gain %s", "boom");
+	if (gain == 0.99f)  oo::RaiseException(oo::InvalidArgumentException, "gain %s", "boom");
 	if (gain == 0.98f)  throw std::runtime_error("cxx boom");
 	return gain;
 }
@@ -232,19 +238,18 @@ bool VectorToJSValue(JSContext *context, Vector vector, JSValue *outValue)
 }
 
 
-bool JSValueToVector(JSContext *context, JSValueConst value, Vector *outVector)
+std::optional<Vector> JSValueToVector(JSContext *context, JSValueConst value)
 {
 	double v[3] = {};
-	if (!JS_IsArray(value))  return false;
+	if (!JS_IsArray(value))  return std::nullopt;
 	for (std::uint32_t i = 0; i < 3; i++)
 	{
 		JSValue element = JS_GetPropertyUint32(context, value, i);
 		const bool ok = !JS_IsException(element) && JS_ToFloat64(context, &v[i], element) == 0;
 		JS_FreeValue(context, element);
-		if (!ok)  return false;
+		if (!ok)  return std::nullopt;
 	}
-	*outVector = make_vector(v[0], v[1], v[2]);
-	return true;
+	return make_vector(v[0], v[1], v[2]);
 }
 
 
@@ -261,7 +266,7 @@ void OOJSResumeTimeLimiter(void)  { sLimiterPauses--; }
 
 // A sound's JS value, as the Sound binding gives it (owned by the caller): a JS Sound holding the
 // sound (OOJSSound.mm is not linked); null for none.
-JSValue OOJSSoundJSValueInContext(OOSound *sound, JSContext *context)
+JSValue OOJSSoundJSValueInContext(oo::Sound *sound, JSContext *context)
 {
 	if (sound == nullptr)  return JS_NULL;
 	JSValue object = JS_NewObjectClass(context, static_cast<int>(sFakeSoundClassID));
@@ -280,10 +285,10 @@ JSValue OOJSSoundJSValueInContext(OOSound *sound, JSContext *context)
 
 
 // A JS Sound's sound, or null for anything else (a name is not looked up here).
-OOSound *SoundFromJSValue(JSContext *, JSValueConst value)
+oo::Sound *SoundFromJSValue(JSContext *, JSValueConst value)
 {
 	if (!JS_IsObject(value) || JS_GetClassID(value) != sFakeSoundClassID)  return nullptr;
-	return static_cast<OOSound *>(JS_GetOpaque(value, sFakeSoundClassID));
+	return static_cast<oo::Sound *>(JS_GetOpaque(value, sFakeSoundClassID));
 }
 
 
@@ -333,7 +338,7 @@ namespace {
 JSRuntime *sRuntime;
 JSContext *sContext;
 JSValue sGlobal = JS_UNDEFINED;	// owned for the life of the test
-OOSoundSource *sSourceObject = nullptr;	// the source the tests ask through `source`
+oo::SoundSource *sSourceObject = nullptr;	// the source the tests ask through `source`
 SourceRecord *sSource = nullptr;		// what it was asked
 TestSound *sSound = nullptr;
 
@@ -359,7 +364,7 @@ void SetUpContext()
 
 	sSound = (*new std::shared_ptr<TestSound>(oo::makeShared<TestSound>())).get();	// kept for the life of the test
 	sSound->_name = "ping";
-	sSourceObject = (*new std::shared_ptr<OOSoundSource>(oo::makeShared<OOSoundSource>())).get();	// kept for the life of the test
+	sSourceObject = (*new std::shared_ptr<oo::SoundSource>(oo::makeShared<oo::SoundSource>())).get();	// kept for the life of the test
 	sSource = &sRecords[sSourceObject];
 	sSource->_sound = oo::share(sSound);
 	sSource->_repeatCount = 1;
@@ -394,34 +399,34 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSSoundSource, registration)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("typeof SoundSource", "function");
-	OO_CHECK_EQ(sConverters.size(), 1u);
-	OO_CHECK(OOJSSoundSourceJSClassName() == std::optional<std::string>("SoundSource"));
+	EXPECT_EQ(sConverters.size(), 1u);
+	EXPECT_TRUE(OOJSSoundSourceJSClassName() == std::optional<std::string>("SoundSource"));
 	// -oo_jsValueInContext: makes a new SoundSource object each time, holding the source retained.
 	const long before = sSourceObject->weak_from_this().use_count();
 	JSValue a = OOJSSoundSourceJSValueInContext(sSourceObject, sContext);
 	JSValue b = OOJSSoundSourceJSValueInContext(sSourceObject, sContext);
-	OO_CHECK(JS_IsObject(a) && JS_IsObject(b) && JS_VALUE_GET_PTR(a) != JS_VALUE_GET_PTR(b));
+	EXPECT_TRUE(JS_IsObject(a) && JS_IsObject(b) && JS_VALUE_GET_PTR(a) != JS_VALUE_GET_PTR(b));
 	JS_FreeValue(sContext, b);	// the stand-in finalizer keeps its holder
 	Define("sourceA", a);	// the slot's holder holds the source: the object answers its record
 	OO_CHECK_EVAL("sourceA.volume", "0.5");
-	OO_CHECK_EQ(sSourceObject->weak_from_this().use_count(), before + 2);
+	EXPECT_EQ(sSourceObject->weak_from_this().use_count(), before + 2);
 	OO_CHECK_EVAL("source instanceof SoundSource", "true");
 	OO_CHECK_EVAL("String(source)", "[SoundSource]");
 }
 
 
-OO_TEST(construction)
+TEST(OOJSSoundSource, construction)
 {
 	OO_CHECK_EVAL("new SoundSource() instanceof SoundSource", "true");
 	OO_CHECK_EVAL("new SoundSource().volume", "0");
@@ -430,7 +435,7 @@ OO_TEST(construction)
 }
 
 
-OO_TEST(properties)
+TEST(OOJSSoundSource, properties)
 {
 	OO_CHECK_EVAL("source.isPlaying", "false");
 	OO_CHECK_EVAL("source.loop", "false");
@@ -443,7 +448,7 @@ OO_TEST(properties)
 }
 
 
-OO_TEST(setters)
+TEST(OOJSSoundSource, setters)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("(function () { source.loop = 1; return source.loop; })()", "true");
@@ -456,42 +461,42 @@ OO_TEST(setters)
 	OO_CHECK_EVAL("(function () { source.volume = 3; return source.volume; })()", "1");
 	OO_CHECK_EVAL("(function () { source.volume = -3; return source.volume; })()", "0");
 	OO_CHECK_EVAL("(function () { source.sound = null; return source.sound; })()", "null");
-	OO_CHECK(sSource->_sound == nullptr);
+	EXPECT_TRUE(sSource->_sound == nullptr);
 	OO_CHECK_EVAL("(function () { source.sound = aSound; return source.sound === null; })()", "false");
-	OO_CHECK(sSource->_sound.get() == sSound);
+	EXPECT_TRUE(sSource->_sound.get() == sSound);
 	sSource->_gain = 0.5f;
 }
 
 
-OO_TEST(methods)
+TEST(OOJSSoundSource, methods)
 {
 	SetUpContext();
 	sSource->_repeatCount = 1;
 	int plays = sSource->_plays;
 	OO_CHECK_EVAL("source.play()", "undefined");
-	OO_CHECK_EQ(sSource->_plays, plays + 1);
-	OO_CHECK_EQ(static_cast<int>(sSource->_repeatCount), 1);
+	EXPECT_EQ(sSource->_plays, plays + 1);
+	EXPECT_EQ(static_cast<int>(sSource->_repeatCount), 1);
 	OO_CHECK_EVAL("source.play(3)", "undefined");
-	OO_CHECK_EQ(static_cast<int>(sSource->_repeatCount), 3);
+	EXPECT_EQ(static_cast<int>(sSource->_repeatCount), 3);
 	OO_CHECK_EVAL("source.play(1000)", "undefined");
-	OO_CHECK_EQ(static_cast<int>(sSource->_repeatCount), 100);
+	EXPECT_EQ(static_cast<int>(sSource->_repeatCount), 100);
 	OO_CHECK_EVAL("source.play(0)", "undefined");	// not positive: the count is left alone
-	OO_CHECK_EQ(static_cast<int>(sSource->_repeatCount), 100);
+	EXPECT_EQ(static_cast<int>(sSource->_repeatCount), 100);
 	OO_CHECK_EVAL("source.play(undefined)", "undefined");
-	OO_CHECK_EQ(sSource->_plays, plays + 5);
+	EXPECT_EQ(sSource->_plays, plays + 5);
 	OO_CHECK_EVAL("source.play({ valueOf: function () { throw new Error('no count'); } })", "threw: bad arguments: SoundSource.play (1): ; expected integer count or no argument");
 	OO_CHECK_EVAL("source.isPlaying", "true");
 	OO_CHECK_EVAL("source.stop()", "undefined");
 	OO_CHECK_EVAL("source.isPlaying", "false");
 	int repeats = sSource->_playOrRepeats;
 	OO_CHECK_EVAL("source.playOrRepeat()", "undefined");
-	OO_CHECK_EQ(sSource->_playOrRepeats, repeats + 1);
+	EXPECT_EQ(sSource->_playOrRepeats, repeats + 1);
 	OO_CHECK_EVAL("SoundSource.prototype.stop.call({})", "threw: Native method expected SoundSource, got [object Object].");
-	OO_CHECK_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSSoundSource, nativeExceptions)
 {
 	SetUpContext();
 	// The property getter is a native (OOJS_NATIVE_ENTER): a raise from the source is a JS error,
@@ -502,9 +507,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("source.volume", "threw: Native exception: cxx boom");
 	sSource->_gain = 0.5f;
 	OO_CHECK_EVAL("source.volume", "0.5");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

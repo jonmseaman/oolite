@@ -138,8 +138,9 @@ inline bool isStrictUtf8(std::string_view s) noexcept {
     } else if (b >= 0xF0 && b <= 0xF4) {
       len = 4;
       c = b & 0x07u;
-    } else
+    } else {
       return false;
+    }
     if (i + len > n) return false;
     for (std::size_t k = 1; k < len; ++k) {
       if ((p[i + k] & 0xC0) != 0x80) return false;
@@ -167,10 +168,8 @@ inline std::string charsetForXml(std::string_view xml) {
   if ((ptr[0] == 0xFE && ptr[1] == 0xFF) || (ptr[0] == 0xFF && ptr[1] == 0xFE))
     return "utf-16";
   if (ptr[0] == 0xEF && ptr[1] == 0xBB && ptr[2] == 0xBF) return "utf-8";
-  if (ptr[0] == 0 ||
-      ptr[1] ==
-          0)  // GNUstep's two- and four-byte patterns all have one of these
-  {
+  if (ptr[0] == 0 || ptr[1] == 0) {
+    // GNUstep's two- and four-byte patterns all have one of these
     const bool four =
         (ptr[0] == 0 && ptr[1] == 0) || (ptr[2] == 0 && ptr[3] == 0);
     return four ? "ucs-4" : "utf-16";
@@ -236,13 +235,15 @@ inline std::optional<std::string> xmlDataAsUtf8(std::string_view data) {
   const bool ascii = charset == "us-ascii" || charset == "ascii";
   bool decodes = !latin1 && isStrictUtf8(data);
   if (decodes && ascii) {
-    for (unsigned char b : data)
-      decodes = decodes && b < 0x80;  // NSASCIIStringEncoding
+    for (const char bChar : data)
+      decodes = decodes && static_cast<unsigned char>(bChar) <
+                               0x80;  // NSASCIIStringEncoding
   }
   if (decodes) return std::string(data);
   std::string out;
   out.reserve(data.size() + data.size() / 8);
-  for (unsigned char b : data) {
+  for (const char bChar : data) {
+    const auto b = static_cast<unsigned char>(bChar);
     if (b < 0x80) {
       out += static_cast<char>(b);
     } else {
@@ -258,7 +259,7 @@ inline std::optional<std::string> xmlDataAsUtf8(std::string_view data) {
 inline Data decodeMimeBase64(std::string_view source) {
   std::vector<std::uint8_t> out;
   if (source.empty()) return Data();
-  long length = static_cast<long>(source.size());
+  std::ptrdiff_t length = static_cast<std::ptrdiff_t>(source.size());
   unsigned char buf[4] = {0, 0, 0, 0};
   unsigned char group[3];
   unsigned pos = 0;
@@ -269,20 +270,21 @@ inline Data decodeMimeBase64(std::string_view source) {
                                       ((in[2] & 0x3C) >> 2));
     o[2] = static_cast<unsigned char>(((in[2] & 0x03) << 6) | (in[3] & 0x3F));
   };
-  for (unsigned char uc : source) {
+  for (const char ucChar : source) {
+    const auto uc = static_cast<unsigned char>(ucChar);
     if (uc == '\0') break;
     int c = uc;
-    if (c >= 'A' && c <= 'Z')
+    if (c >= 'A' && c <= 'Z') {
       c -= 'A';
-    else if (c >= 'a' && c <= 'z')
+    } else if (c >= 'a' && c <= 'z') {
       c = c - 'a' + 26;
-    else if (c >= '0' && c <= '9')
+    } else if (c >= '0' && c <= '9') {
       c = c - '0' + 52;
-    else if (c == '/' || c == '_')
+    } else if (c == '/' || c == '_') {
       c = 63;
-    else if (c == '+' || c == '-')
+    } else if (c == '+' || c == '-') {
       c = 62;
-    else if (c == '=') {
+    } else if (c == '=') {
       c = -1;
       pad++;
     } else {
@@ -368,8 +370,8 @@ class XMLPListReader {
     while (!abort_) {
       if (c == '<' || c == kEOF || c == '&') {
         if (c == '<') ignorable_ = true;
-        if (cp_ - vp > 1)  // push out any characters collected so far
-        {
+        if (cp_ - vp > 1) {
+          // push out any characters collected so far
           std::size_t p = cp_ - 1;
           if (ignorable_) {
             if (whitespace_)
@@ -431,8 +433,8 @@ class XMLPListReader {
         cp_ += 8;
         while (cp_ + 3 < cend_ && std::memcmp(bytes_ + cp_, "]]>", 3) != 0)
           cp_++;
-        cp_ += 3;  // the CDATA text is not delivered: GSXMLPListParser has no
-                   // foundCDATA
+        // the CDATA text is not delivered: GSXMLPListParser has no foundCDATA
+        cp_ += 3;
         vp = cp_;
         c = cget();
         continue;
@@ -450,17 +452,19 @@ class XMLPListReader {
       while (c != kEOF && !isCSpace(c) && c != '>' && c != '/' && c != '?')
         c = cget();
       const bool closing = byteAt(tp) == '/';
-      const long tagStart = static_cast<long>(closing ? tp + 1 : tp);
-      const long tagLen = static_cast<long>(cp_) - tagStart - 1;
+      const std::ptrdiff_t tagStart =
+          static_cast<std::ptrdiff_t>(closing ? tp + 1 : tp);
+      const std::ptrdiff_t tagLen =
+          static_cast<std::ptrdiff_t>(cp_) - tagStart - 1;
       if (tagLen < 0) return fail();  // "invalid character in tag"
       const std::string_view rawTag(
           reinterpret_cast<const char*>(bytes_) + tagStart,
           static_cast<std::size_t>(tagLen));
       if (!isStrictUtf8(rawTag))
-        return fail();  // cut at the end of the data: "invalid character in
-                        // tag"
-      const std::string tag(
-          utf8WithoutLeadingBOM(rawTag));  // NewUTF8STR() drops a leading BOM
+        // cut at the end of the data: "invalid character in tag"
+        return fail();
+      // NewUTF8STR() drops a leading BOM
+      const std::string tag(utf8WithoutLeadingBOM(rawTag));
 
       while (isCSpace(c)) c = cget();
       while (c != kEOF) {
@@ -508,7 +512,9 @@ class XMLPListReader {
   static constexpr int kEOF = -1;
 
   int cget() { return cp_ < cend_ ? bytes_[cp_++] : kEOF; }
+
   int byteAt(std::size_t i) const { return i < cend_ ? bytes_[i] : kEOF; }
+
   bool fail() {
     abort_ = true;
     return false;
@@ -612,8 +618,9 @@ class XMLPListReader {
         if (c == '&') containsEntity = true;
         c = cget();
       }
-      cp_--;  // back to the terminating character (one further at kEOF, as
-              // GNUstep does)
+      // back to the terminating character (one further at kEOF, as GNUstep
+      // does)
+      cp_--;
       len = cp_ - ap;
     }
     if (!isStrictUtf8(std::string_view(
@@ -654,8 +661,8 @@ class XMLPListReader {
     while (c != kEOF && !isCSpace(c) && c != '>') c = cget();
     const std::string_view rawDecl(reinterpret_cast<const char*>(bytes_) + tp,
                                    cp_ - tp - 1);
-    const std::string decl(
-        utf8WithoutLeadingBOM(rawDecl));  // NewUTF8STR() drops a leading BOM
+    // NewUTF8STR() drops a leading BOM
+    const std::string decl(utf8WithoutLeadingBOM(rawDecl));
     // Each word is a NewUTF8STR(): one cut at the end of the data can end
     // inside a character, and GNUstep then fails with "invalid character in
     // declaration[ name/attr/type]".
@@ -800,9 +807,10 @@ class XMLPListReader {
       value_.clear();
       return;
     } else if (name == "data") {
-      for (unsigned char ch : value_) {
-        if (ch >= 0x80)  // -dataUsingEncoding:NSASCIIStringEncoding is nil
-        {
+      for (const char chChar : value_) {
+        const auto ch = static_cast<unsigned char>(chChar);
+        if (ch >= 0x80) {
+          // -dataUsingEncoding:NSASCIIStringEncoding is nil
           abort_ = true;
           return;
         }
@@ -832,12 +840,12 @@ class XMLPListReader {
     } else if (name == "string") {
       item = PList(unescapeXMLPListString(value_));
     } else if (name == "integer") {
-      const long long v =
-          std::strtoll(value_.c_str(), nullptr, 10);  // -longLongValue
+      // -longLongValue
+      const std::int64_t v = std::strtoll(value_.c_str(), nullptr, 10);
       if (!value_.empty() && value_[0] == '-')
         item = PList::signedInteger(v);
       else
-        item = PList::unsignedInteger(static_cast<unsigned long long>(v));
+        item = PList::unsignedInteger(static_cast<std::uint64_t>(v));
     } else if (name == "real") {
       item = PList(std::strtod(value_.c_str(), nullptr));
     } else if (name == "true") {

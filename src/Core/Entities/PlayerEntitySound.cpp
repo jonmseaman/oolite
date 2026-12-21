@@ -24,10 +24,16 @@ MA 02110-1301, USA.
 
 #include "PlayerEntitySound.h"
 
-#include "OOCallByName.h"  // oo::ScheduleEntityCall
-#include "OOEquipmentType.h"
-#include "OOSoundSourcePool.h"
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "CallByName.h"  // oo::ScheduleEntityCall
+#include "EquipmentType.h"
 #include "ResourceManager.h"
+#include "SoundSourcePool.h"
 #include "Universe.h"
 #include "oofnd/String.hpp"
 
@@ -45,10 +51,11 @@ namespace {
 // mixer and the logger are gone by then), as the statics' references before
 // were never given up at exit either.
 struct PlayerSounds {
-  std::shared_ptr<OOSoundSourcePool> warningPool, weaponPool, damagePool,
+  std::shared_ptr<oo::SoundSourcePool> warningPool, weaponPool, damagePool,
       miscPool, buySellPool;
-  std::shared_ptr<::OOSoundSource> hyperspace, interfaceBeep, ecm, breakPattern;
-  std::shared_ptr<::OOSoundSource> afterburner[2];
+  std::shared_ptr<::oo::SoundSource> hyperspace, interfaceBeep, ecm,
+      breakPattern;
+  std::shared_ptr<::oo::SoundSource> afterburner[2];
 };
 
 PlayerSounds& Sounds() {
@@ -60,29 +67,36 @@ PlayerSounds& Sounds() {
 // Each pool static shares its pool until ReleasePool. A message to a nil pool
 // did nothing, so each play checks for none.
 namespace {
-void ReleasePool(std::shared_ptr<OOSoundSourcePool>& pool) { pool.reset(); }
+void ReleasePool(std::shared_ptr<oo::SoundSourcePool>& pool) { pool.reset(); }
 
 // Each source static owns its source until ReleaseSource. A message to a nil
 // source did nothing and -isPlaying answered NO, so each use checks for none.
-std::shared_ptr<::OOSoundSource> NewSource(::OOSound* sound = nullptr) {
-  return oo::makeShared<::OOSoundSource>(sound);
+std::shared_ptr<::oo::SoundSource> NewSource(::oo::Sound* sound = nullptr) {
+  return oo::makeShared<::oo::SoundSource>(sound);
 }
 
-void ReleaseSource(std::shared_ptr<::OOSoundSource>& source) { source.reset(); }
+void ReleaseSource(std::shared_ptr<::oo::SoundSource>& source) {
+  source.reset();
+}
 
-bool IsPlaying(const std::shared_ptr<::OOSoundSource>& source) {
+bool IsPlaying(const std::shared_ptr<::oo::SoundSource>& source) {
   return source != nullptr && source->isPlaying();
 }
 }  // namespace
 
 // Weapon identifier -> sound key (empty: no sound key, as @"" was).
-using OOWeaponSoundMap = std::map<std::string, std::string, std::less<>>;
+namespace oo {
+
+using WeaponSoundMap = std::map<std::string, std::string, std::less<>>;
+
+}  // namespace oo
+
 namespace {
-OOWeaponSoundMap weaponShotMiss;
-OOWeaponSoundMap weaponShotHit;
-OOWeaponSoundMap weaponShieldHit;
-OOWeaponSoundMap weaponUnshieldedHit;
-OOWeaponSoundMap weaponLaunched;
+oo::WeaponSoundMap weaponShotMiss;
+oo::WeaponSoundMap weaponShotHit;
+oo::WeaponSoundMap weaponShieldHit;
+oo::WeaponSoundMap weaponUnshieldedHit;
+oo::WeaponSoundMap weaponLaunched;
 }  // namespace
 
 static const Vector kInterfaceBeepPosition = {0.0f, -0.2f, 0.5f};
@@ -98,7 +112,7 @@ namespace {
 
 // The sound key for a weapon, or fallback when the weapon has none (the
 // dictionary lookup gave nil).
-std::string WeaponSoundKey(const OOWeaponSoundMap& sounds,
+std::string WeaponSoundKey(const oo::WeaponSoundMap& sounds,
                            const std::string& weaponIdentifier,
                            const std::string& fallback) {
   const auto found = sounds.find(weaponIdentifier);
@@ -123,20 +137,21 @@ void PlayerEntity::setUpSound() {
   Sounds().hyperspace->setPosition(kWitchspacePosition);
 
   Sounds().buySellPool =
-      OOSoundSourcePool::poolWithCount(kBuySellSourcePoolSize, 0.0);
+      oo::SoundSourcePool::poolWithCount(kBuySellSourcePoolSize, 0.0);
   Sounds().warningPool =
-      OOSoundSourcePool::poolWithCount(kWarningPoolSize, 0.0);
-  Sounds().weaponPool = OOSoundSourcePool::poolWithCount(kWeaponPoolSize, 0.0);
-  Sounds().damagePool = OOSoundSourcePool::poolWithCount(
-      kDamagePoolSize, 0.1);  // Repeat time limit is to avoid playing a scrape
-                              // sound every frame on glancing scrapes. This
-                              // does limit the number of laser hits that can
-                              // be played in a furrball, though; maybe lasers
-                              // and scrapes should use different pools.
-  Sounds().miscPool = OOSoundSourcePool::poolWithCount(kMiscPoolSize, 0.0);
+      oo::SoundSourcePool::poolWithCount(kWarningPoolSize, 0.0);
+  Sounds().weaponPool =
+      oo::SoundSourcePool::poolWithCount(kWeaponPoolSize, 0.0);
+  // Repeat time limit is to avoid playing a scrape sound every frame on
+  // glancing scrapes. This does limit the number of laser hits that can be
+  // played in a furrball, though; maybe lasers and scrapes should use different
+  // pools.
+  Sounds().damagePool =
+      oo::SoundSourcePool::poolWithCount(kDamagePoolSize, 0.1);
+  Sounds().miscPool = oo::SoundSourcePool::poolWithCount(kMiscPoolSize, 0.0);
 
   // Two sources with the same sound are used to simulate looping.
-  ::OOSound* afterburnerSound =
+  ::oo::Sound* afterburnerSound =
       ResourceManager::ooSoundNamed("afterburner1.ogg", std::string("Sounds"));
   Sounds().afterburner[0] = NewSource(afterburnerSound);
   Sounds().afterburner[0]->setPosition(kAfterburner1Position);
@@ -148,11 +163,11 @@ void PlayerEntity::setUpSound() {
 // weapons/missiles/mines defined.
 
 void PlayerEntity::setUpWeaponSounds() {
-  OOWeaponSoundMap shotMissSounds;
-  OOWeaponSoundMap shotHitSounds;
-  OOWeaponSoundMap shieldHitSounds;
-  OOWeaponSoundMap unshieldedHitSounds;
-  OOWeaponSoundMap weaponLaunchedSounds;
+  oo::WeaponSoundMap shotMissSounds;
+  oo::WeaponSoundMap shotHitSounds;
+  oo::WeaponSoundMap shieldHitSounds;
+  oo::WeaponSoundMap unshieldedHitSounds;
+  oo::WeaponSoundMap weaponLaunchedSounds;
 
   // special case: turrets aren't defined with a "EQ_WEAPON" prefix, and plasma
   // shots don't have a matching equipment item, so add a unique entry here.
@@ -164,16 +179,16 @@ void PlayerEntity::setUpWeaponSounds() {
   // grab a local copy of the sound identifiers for weapons to make the process
   // of looking up a sound ref as fast as possible a missing sound identifier is
   // stored as an empty key
-  auto assignSound = [](OOWeaponSoundMap& sounds, ::OOEquipmentType* eqType,
+  auto assignSound = [](oo::WeaponSoundMap& sounds, ::oo::EquipmentType* eqType,
                         std::string soundName) {
     sounds[(eqType != nullptr ? eqType->identifier()
                               : std::optional<std::string>())
                .value_or("")] = std::move(soundName);
   };
 
-  for (const std::shared_ptr<::OOEquipmentType>& eqTypeRef :
-       OOEquipmentType::allEquipmentTypes()) {
-    ::OOEquipmentType* eqType = eqTypeRef.get();
+  for (const std::shared_ptr<::oo::EquipmentType>& eqTypeRef :
+       oo::EquipmentType::allEquipmentTypes()) {
+    ::oo::EquipmentType* eqType = eqTypeRef.get();
     if (oo::str::hasPrefix((eqType != nullptr ? eqType->identifier()
                                               : std::optional<std::string>())
                                .value_or(""),
@@ -242,12 +257,12 @@ void PlayerEntity::destroySound() {
 
 void PlayerEntity::playInterfaceBeep(const std::string& beepKey) {
 #if OOLITE_WINDOWS
-  if (status() == OOEntityStatus::kStartGame) {
+  if (status() == oo::EntityStatus::kStartGame) {
     return;
   }
 #endif
   if (Sounds().interfaceBeep != nullptr)
-    Sounds().interfaceBeep->playOOSound(OOSoundWithCustomSoundKey(beepKey));
+    Sounds().interfaceBeep->playOOSound(oo::SoundWithCustomSoundKey(beepKey));
 }
 
 bool PlayerEntity::isBeeping() { return IsPlaying(Sounds().interfaceBeep); }
@@ -389,7 +404,7 @@ void PlayerEntity::playChangedOption() {
   playInterfaceBeep("[changed-option]");
 }
 
-void PlayerEntity::updateFuelScoopSoundWithInterval(OOTimeDelta delta_t) {
+void PlayerEntity::updateFuelScoopSoundWithInterval(oo::TimeDelta delta_t) {
   static double scoopSoundPlayTime = 0.0;
   scoopSoundPlayTime -= delta_t;
   if (scoopSoundPlayTime < 0.0) {
@@ -398,8 +413,9 @@ void PlayerEntity::updateFuelScoopSoundWithInterval(OOTimeDelta delta_t) {
        * interface beep position */
       playInterfaceBeep("[scoop]");
       scoopSoundPlayTime = 0.5;
-    } else
+    } else {
       scoopSoundPlayTime = 0.0;
+    }
   }
   if (!scoopOverride) {
     scoopSoundPlayTime = 0.0;
@@ -413,8 +429,8 @@ void PlayerEntity::updateFuelScoopSoundWithInterval(OOTimeDelta delta_t) {
 void PlayerEntity::updateAfterburnerSound() {
   static uint8_t which = 0;
 
-  if (!afterburner_engaged)  // end the loop cycle
-  {
+  if (!afterburner_engaged) {
+    // end the loop cycle
     afterburnerSoundLooping = false;
   }
 
@@ -480,45 +496,45 @@ void PlayerEntity::playCantBuyShip() {
 }
 
 void PlayerEntity::playStandardHyperspace() {
-  OOSoundSourcePlayCustomSoundWithKey(Sounds().hyperspace.get(),
-                                      "[hyperspace-countdown-begun]");
+  oo::SoundSourcePlayCustomSoundWithKey(Sounds().hyperspace.get(),
+                                        "[hyperspace-countdown-begun]");
 }
 
 void PlayerEntity::playGalacticHyperspace() {
-  OOSoundSourcePlayCustomSoundWithKey(Sounds().hyperspace.get(),
-                                      "[galactic-hyperspace-countdown-begun]");
+  oo::SoundSourcePlayCustomSoundWithKey(
+      Sounds().hyperspace.get(), "[galactic-hyperspace-countdown-begun]");
 }
 
 void PlayerEntity::playHyperspaceAborted() {
-  OOSoundSourcePlayCustomSoundWithKey(Sounds().hyperspace.get(),
-                                      "[hyperspace-countdown-aborted]");
+  oo::SoundSourcePlayCustomSoundWithKey(Sounds().hyperspace.get(),
+                                        "[hyperspace-countdown-aborted]");
 }
 
 void PlayerEntity::playHitByECMSound() {
   if (!IsPlaying(Sounds().ecm))
-    OOSoundSourcePlayCustomSoundWithKey(Sounds().ecm.get(),
-                                        "[player-hit-by-ecm]");
+    oo::SoundSourcePlayCustomSoundWithKey(Sounds().ecm.get(),
+                                          "[player-hit-by-ecm]");
 }
 
 void PlayerEntity::playFiredECMSound() {
   if (!IsPlaying(Sounds().ecm))
-    OOSoundSourcePlayCustomSoundWithKey(Sounds().ecm.get(),
-                                        "[player-fired-ecm]");
+    oo::SoundSourcePlayCustomSoundWithKey(Sounds().ecm.get(),
+                                          "[player-fired-ecm]");
 }
 
 void PlayerEntity::playLaunchFromStation() {
-  OOSoundSourcePlayCustomSoundWithKey(Sounds().breakPattern.get(),
-                                      "[player-launch-from-station]");
+  oo::SoundSourcePlayCustomSoundWithKey(Sounds().breakPattern.get(),
+                                        "[player-launch-from-station]");
 }
 
 void PlayerEntity::playDockWithStation() {
-  OOSoundSourcePlayCustomSoundWithKey(Sounds().breakPattern.get(),
-                                      "[player-dock-with-station]");
+  oo::SoundSourcePlayCustomSoundWithKey(Sounds().breakPattern.get(),
+                                        "[player-dock-with-station]");
 }
 
 void PlayerEntity::playExitWitchspace() {
-  OOSoundSourcePlayCustomSoundWithKey(Sounds().breakPattern.get(),
-                                      "[player-exit-witchspace]");
+  oo::SoundSourcePlayCustomSoundWithKey(Sounds().breakPattern.get(),
+                                        "[player-exit-witchspace]");
 }
 
 void PlayerEntity::playHostileWarning() {
@@ -617,20 +633,20 @@ void PlayerEntity::playLaserHit(bool hit, Vector weaponOffset,
     if (Sounds().weaponPool != nullptr)
       Sounds().weaponPool->playSoundWithKey(
           WeaponSoundKey(weaponShotHit, weaponIdentifier, "[player-laser-hit]"),
-          1.0f, 0.05, static_cast<bool>(true), weaponOffset);
+          1.0f, 0.05, true, weaponOffset);
   } else {
     if (Sounds().weaponPool != nullptr)
       Sounds().weaponPool->playSoundWithKey(
           WeaponSoundKey(weaponShotMiss, weaponIdentifier,
                          "[player-laser-miss]"),
-          1.0f, 0.05, static_cast<bool>(true), weaponOffset);
+          1.0f, 0.05, true, weaponOffset);
   }
 }
 
 void PlayerEntity::playWeaponOverheated(Vector weaponOffset) {
   if (Sounds().weaponPool != nullptr)
-    Sounds().weaponPool->playSoundWithKey(
-        "[weapon-overheat]", static_cast<bool>(false), weaponOffset);
+    Sounds().weaponPool->playSoundWithKey("[weapon-overheat]", false,
+                                          weaponOffset);
 }
 
 void PlayerEntity::playMissileLaunched(Vector weaponOffset,

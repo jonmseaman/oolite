@@ -32,17 +32,21 @@ MA 02110-1301, USA.
 #include <optional>
 #include <string>
 
-#include "OOFoundation.h"
+#include "Foundation.h"
 
-class OOPlanetEntity;
+namespace oo {
+
+class PlanetEntity;
+
+}  // namespace oo
 
 void InitOOJSPlanet(JSContext* context, JSValueConst global);
 
-JSClassID JSPlanetClassID(void);
+JSClassID JSPlanetClassID();
 
 /*	The bodies of OOPlanetEntity (OOJavaScriptExtensions), which the engine
    reaches through the root Entity's virtual members: the C++ planet's overrides
    call these. Its JS class is JSPlanetClassID().
 */
-bool OOJSPlanetIsVisibleToScripts(OOPlanetEntity* planet);
-std::optional<std::string> OOJSPlanetJSClassName(OOPlanetEntity* planet);
+bool OOJSPlanetIsVisibleToScripts(oo::PlanetEntity* planet);
+std::optional<std::string> OOJSPlanetJSClassName(oo::PlanetEntity* planet);

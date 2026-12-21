@@ -29,26 +29,12 @@ MA 02110-1301, USA.
 
 #include <quickjs.h>
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
-#include "OOFoundation.h"
-#include "OOMaths.h"
+#include "Foundation.h"
+#include "Maths.h"
 
 void InitOOJSVector(JSContext* context, JSValueConst global);
 
@@ -63,10 +49,12 @@ bool HPVectorToJSValue(JSContext* context, HPVector vector,
                        JSValue* outValue) NONNULL_FUNC;
 bool NSPointToVectorJSValue(JSContext* context, NSPoint point,
                             JSValue* outValue) NONNULL_FUNC;
-bool JSValueToVector(JSContext* context, JSValueConst value,
-                     Vector* outVector) NONNULL_FUNC;
-bool JSValueToHPVector(JSContext* context, JSValueConst value,
-                       HPVector* outVector) NONNULL_FUNC;
+// Empty where the value is not a vector (an object that JSObjectGetVector()
+// reads).
+std::optional<Vector> JSValueToVector(JSContext* context,
+                                      JSValueConst value) NONNULL_FUNC;
+std::optional<HPVector> JSValueToHPVector(JSContext* context,
+                                          JSValueConst value) NONNULL_FUNC;
 
 /*	Given a JS Vector object, get the corresponding Vector struct. Given a
    JS Entity, get its position. Given a JS Array with exactly three elements,

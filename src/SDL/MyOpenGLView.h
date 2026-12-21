@@ -26,66 +26,65 @@ MA 02110-1301, USA.
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
+#include <numbers>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include "OOEnumFlags.h"
-#include "OOFoundation.h"
-#include "OOMouseInteractionMode.h"
-#include "OOOpenGL.h"
-#include "OOOpenGLMatrixManager.h"
+#include "EnumFlags.h"
+#include "Foundation.h"
+#include "MouseInteractionMode.h"
+#include "OpenGL.h"
+#include "OpenGLMatrixManager.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
-#include "oofnd/objc/OOObject.h"
 
-#define WINDOW_SIZE_DEFAULT_WIDTH 1280
-#define WINDOW_SIZE_DEFAULT_HEIGHT 720
+inline constexpr int WINDOW_SIZE_DEFAULT_WIDTH = 1280;
+inline constexpr int WINDOW_SIZE_DEFAULT_HEIGHT = 720;
 
 #define MIN_FOV_DEG 30.0f
 #define MAX_FOV_DEG 80.0f
-#define MIN_FOV (tan((MIN_FOV_DEG / 2) * M_PI / 180.0f))
-#define MAX_FOV (tan((MAX_FOV_DEG / 2) * M_PI / 180.0f))
+#define MIN_FOV (tan((MIN_FOV_DEG / 2) * std::numbers::pi / 180.0f))
+#define MAX_FOV (tan((MAX_FOV_DEG / 2) * std::numbers::pi / 180.0f))
 
-#define MIN_HDR_MAXBRIGHTNESS 400.0
-#define MAX_HDR_MAXBRIGHTNESS 1000.0
+inline constexpr double MIN_HDR_MAXBRIGHTNESS = 400.0;
+inline constexpr double MAX_HDR_MAXBRIGHTNESS = 1000.0;
 
-#define MIN_HDR_PAPERWHITE 80.0f
-#define MAX_HDR_PAPERWHITE 280.0f
+inline constexpr float MIN_HDR_PAPERWHITE = 80.0f;
+inline constexpr float MAX_HDR_PAPERWHITE = 280.0f;
 
-#define MAX_COLOR_SATURATION 2.0f
+inline constexpr float MAX_COLOR_SATURATION = 2.0f;
 
-#define MOUSEX_MAXIMUM 0.6
-#define MOUSEY_MAXIMUM 0.6
+inline constexpr double MOUSEX_MAXIMUM = 0.6;
+inline constexpr double MOUSEY_MAXIMUM = 0.6;
 
-#define MAX_CLEAR_DEPTH 10000000000.0
+inline constexpr double MAX_CLEAR_DEPTH = 10000000000.0;
 // 10 000 000 km.
-#define INTERMEDIATE_CLEAR_DEPTH 25000.0
+inline constexpr double INTERMEDIATE_CLEAR_DEPTH = 25000.0;
 // 100 m.
 
-#define NUM_KEYS 327
-#define MOUSE_DOUBLE_CLICK_INTERVAL 0.40
-#define OOMOUSEWHEEL_EVENTS_DELAY_INTERVAL 0.05
-#define OOMOUSEWHEEL_DELTA 120  // Same as Windows WHEEL_DELTA
+inline constexpr int NUM_KEYS = 327;
+inline constexpr double MOUSE_DOUBLE_CLICK_INTERVAL = 0.40;
+
+namespace oo {
+
+inline constexpr double MOUSEWHEEL_EVENTS_DELAY_INTERVAL = 0.05;
+inline constexpr int MOUSEWHEEL_DELTA = 120;
+
+}  // namespace oo
+
+// Same as Windows WHEEL_DELTA
 
 #define SNAPSHOTS_PNG_FORMAT 1
 inline constexpr std::string_view SNAPSHOTHDR_EXTENSION_EXR = ".exr";
 inline constexpr std::string_view SNAPSHOTHDR_EXTENSION_HDR = ".hdr";
-#define SNAPSHOTHDR_EXTENSION_DEFAULT SNAPSHOTHDR_EXTENSION_EXR
+inline constexpr auto SNAPSHOTHDR_EXTENSION_DEFAULT = SNAPSHOTHDR_EXTENSION_EXR;
 
 class Entity;
 class GameController;
@@ -149,9 +148,9 @@ enum class MouseWheelStatus : int {
   kNeutral,
   kUp,
 };
-static_assert(static_cast<int>(MouseWheelStatus::kDown) == -1);
-static_assert(static_cast<int>(MouseWheelStatus::kNeutral) == 0);
-static_assert(static_cast<int>(MouseWheelStatus::kUp) == 1);
+static_assert(std::to_underlying(MouseWheelStatus::kDown) == -1);
+static_assert(std::to_underlying(MouseWheelStatus::kNeutral) == 0);
+static_assert(std::to_underlying(MouseWheelStatus::kUp) == 1);
 
 enum class StringInput : int {
   kNo = 0,
@@ -159,52 +158,59 @@ enum class StringInput : int {
   kLoadSave = 2,
   kAll = 3,
 };
-static_assert(static_cast<int>(StringInput::kNo) == 0);
-static_assert(static_cast<int>(StringInput::kAlpha) == 1);
-static_assert(static_cast<int>(StringInput::kLoadSave) == 2);
-static_assert(static_cast<int>(StringInput::kAll) == 3);
+static_assert(std::to_underlying(StringInput::kNo) == 0);
+static_assert(std::to_underlying(StringInput::kAlpha) == 1);
+static_assert(std::to_underlying(StringInput::kLoadSave) == 2);
+static_assert(std::to_underlying(StringInput::kAll) == 3);
 
 enum class KeyboardType : int {
   kAuto,
   kUS,
   kUK,
 };
-static_assert(static_cast<int>(KeyboardType::kAuto) == 0);
-static_assert(static_cast<int>(KeyboardType::kUS) == 1);
-static_assert(static_cast<int>(KeyboardType::kUK) == 2);
+static_assert(std::to_underlying(KeyboardType::kAuto) == 0);
+static_assert(std::to_underlying(KeyboardType::kUS) == 1);
+static_assert(std::to_underlying(KeyboardType::kUK) == 2);
 
-enum class OOHDRToneMapper : std::int32_t {
+namespace oo {
+
+enum class HDRToneMapper : std::int32_t {
   kNone = -1,
   kAcesApprox = 0,
   kDice,
   kUchimura,
   kReinhard
 };
+
+}  // namespace oo
+
 // The numbers the preferences and JS use.
-static_assert(oo::ToUnderlying(OOHDRToneMapper::kNone) == -1);
-static_assert(oo::ToUnderlying(OOHDRToneMapper::kAcesApprox) == 0);
-static_assert(oo::ToUnderlying(OOHDRToneMapper::kDice) == 1);
-static_assert(oo::ToUnderlying(OOHDRToneMapper::kUchimura) == 2);
-static_assert(oo::ToUnderlying(OOHDRToneMapper::kReinhard) == 3);
+static_assert(oo::ToUnderlying(oo::HDRToneMapper::kNone) == -1);
+static_assert(oo::ToUnderlying(oo::HDRToneMapper::kAcesApprox) == 0);
+static_assert(oo::ToUnderlying(oo::HDRToneMapper::kDice) == 1);
+static_assert(oo::ToUnderlying(oo::HDRToneMapper::kUchimura) == 2);
+static_assert(oo::ToUnderlying(oo::HDRToneMapper::kReinhard) == 3);
+
+namespace oo {
 
 // The names the game writes for OOHDRToneMapper (saves, logs and plists).
-constexpr std::string_view OOEnumName(OOHDRToneMapper value) noexcept {
+constexpr std::string_view OOEnumName(HDRToneMapper value) noexcept {
   switch (value) {
-    case OOHDRToneMapper::kNone:
+    case HDRToneMapper::kNone:
       return "OOHDR_TONEMAPPER_NONE";
-    case OOHDRToneMapper::kAcesApprox:
+    case HDRToneMapper::kAcesApprox:
       return "OOHDR_TONEMAPPER_ACES_APPROX";
-    case OOHDRToneMapper::kDice:
+    case HDRToneMapper::kDice:
       return "OOHDR_TONEMAPPER_DICE";
-    case OOHDRToneMapper::kUchimura:
+    case HDRToneMapper::kUchimura:
       return "OOHDR_TONEMAPPER_UCHIMURA";
-    case OOHDRToneMapper::kReinhard:
+    case HDRToneMapper::kReinhard:
       return "OOHDR_TONEMAPPER_REINHARD";
   }
   return {};
 }
 
-enum class OOSDRToneMapper : std::int32_t {
+enum class SDRToneMapper : std::int32_t {
   kNone = -1,
   kAces = 0,
   kAgX,
@@ -213,35 +219,42 @@ enum class OOSDRToneMapper : std::int32_t {
   kUchimura,
   kReinhard
 };
+
+}  // namespace oo
+
 // The numbers the preferences and JS use.
-static_assert(oo::ToUnderlying(OOSDRToneMapper::kNone) == -1);
-static_assert(oo::ToUnderlying(OOSDRToneMapper::kAces) == 0);
-static_assert(oo::ToUnderlying(OOSDRToneMapper::kAgX) == 1);
-static_assert(oo::ToUnderlying(OOSDRToneMapper::kHejlDawson) == 2);
-static_assert(oo::ToUnderlying(OOSDRToneMapper::kUC2) == 3);
-static_assert(oo::ToUnderlying(OOSDRToneMapper::kUchimura) == 4);
-static_assert(oo::ToUnderlying(OOSDRToneMapper::kReinhard) == 5);
+static_assert(oo::ToUnderlying(oo::SDRToneMapper::kNone) == -1);
+static_assert(oo::ToUnderlying(oo::SDRToneMapper::kAces) == 0);
+static_assert(oo::ToUnderlying(oo::SDRToneMapper::kAgX) == 1);
+static_assert(oo::ToUnderlying(oo::SDRToneMapper::kHejlDawson) == 2);
+static_assert(oo::ToUnderlying(oo::SDRToneMapper::kUC2) == 3);
+static_assert(oo::ToUnderlying(oo::SDRToneMapper::kUchimura) == 4);
+static_assert(oo::ToUnderlying(oo::SDRToneMapper::kReinhard) == 5);
+
+namespace oo {
 
 // The names the game writes for OOSDRToneMapper (saves, logs and plists).
-constexpr std::string_view OOEnumName(OOSDRToneMapper value) noexcept {
+constexpr std::string_view OOEnumName(SDRToneMapper value) noexcept {
   switch (value) {
-    case OOSDRToneMapper::kNone:
+    case SDRToneMapper::kNone:
       return "OOSDR_TONEMAPPER_NONE";
-    case OOSDRToneMapper::kAces:
+    case SDRToneMapper::kAces:
       return "OOSDR_TONEMAPPER_ACES";
-    case OOSDRToneMapper::kAgX:
+    case SDRToneMapper::kAgX:
       return "OOSDR_TONEMAPPER_AgX";
-    case OOSDRToneMapper::kHejlDawson:
+    case SDRToneMapper::kHejlDawson:
       return "OOSDR_TONEMAPPER_HEJLDAWSON";
-    case OOSDRToneMapper::kUC2:
+    case SDRToneMapper::kUC2:
       return "OOSDR_TONEMAPPER_UC2";
-    case OOSDRToneMapper::kUchimura:
+    case SDRToneMapper::kUchimura:
       return "OOSDR_TONEMAPPER_UCHIMURA";
-    case OOSDRToneMapper::kReinhard:
+    case SDRToneMapper::kReinhard:
       return "OOSDR_TONEMAPPER_REINHARD";
   }
   return {};
 }
+
+}  // namespace oo
 
 extern int debug;
 
@@ -305,11 +318,11 @@ class MyOpenGLView : public oo::Object {
   void setHDRMaxBrightness(float newMaxBrightness);
   float hdrPaperWhiteBrightness();
   void setHDRPaperWhiteBrightness(float newPaperWhiteBrightness);
-  OOHDRToneMapper hdrToneMapper();
-  void setHDRToneMapper(OOHDRToneMapper newToneMapper);
+  oo::HDRToneMapper hdrToneMapper();
+  void setHDRToneMapper(oo::HDRToneMapper newToneMapper);
 #endif
-  OOSDRToneMapper sdrToneMapper();
-  void setSDRToneMapper(OOSDRToneMapper newToneMapper);
+  oo::SDRToneMapper sdrToneMapper();
+  void setSDRToneMapper(oo::SDRToneMapper newToneMapper);
   float colorSaturation();
   void adjustColorSaturation(float colorSaturationAdjustment);
   bool hdrOutput();
@@ -336,11 +349,11 @@ class MyOpenGLView : public oo::Object {
   void setMsaa(bool newMsaa);
   bool msaa();
   static bool pollShiftKey();
-  OOOpenGLMatrixManager* getOpenGLMatrixManager();  // borrowed
+  oo::OpenGLMatrixManager* getOpenGLMatrixManager();  // borrowed
 
   // Snapshots and debug image dumps.
-  bool snapShot(const std::optional<std::string>&
-                    filename);  // nullopt: auto-numbered "oolite-NNN"
+  // nullopt: auto-numbered "oolite-NNN"
+  bool snapShot(const std::optional<std::string>& filename);
 #ifndef NDEBUG
   // General image-dumping method.
   void dumpRGBAToFileNamed(const std::string& name, uint8_t* bytes,
@@ -373,7 +386,7 @@ class MyOpenGLView : public oo::Object {
   virtual void resetTypedString();
   void setTypedString(const std::string& value);
   virtual void noteMouseInteractionModeChangedFrom(
-      OOMouseInteractionMode oldMode, OOMouseInteractionMode newMode);
+      oo::MouseInteractionMode oldMode, oo::MouseInteractionMode newMode);
   void pollControls();
   void setVirtualJoystick(double vmx, double vmy);
   NSPoint getVirtualJoystickPosition();
@@ -414,8 +427,8 @@ class MyOpenGLView : public oo::Object {
   ::GameController* gameController = {};  // not retained
   bool keys[NUM_KEYS] = {};
   int scancode2Unicode[NUM_KEYS] = {};
-  oo::PList keyMappings_normal;  // the keyboard's mapping_normal /
-                                 // mapping_shifted (null if none)
+  // the keyboard's mapping_normal / mapping_shifted (null if none)
+  oo::PList keyMappings_normal;
   oo::PList keyMappings_shifted;
   bool suppressKeys = {};  // DJS
   bool opt = {}, ctrl = {}, command = {}, shift = {}, lastKeyShifted = {};
@@ -447,10 +460,10 @@ class MyOpenGLView : public oo::Object {
   bool _msaa = {};
 
   // Full screen sizes
-  std::vector<oo::PList>
-      screenSizes;       // mode Dicts: Width, Height (integers), RefreshRate (a
-                         // single real; the native mode's an integer 0)
-  int currentSize = {};  // we need an int!
+  // mode Dicts: Width, Height (integers), RefreshRate (a single real; the
+  // native mode's an integer 0)
+  std::vector<oo::PList> screenSizes;
+  int currentSize = {};
   bool fullScreen = {};
 
   // Windowed mode
@@ -472,11 +485,11 @@ class MyOpenGLView : public oo::Object {
   RECT lastGoodRect = {};
   float _hdrMaxBrightness = {};
   float _hdrPaperWhiteBrightness = {};
-  OOHDRToneMapper _hdrToneMapper = {};
+  oo::HDRToneMapper _hdrToneMapper = {};
 
 #endif
 
-  OOSDRToneMapper _sdrToneMapper = {};
+  oo::SDRToneMapper _sdrToneMapper = {};
   float _colorSaturation = {};
 
   bool _hdrOutput = {};
@@ -485,7 +498,7 @@ class MyOpenGLView : public oo::Object {
 
   NSSize firstScreen = {};
 
-  std::shared_ptr<OOOpenGLMatrixManager>
+  std::shared_ptr<oo::OpenGLMatrixManager>
       matrixManager;  // Mouse mode indicator (for mouse movement model)
   bool mouseInDeltaMode = {};
   float _mouseWheelDelta = {};

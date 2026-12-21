@@ -25,15 +25,14 @@ SOFTWARE.
 
 */
 
-#define OO_PLAIN_CPP_UNIT \
-  1  // a plain C++ unit: the shared headers' game-unit parts stay out of it
 #include "OOJSFont.h"
 
 #include <algorithm>
 #include <optional>
+#include <string>
 
 #include "OOJSEngineCore.h"
-#include "OOStringWidth.h"
+#include "StringWidth.h"
 
 static JSValue FontMeasureString(OOJS_NATIVE_ARGS);
 
@@ -51,10 +50,11 @@ void InitOOJSFont(JSContext* context, JSValueConst global) {
 
 // MARK: Methods
 
-static JSValue FontMeasureString(OOJS_NATIVE_ARGS) {
+static JSValue FontMeasureString(JSContext* context, JSValueConst /*oojsThis*/,
+                                 int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(argc < 1) || JS_IsUndefined(OOJS_ARGV[0])) {
+  if ((argc < 1) || JS_IsUndefined(OOJS_ARGV[0])) {
     JSValueConst undefined = JS_UNDEFINED;
     OOJSReportBadArguments(context, std::nullopt, "defaultFont.measureString",
                            std::min(argc, 1), &undefined, std::nullopt,
@@ -63,8 +63,8 @@ static JSValue FontMeasureString(OOJS_NATIVE_ARGS) {
   }
 
   OOJS_RETURN_DOUBLE(
-      OOStringWidthInEm(OOStringFromJSValue(context, OOJS_ARGV[0])
-                            .value_or(std::string())));  // nil measured as ""
+      oo::StringWidthInEm(OOStringFromJSValue(context, OOJS_ARGV[0])
+                              .value_or(std::string())));  // nil measured as ""
 
   OOJS_NATIVE_EXIT
 }

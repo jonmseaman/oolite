@@ -25,27 +25,28 @@ MA 02110-1301, USA.
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "OOColor.h"
+#include "Color.h"
+#include "Mesh.h"
 #include "OOJSEntity.h"
 #include "OOJSVector.h"
 #include "OOJavaScriptEngine.h"
-#include "OOMesh.h"
 #include "OOScript.h"
-#include "OOVisualEffectEntity.h"
 #include "ResourceManager.h"
+#include "VisualEffectEntity.h"
 #include "oofnd/PList.hpp"
-#include "oofnd/objc/OOAssert.h"
+#include "oofnd/objc/Assert.h"
 
 /*
         The class is a static JSClassDef registered with OOJSRegisterClass(),
         its properties a JSCFunctionListEntry table whose magic is the property
-        ID, as in #768. OOJS_NATIVE_ENTER/EXIT and OOJS_PROFILE_ENTER/EXIT are
+        ID, as in #768. OOJS_NATIVE_ENTER/EXIT and OOJS_PROFILE_SCOPE() are
         C++ try/catch and scope guards (OOJSEngineNativeWrappers.h). The
         category on OOVisualEffectEntity is free functions; restoreSubEntities()
         calls the function that holds -subEntitiesForScript's body.
@@ -55,7 +56,7 @@ static JSClassID sVisualEffectClassID;
 
 static bool JSVisualEffectGetVisualEffectEntity(
     JSContext* context, JSValueConst visualEffectObj,
-    OOVisualEffectEntity** outEntity);
+    oo::VisualEffectEntity** outEntity);
 
 static JSValue VisualEffectGetProperty(OOJS_GETTER_ARGS);
 static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS);
@@ -69,14 +70,14 @@ static JSValue VisualEffectScale(OOJS_NATIVE_ARGS);
 static JSValue VisualEffectRestoreSubEntities(OOJS_NATIVE_ARGS);
 
 static JSValue VisualEffectSetMaterialsInternal(OOJS_NATIVE_ARGS,
-                                                OOVisualEffectEntity* thisEnt,
+                                                oo::VisualEffectEntity* thisEnt,
                                                 bool fromShaders);
 
 namespace {
 
 // A colour's components as its -normalizedArray gave them to JavaScript:
 // floats, null for no colour.
-oo::PList NormalizedColorComponents(OOColor* color) {
+oo::PList NormalizedColorComponents(oo::Color* color) {
   if (color == nullptr) return oo::PList();
   oo::PList::Array components;
   for (float component : color->normalizedArray())
@@ -88,8 +89,8 @@ oo::PList NormalizedColorComponents(OOColor* color) {
 
 static JSClassDef sVisualEffectClass = {
     .class_name = "VisualEffect",
-    .finalizer =
-        OOJSCxxObjectWrapperFinalize,  // the slot holds an OOJSEntityHolder
+    // the slot holds an OOJSEntityHolder
+    .finalizer = OOJSCxxObjectWrapperFinalize,
 };
 
 namespace {
@@ -213,8 +214,8 @@ JSClassID JSVisualEffectClassID() { return sVisualEffectClassID; }
 
 static bool JSVisualEffectGetVisualEffectEntity(
     JSContext* context, JSValueConst visualEffectObj,
-    OOVisualEffectEntity** outEntity) {
-  OOJS_PROFILE_ENTER
+    oo::VisualEffectEntity** outEntity) {
+  OOJS_PROFILE_SCOPE();
 
   bool result;
   Entity* entity = nullptr;  // the slot holds the C++ entity
@@ -225,13 +226,11 @@ static bool JSVisualEffectGetVisualEffectEntity(
   result = OOJSEntityGetEntity(context, visualEffectObj, &entity);
   if (!result) return false;
 
-  OOVisualEffectEntity* effect = oo::ToEffect(entity);
+  oo::VisualEffectEntity* effect = oo::ToEffect(entity);
   if (effect == nullptr) return false;
 
   *outEntity = effect;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // The bodies the C++ effect's overrides call.
@@ -242,7 +241,7 @@ std::optional<std::string> OOJSVisualEffectJSClassName() {
 bool OOJSVisualEffectIsVisibleToScripts() { return true; }
 
 std::vector<oo::EntityHold> OOJSVisualEffectSubEntitiesForScript(
-    OOVisualEffectEntity* effect) {
+    oo::VisualEffectEntity* effect) {
   const auto subs = effect->visualEffectSubEntityEnumerator();
   if (!subs.has_value()) return {};
   std::vector<oo::EntityHold> result;
@@ -256,7 +255,7 @@ std::vector<oo::EntityHold> OOJSVisualEffectSubEntitiesForScript(
 static JSValue VisualEffectGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOVisualEffectEntity* entity = nullptr;
+  oo::VisualEffectEntity* entity = nullptr;
   oo::PList result;  // null maps to null
 
   if (!JSVisualEffectGetVisualEffectEntity(context, thisObj, &entity))
@@ -319,13 +318,13 @@ static JSValue VisualEffectGetProperty(OOJS_GETTER_ARGS) {
     case kScannerDisplayColor1:
       result = NormalizedColorComponents(
           (entity != nullptr ? entity->scannerDisplayColor1()
-                             : static_cast<OOColor*>(nullptr)));
+                             : static_cast<oo::Color*>(nullptr)));
       break;
 
     case kScannerDisplayColor2:
       result = NormalizedColorComponents(
           (entity != nullptr ? entity->scannerDisplayColor2()
-                             : static_cast<OOColor*>(nullptr)));
+                             : static_cast<oo::Color*>(nullptr)));
       break;
 
     case kHullHeatLevel:
@@ -390,9 +389,9 @@ static JSValue VisualEffectGetProperty(OOJS_GETTER_ARGS) {
 static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOVisualEffectEntity* entity = nullptr;
+  oo::VisualEffectEntity* entity = nullptr;
   int bValue;
-  std::shared_ptr<OOColor> colorForScript;
+  std::shared_ptr<oo::Color> colorForScript;
   int32_t iValue;
   double fValue;
   Vector vValue;
@@ -410,20 +409,19 @@ static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
         if ((entity != nullptr ? entity->isBeacon() : false)) {
           if (UNIVERSE != nullptr) UNIVERSE->clearBeacon(entity);
           if ((PLAYER != nullptr ? PLAYER->nextBeaconEntity() : nullptr) ==
-              entity)  // not virtual, so the binding test stands in for it
-          {
+              entity) {
+            // not virtual, so the binding test stands in for it
             if (PLAYER != nullptr)
-              PLAYER->PlayerEntity::setCompassMode(
-                  OOCompassMode::kPlanet);  // qualified: the final overrider,
-                                            // so the binding test stands in for
-                                            // it
+              // qualified: the final overrider, so the binding test stands in
+              // for it
+              PLAYER->PlayerEntity::setCompassMode(oo::CompassMode::kPlanet);
           }
         }
       } else {
         if ((entity != nullptr ? entity->isBeacon() : false)) {
           if (entity != nullptr) entity->setBeaconCode(sValue);
-        } else  // Universe needs to update beacon lists in this case only
-        {
+        } else {
+          // Universe needs to update beacon lists in this case only
           if (entity != nullptr) entity->setBeaconCode(sValue);
           if (UNIVERSE != nullptr) UNIVERSE->setNextBeacon(entity);
         }
@@ -448,7 +446,7 @@ static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
 
     case kScannerDisplayColor1:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         if (entity != nullptr)
           entity->setScannerDisplayColor1(colorForScript.get());
@@ -458,7 +456,7 @@ static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
 
     case kScannerDisplayColor2:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         if (entity != nullptr)
           entity->setScannerDisplayColor2(colorForScript.get());
@@ -469,7 +467,8 @@ static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
     case kScaleX:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
         if (fValue > 0.0) {
-          if (entity != nullptr) entity->setScaleX(fValue);
+          if (entity != nullptr)
+            entity->setScaleX(static_cast<GLfloat>(fValue));
           return JS_UNDEFINED;
         }
       }
@@ -478,7 +477,8 @@ static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
     case kScaleY:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
         if (fValue > 0.0) {
-          if (entity != nullptr) entity->setScaleY(fValue);
+          if (entity != nullptr)
+            entity->setScaleY(static_cast<GLfloat>(fValue));
           return JS_UNDEFINED;
         }
       }
@@ -487,7 +487,8 @@ static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
     case kScaleZ:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
         if (fValue > 0.0) {
-          if (entity != nullptr) entity->setScaleZ(fValue);
+          if (entity != nullptr)
+            entity->setScaleZ(static_cast<GLfloat>(fValue));
           return JS_UNDEFINED;
         }
       }
@@ -495,21 +496,24 @@ static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
 
     case kHullHeatLevel:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (entity != nullptr) entity->setHullHeatLevel(fValue);
+        if (entity != nullptr)
+          entity->setHullHeatLevel(static_cast<GLfloat>(fValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kShaderFloat1:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (entity != nullptr) entity->setShaderFloat1(fValue);
+        if (entity != nullptr)
+          entity->setShaderFloat1(static_cast<GLfloat>(fValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kShaderFloat2:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (entity != nullptr) entity->setShaderFloat2(fValue);
+        if (entity != nullptr)
+          entity->setShaderFloat2(static_cast<GLfloat>(fValue));
         return JS_UNDEFINED;
       }
       break;
@@ -529,14 +533,18 @@ static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
       break;
 
     case kShaderVector1:
-      if (JSValueToVector(context, value, &vValue)) {
+      if (const std::optional<Vector> converted =
+              JSValueToVector(context, value)) {
+        vValue = *converted;
         if (entity != nullptr) entity->setShaderVector1(vValue);
         return JS_UNDEFINED;
       }
       break;
 
     case kShaderVector2:
-      if (JSValueToVector(context, value, &vValue)) {
+      if (const std::optional<Vector> converted =
+              JSValueToVector(context, value)) {
+        vValue = *converted;
         if (entity != nullptr) entity->setShaderVector2(vValue);
         return JS_UNDEFINED;
       }
@@ -561,35 +569,36 @@ static JSValue VisualEffectSetProperty(OOJS_SETTER_ARGS) {
 // The effect's mesh's materials and shaders; null for no mesh, as a message to
 // nil answered.
 namespace {
-oo::PList MeshMaterials(OOVisualEffectEntity* effect) {
-  OOMesh* mesh =
-      (effect != nullptr ? effect->mesh() : static_cast<OOMesh*>(nullptr));
+oo::PList MeshMaterials(oo::VisualEffectEntity* effect) {
+  oo::Mesh* mesh =
+      (effect != nullptr ? effect->mesh() : static_cast<oo::Mesh*>(nullptr));
   return (mesh != nullptr) ? mesh->getMaterials() : oo::PList();
 }
 
-oo::PList MeshShaders(OOVisualEffectEntity* effect) {
-  OOMesh* mesh =
-      (effect != nullptr ? effect->mesh() : static_cast<OOMesh*>(nullptr));
+oo::PList MeshShaders(oo::VisualEffectEntity* effect) {
+  oo::Mesh* mesh =
+      (effect != nullptr ? effect->mesh() : static_cast<oo::Mesh*>(nullptr));
   return (mesh != nullptr) ? mesh->shaders() : oo::PList();
 }
 }  // namespace
 
-#define GET_THIS_EFFECT(THISENT)                                            \
-  do {                                                                      \
-    if (EXPECT_NOT(!JSVisualEffectGetVisualEffectEntity(context, OOJS_THIS, \
-                                                        &(THISENT))))       \
-      return OOJSNativeFailure(context); /* Exception */                    \
-    if (OOIsStaleEntity(THISENT)) OOJS_RETURN_VOID;                         \
+#define GET_THIS_EFFECT(THISENT)                                              \
+  do {                                                                        \
+    if (!JSVisualEffectGetVisualEffectEntity(context, OOJS_THIS, &(THISENT))) \
+        [[unlikely]]                                                          \
+      return OOJSNativeFailure(context); /* Exception */                      \
+    if (OOIsStaleEntity(THISENT)) OOJS_RETURN_VOID;                           \
   } while (0)
 
-static JSValue VisualEffectRemove(OOJS_NATIVE_ARGS) {
+static JSValue VisualEffectRemove(JSContext* context, JSValueConst oojsThis,
+                                  int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  OOVisualEffectEntity* thisEnt = nullptr;
+  oo::VisualEffectEntity* thisEnt = nullptr;
   GET_THIS_EFFECT(thisEnt);
 
   if ((thisEnt != nullptr ? thisEnt->getIsSubEntity() : false)) {
-    OOVisualEffectEntity* parent = oo::ToEffect(oo::LiveOwner(thisEnt));
+    oo::VisualEffectEntity* parent = oo::ToEffect(oo::LiveOwner(thisEnt));
     if (parent != nullptr) parent->removeSubEntity(thisEnt);
   } else {
     if (thisEnt != nullptr) thisEnt->remove();
@@ -601,11 +610,13 @@ static JSValue VisualEffectRemove(OOJS_NATIVE_ARGS) {
 }
 
 // getMaterials()
-static JSValue VisualEffectGetMaterials(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VisualEffectGetMaterials(JSContext* context,
+                                        JSValueConst oojsThis, int /*argc*/,
+                                        JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   oo::PList result;
-  OOVisualEffectEntity* thisEnt = nullptr;
+  oo::VisualEffectEntity* thisEnt = nullptr;
 
   GET_THIS_EFFECT(thisEnt);
 
@@ -613,16 +624,16 @@ static JSValue VisualEffectGetMaterials(OOJS_NATIVE_ARGS) {
   if (result.isNull())
     result = oo::PList(oo::PList::Dict{});  // an empty dictionary
   OOJS_RETURN_PLIST(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // getShaders()
-static JSValue VisualEffectGetShaders(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VisualEffectGetShaders(JSContext* context, JSValueConst oojsThis,
+                                      int /*argc*/,
+                                      JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   oo::PList result;
-  OOVisualEffectEntity* thisEnt = nullptr;
+  oo::VisualEffectEntity* thisEnt = nullptr;
 
   GET_THIS_EFFECT(thisEnt);
 
@@ -630,8 +641,6 @@ static JSValue VisualEffectGetShaders(OOJS_NATIVE_ARGS) {
   if (result.isNull())
     result = oo::PList(oo::PList::Dict{});  // an empty dictionary
   OOJS_RETURN_PLIST(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // setMaterials(params: dict, [shaders: dict])  // sets materials dictionary.
@@ -639,7 +648,7 @@ static JSValue VisualEffectGetShaders(OOJS_NATIVE_ARGS) {
 static JSValue VisualEffectSetMaterials(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOVisualEffectEntity* thisEnt = nullptr;
+  oo::VisualEffectEntity* thisEnt = nullptr;
 
   if (argc < 1) {
     OOJSReportBadArguments(context, "VisualEffect", "setMaterials", 0,
@@ -659,7 +668,7 @@ static JSValue VisualEffectSetMaterials(OOJS_NATIVE_ARGS) {
 static JSValue VisualEffectSetShaders(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOVisualEffectEntity* thisEnt = nullptr;
+  oo::VisualEffectEntity* thisEnt = nullptr;
 
   GET_THIS_EFFECT(thisEnt);
 
@@ -694,9 +703,9 @@ static JSValue VisualEffectSetShaders(OOJS_NATIVE_ARGS) {
 /* **  helper functions ** */
 
 static JSValue VisualEffectSetMaterialsInternal(OOJS_NATIVE_ARGS,
-                                                OOVisualEffectEntity* thisEnt,
+                                                oo::VisualEffectEntity* thisEnt,
                                                 bool fromShaders) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   JSValueConst params = JS_UNDEFINED;
   oo::PList materials;
@@ -762,7 +771,7 @@ static JSValue VisualEffectSetMaterialsInternal(OOJS_NATIVE_ARGS,
   const oo::PList shaderMacros = (macros != nullptr) ? *macros : oo::PList();
 
   // First we test to see if we can create the mesh.
-  const std::shared_ptr<OOMesh> mesh = OOMesh::meshWithName(
+  const std::shared_ptr<oo::Mesh> mesh = oo::Mesh::meshWithName(
       modelName.value_or(std::string()), std::nullopt, materials, shaders,
       effectDict.get<bool>("smooth", false), shaderMacros, thisEnt);
 
@@ -773,14 +782,12 @@ static JSValue VisualEffectSetMaterialsInternal(OOJS_NATIVE_ARGS,
   OOJS_END_FULL_NATIVE
 
   OOJS_RETURN_BOOL(success);
-
-  OOJS_PROFILE_EXIT
 }
 
 static JSValue VisualEffectScale(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOVisualEffectEntity* thisEnt = nullptr;
+  oo::VisualEffectEntity* thisEnt = nullptr;
   GET_THIS_EFFECT(thisEnt);
   double scale = 0.0;
   bool gotScale;
@@ -792,26 +799,29 @@ static JSValue VisualEffectScale(OOJS_NATIVE_ARGS) {
   }
 
   gotScale = JS_ToFloat64(context, &scale, OOJS_ARGV[0]) == 0;
-  if (EXPECT_NOT(scale <= 0.0 || !gotScale)) {
+  if (scale <= 0.0 || !gotScale) [[unlikely]] {
     OOJSReportBadArguments(context, "VisualEffect", "scale", argc, OOJS_ARGV,
                            std::nullopt, "scale factor must be positive");
     return OOJSNativeFailure(context);
   }
 
   // set all three scales
-  if (thisEnt != nullptr) thisEnt->setScaleX(scale);
-  if (thisEnt != nullptr) thisEnt->setScaleY(scale);
-  if (thisEnt != nullptr) thisEnt->setScaleZ(scale);
+  if (thisEnt != nullptr) thisEnt->setScaleX(static_cast<GLfloat>(scale));
+  if (thisEnt != nullptr) thisEnt->setScaleY(static_cast<GLfloat>(scale));
+  if (thisEnt != nullptr) thisEnt->setScaleZ(static_cast<GLfloat>(scale));
 
   return JS_UNDEFINED;
   OOJS_NATIVE_EXIT
 }
 
 // restoreSubEntities(): boolean
-static JSValue VisualEffectRestoreSubEntities(OOJS_NATIVE_ARGS) {
+static JSValue VisualEffectRestoreSubEntities(JSContext* context,
+                                              JSValueConst oojsThis,
+                                              int /*argc*/,
+                                              JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  OOVisualEffectEntity* thisEnt = nullptr;
+  oo::VisualEffectEntity* thisEnt = nullptr;
   std::size_t numSubEntitiesRestored = 0U;
 
   GET_THIS_EFFECT(thisEnt);

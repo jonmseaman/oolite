@@ -1,6 +1,6 @@
 # oofnd unit tests: meson test -C build/meson_<type> --suite oofnd
 #
-# One executable per test_*.cpp, plain C++20 on the in-tree oo_test.hpp harness. Add a new test
+# One executable per test_*.cpp, plain C++20 on Google Test with its own main (gtest_main). Add a new test
 # file's name here as well: a test_*.cpp missing from this list is not built.
 
 oofnd_tests = [
@@ -35,15 +35,28 @@ oofnd_tests = [
     'test_tcp_stream_format',
 ]
 
+# Left out off Windows: each test assumes the Windows toolchain, so it doesn't build or pass elsewhere.
+oofnd_windows_only = {
+    'test_foundation_types': 'static_asserts LLP64 (long is long long)',
+    'test_string': 'its version table was captured from gnustep-base on Windows (LLP64 clamps)',
+    'test_plist_get': 'its table was captured from gnustep-base on Windows (32-bit unsigned long)',
+    'test_resourcepaths': 'simulates Windows paths, whose backslashes only a Windows std::filesystem splits',
+    'test_defaults': 'simulates Windows paths, whose backslashes only a Windows std::filesystem splits',
+}
+
 foreach t : oofnd_tests
+    if host_machine.system() != 'windows' and t in oofnd_windows_only
+        continue
+    endif
     exe = executable(
         'oofnd_' + t,
         t + '.cpp',
-        dependencies: oofnd_dep,
+        dependencies: [oofnd_dep, gtest_main_dep],
         override_options: oofnd_override_options,
         install: false,
+        build_by_default: unit_tests_by_default,
     )
-    test(t, exe, suite: 'oofnd', timeout: 60)
+    test(t, exe, suite: 'oofnd', timeout: 60, protocol: 'gtest')
 endforeach
 
 # oofnd/Http.hpp uses libcurl (through oofnd_dep); the test's loopback server uses winsock on Windows.
@@ -53,13 +66,15 @@ test('test_http',
     executable(
         'oofnd_test_http',
         'test_http.cpp',
-        dependencies: oofnd_dep,
+        dependencies: [oofnd_dep, gtest_main_dep],
         link_args: oofnd_http_link_args,
         override_options: oofnd_override_options,
         install: false,
+        build_by_default: unit_tests_by_default,
     ),
     suite: 'oofnd',
     timeout: 60,
+    protocol: 'gtest',
 )
 
 # The PList component (value type, old-style and XML parsers, writers) is also its own suite:
@@ -70,22 +85,30 @@ oofnd_plist_tests = [
     'test_plist_oldstyle_structures',
     'test_plist_writers',
     'test_plist_xml',
+    'test_plist_json5',
     'test_plist_get',
     'test_plist_carrier',
     'test_plist_game_tuples',
     'test_plist_description',
     'test_plist_hdr_brightness_index',
 ]
+foreach name, reason : oofnd_windows_only
+    assert(name in oofnd_tests or name in oofnd_plist_tests, name + ' in oofnd_windows_only is not a test here')
+endforeach
 
 foreach t : oofnd_plist_tests
+    if host_machine.system() != 'windows' and t in oofnd_windows_only
+        continue
+    endif
     exe = executable(
         'oofnd_' + t,
         t + '.cpp',
-        dependencies: oofnd_dep,
+        dependencies: [oofnd_dep, gtest_main_dep],
         override_options: oofnd_override_options,
         install: false,
+        build_by_default: unit_tests_by_default,
     )
-    test(t, exe, suite: ['oofnd', 'oofnd-plist'], timeout: 60)
+    test(t, exe, suite: ['oofnd', 'oofnd-plist'], timeout: 60, protocol: 'gtest')
 endforeach
 
 # Tests of what is left of the Foundation-free floor (oofnd/objc), linking neither libobjc2 nor
@@ -104,9 +127,10 @@ foreach t : oofnd_objc_tests
     exe = executable(
         'oofnd_' + t,
         t + '.cpp',
-        dependencies: oofnd_objc_dep,
+        dependencies: [oofnd_objc_dep, gtest_main_dep],
         override_options: oofnd_override_options,
         install: false,
+        build_by_default: unit_tests_by_default,
     )
-    test(t, exe, suite: 'oofnd', timeout: 60)
+    test(t, exe, suite: 'oofnd', timeout: 60, protocol: 'gtest')
 endforeach

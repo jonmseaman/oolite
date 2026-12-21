@@ -16,22 +16,29 @@
 	ignored), runShipLibrary(), and a native's exception. Run: bash tests/run.sh unit
 */
 
-#include "OOFoundation.h"
-#include "OOMaths.h"
-#include "OOTypes.h"
+#include <gtest/gtest.h>
+
+#include "Foundation.h"
+#include "Maths.h"
+#include "Types.h"
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/Log.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
 #include "OOConstToJSString.h"
-#include "OOStringExpander.h"
+#include "StringExpander.h"
 #include "EntityManualRefs.h"  // the tests' manual references
 
 
 // MARK: The classes, as far as the binding sees them ----------------------------------------------
 
-typedef std::ptrdiff_t OOGUIRow;	// as GuiDisplayGen.h declares it
+namespace oo {
+
+typedef std::ptrdiff_t GUIRow;
+
+}  // namespace oo
+	// as GuiDisplayGen.h declares it
 
 // The demo ship's object (the root's), which TestObjectOf answers for the demo
 // ship. Its selector is a member of the same name.
@@ -58,7 +65,7 @@ public:
 class Entity : public oo::Object, public OOJSPrivateObject	// the game's root's bases (its JS glue)
 {
 public:
-	OOEntityStatus status();
+	oo::EntityStatus status();
 	JSValue jsValueInContext(JSContext *context) override;
 	void clearJSSelf(JSValueConst selfVal) override;
 };
@@ -78,10 +85,10 @@ public:
 	void setScriptTarget(::ShipEntity *ship);
 	oo::PList getMissionDestinations();
 	std::optional<std::string> missionScreenID();
-	OOGUIScreenID missionExitScreen();
-	void setMissionExitScreen(OOGUIScreenID screen);
+	oo::GUIScreenID missionExitScreen();
+	void setMissionExitScreen(oo::GUIScreenID screen);
 	void addMissionDestinationMarker(const oo::PList &marker);
-	oo::PList defaultMarker(OOSystemID system);
+	oo::PList defaultMarker(oo::SystemID system);
 	bool removeMissionDestinationMarker(const oo::PList &marker);
 	void addLiteralMissionText(const std::string &text);
 	void setMissionDescription(const std::string &textKey, const std::optional<std::string> &key);
@@ -92,7 +99,7 @@ public:
 	void setMissionOverlayDescriptor(const oo::PList &descriptor);
 	void setMissionBackgroundDescriptor(const oo::PList &descriptor);
 	void setMissionBackgroundSpecial(const std::string &special);
-	void setCustomChartZoom(OOScalar zoom);
+	void setCustomChartZoom(oo::Scalar zoom);
 	void setCustomChartCentre(NSPoint coords);
 	NSPoint getGalaxy_coordinates();
 	void setMissionScreenID(const std::optional<std::string> &msid);
@@ -112,10 +119,10 @@ public:
 	void setMissionChoice(const std::optional<std::string> &newChoice, const std::optional<std::string> &keyPress, bool withEvent);
 
 	std::vector<std::string> _calls;
-	OOEntityStatus _status = {};
+	oo::EntityStatus _status = {};
 	oo::PList::Dict _destinations;
 	std::optional<std::string> _screenID;
-	OOGUIScreenID _exitScreen = {};
+	oo::GUIScreenID _exitScreen = {};
 	oo::PList _choice;
 	oo::PList _keyPress;
 	bool _removeFails = {};
@@ -127,7 +134,7 @@ public:
 // The GUI: the members the binding calls are defined below (a C++ stand-in
 // with the facade stand-in's answers), recording into sGuiCalls.
 #include "GuiDisplayGen.h"
-#include "OOColor.h"	// and its row colours
+#include "Color.h"	// and its row colours
 
 
 #include "UniverseStandIn.h"
@@ -174,13 +181,12 @@ public:
 
 // The music controller, a converted class the binding only calls: the members
 // the binding calls are defined below.
-#include "OOMusicController.h"
+#include "MusicController.h"
 
 
 #include "OOJSEngineCore.h"
 #include "OOJSMission.h"
 
-#include "oo_test.hpp"
 
 #include <cmath>
 #include <cstdarg>
@@ -269,16 +275,16 @@ JSValue TestEntityObject::oo_jsValueInContext(JSContext *context)
 
 void PlayerEntity::setScriptTarget(::ShipEntity *ship)  { (void)ship; }
 void ShipEntity::setEntityPersonalityInt(uint16_t value)  { _personality = value; }
-OOEntityStatus Entity::status()  { return static_cast<PlayerEntity *>(this)->_status; }
+oo::EntityStatus Entity::status()  { return static_cast<PlayerEntity *>(this)->_status; }
 oo::PList PlayerEntity::getMissionDestinations()  { return oo::PList(_destinations); }
 std::optional<std::string> PlayerEntity::missionScreenID()
 {
-	if (_raise)  OORaiseException(OOInvalidArgumentException, "screen %s", "boom");
+	if (_raise)  oo::RaiseException(oo::InvalidArgumentException, "screen %s", "boom");
 	if (_throwCxx)  throw std::runtime_error("cxx boom");
 	return _screenID;
 }
-OOGUIScreenID PlayerEntity::missionExitScreen()  { return _exitScreen; }
-void PlayerEntity::setMissionExitScreen(OOGUIScreenID screen)
+oo::GUIScreenID PlayerEntity::missionExitScreen()  { return _exitScreen; }
+void PlayerEntity::setMissionExitScreen(oo::GUIScreenID screen)
 {
 	_exitScreen = screen; _calls.push_back(oo::str::format("exitScreen(%d)", static_cast<int>(screen)));
 }
@@ -287,7 +293,7 @@ void PlayerEntity::addMissionDestinationMarker(const oo::PList &marker)
 	_calls.push_back("addMarker(" + Describe(marker) + ")");
 	_destinations[oo::str::format("%d", marker.get<int>("system", -1))] = marker;
 }
-oo::PList PlayerEntity::defaultMarker(OOSystemID system)
+oo::PList PlayerEntity::defaultMarker(oo::SystemID system)
 {
 	return Dict({ { "system", oo::PList(static_cast<int>(system)) }, { "name", oo::PList("default") } });
 }
@@ -318,7 +324,7 @@ void PlayerEntity::setMissionBackgroundDescriptor(const oo::PList &descriptor)
 	_calls.push_back("background(" + Describe(descriptor) + ")");
 }
 void PlayerEntity::setMissionBackgroundSpecial(const std::string &special)  { _calls.push_back("backgroundSpecial('" + special + "')"); }
-void PlayerEntity::setCustomChartZoom(OOScalar zoom)
+void PlayerEntity::setCustomChartZoom(oo::Scalar zoom)
 {
 	_calls.push_back(oo::str::format("chartZoom(%g)", static_cast<double>(zoom)));
 }
@@ -376,13 +382,13 @@ oo::PList GuiDisplayGen::textureDescriptorFromJSValue(JSValue value, JSContext *
 	return Dict({ { "name", oo::PList(name) } });
 }
 
-OOGUIRow GuiDisplayGen::rowForKey(const std::optional<std::string> &key)
+oo::GUIRow GuiDisplayGen::rowForKey(const std::optional<std::string> &key)
 {
 	sGuiCalls.push_back("rowForKey(" + Optional(key) + ")");
 	return key == std::optional<std::string>("2_NO") ? 7 : -1;
 }
 
-bool GuiDisplayGen::setSelectedRow(OOGUIRow row)
+bool GuiDisplayGen::setSelectedRow(oo::GUIRow row)
 {
 	sGuiCalls.push_back(oo::str::format("selectRow(%ld)", static_cast<long>(row)));
 	return true;
@@ -390,21 +396,21 @@ bool GuiDisplayGen::setSelectedRow(OOGUIRow row)
 
 // The GUI's virtual members the binding does not call (its vtable needs them): never run.
 void GuiDisplayGen::setTitle(const std::optional<std::string> &)  { std::abort(); }
-OOColor *GuiDisplayGen::getTextColor()  { std::abort(); }
-void GuiDisplayGen::setTextColor(OOColor *)  { std::abort(); }
-OOColor *GuiDisplayGen::getTextCommsColor()  { std::abort(); }
-void GuiDisplayGen::setTextCommsColor(OOColor *)  { std::abort(); }
-void GuiDisplayGen::setColor(OOColor *, OOGUIRow)  { std::abort(); }
-OOGUIRow GuiDisplayGen::getSelectedRow()  { std::abort(); }
+oo::Color *GuiDisplayGen::getTextColor()  { std::abort(); }
+void GuiDisplayGen::setTextColor(oo::Color *)  { std::abort(); }
+oo::Color *GuiDisplayGen::getTextCommsColor()  { std::abort(); }
+void GuiDisplayGen::setTextCommsColor(oo::Color *)  { std::abort(); }
+void GuiDisplayGen::setColor(oo::Color *, oo::GUIRow)  { std::abort(); }
+oo::GUIRow GuiDisplayGen::getSelectedRow()  { std::abort(); }
 void GuiDisplayGen::setSelectableRange(NSRange)  { std::abort(); }
-void GuiDisplayGen::setTabStops(OOGUITabSettings)  { std::abort(); }
+void GuiDisplayGen::setTabStops(oo::GUITabSettings)  { std::abort(); }
 void GuiDisplayGen::clearAndKeepBackground(bool)  { std::abort(); }
-void GuiDisplayGen::setKey(const std::string &, OOGUIRow)  { std::abort(); }
-void GuiDisplayGen::setText(const std::string &, OOGUIRow)  { std::abort(); }
-void GuiDisplayGen::setText(const std::optional<std::string> &, OOGUIRow, OOGUIAlignment)  { std::abort(); }
+void GuiDisplayGen::setKey(const std::string &, oo::GUIRow)  { std::abort(); }
+void GuiDisplayGen::setText(const std::string &, oo::GUIRow)  { std::abort(); }
+void GuiDisplayGen::setText(const std::optional<std::string> &, oo::GUIRow, oo::GUIAlignment)  { std::abort(); }
 std::optional<std::string> GuiDisplayGen::reflowTextForMFD(const std::optional<std::string> &)  { std::abort(); }
-OOGUIRow GuiDisplayGen::addLongText(const std::optional<std::string> &, OOGUIRow, OOGUIAlignment)  { std::abort(); }
-void GuiDisplayGen::setArray(const std::vector<std::string> &, OOGUIRow)  { std::abort(); }
+oo::GUIRow GuiDisplayGen::addLongText(const std::optional<std::string> &, oo::GUIRow, oo::GUIAlignment)  { std::abort(); }
+void GuiDisplayGen::setArray(const std::vector<std::string> &, oo::GUIRow)  { std::abort(); }
 
 
 // The demo ship's object, which TestObjectOf answers (only the demo ship
@@ -471,7 +477,7 @@ OOJavaScriptEngine *OOJavaScriptEngine::sharedEngine()  { return sEngine; }
 bool OOJavaScriptEngine::callJSFunction(JSValueConst function, JSValueConst jsThis, int argc, JSValueConst *argv, JSValue *outResult)
 {
 	_calls++;
-	if (_raise)  OORaiseException(OOInvalidArgumentException, "callback %s", "boom");
+	if (_raise)  oo::RaiseException(oo::InvalidArgumentException, "callback %s", "boom");
 	JSValue result = JS_Call(sContext, function, jsThis, argc, argv);
 	if (JS_IsException(result))
 	{
@@ -485,19 +491,19 @@ bool OOJavaScriptEngine::callJSFunction(JSValueConst function, JSValueConst jsTh
 }
 
 
-OOMusicController::OOMusicController()
+oo::MusicController::MusicController()
 {
 }
 
 
-OOMusicController *OOMusicController::sharedController()
+oo::MusicController *oo::MusicController::sharedController()
 {
-	static OOMusicController *shared = new OOMusicController();	// never released, as the game's
+	static oo::MusicController *shared = new oo::MusicController();	// never released, as the game's
 	return shared;
 }
 
 
-void OOMusicController::setMissionMusic(const std::optional<std::string> &missionMusicName)
+void oo::MusicController::setMissionMusic(const std::optional<std::string> &missionMusicName)
 {
 	sMusic.push_back(Optional(missionMusicName));
 }
@@ -505,19 +511,24 @@ void OOMusicController::setMissionMusic(const std::optional<std::string> &missio
 
 // MARK: What the rest of the engine provides ------------------------------------------------------
 
-const char *const kOOLogException = "exception";
+namespace oo {
+
+const char *const kLogException = "exception";
 
 
 // The expander: "<string>".
-std::optional<std::string> OOExpandDescriptionString(Random_Seed, const std::string &string, const oo::PList &, const oo::PList &, const std::optional<std::string> &, OOExpandOptions)
+std::optional<std::string> ExpandDescriptionString(Random_Seed, const std::string &string, const oo::PList &, const oo::PList &, const std::optional<std::string> &, ExpandOptions)
 {
 	return "<" + string + ">";
 }
 
-Random_Seed OOStringExpanderDefaultRandomSeed(void)
+Random_Seed StringExpanderDefaultRandomSeed(void)
 {
 	return Random_Seed{};
 }
+
+}  // namespace oo
+
 
 
 namespace {
@@ -527,16 +538,21 @@ std::string sLastWarning;
 std::vector<std::string> sWarnings;
 }  // namespace
 
-void OOStandardsDeprecated(const std::string &message)
+namespace oo {
+
+void StandardsDeprecated(const std::string &message)
 {
 	(void)message;
 	sDeprecations++;
 }
 
-bool OOEnforceStandards(void)
+bool EnforceStandards(void)
 {
 	return sEnforceStandards;
 }
+
+}  // namespace oo
+
 
 
 void OOJSReportErrorWithArguments(JSContext *context, const char *format, va_list args)
@@ -680,10 +696,15 @@ JSValue OOJSValueFromPList(JSContext *context, const oo::PList &plist)
 
 
 // The internal chart coordinates of a galactic position: (x * 4, y * 2) here.
-NSPoint OOInternalCoordinatesFromGalactic(
+namespace oo {
+
+NSPoint InternalCoordinatesFromGalactic(
     Vector galacticCoordinates) {
   return NSMakePoint(galacticCoordinates.x * 4, galacticCoordinates.y * 2);
 }
+
+}  // namespace oo
+
 
 
 namespace {
@@ -735,19 +756,18 @@ PlayerEntity *OOPlayerForScripting(void)
 
 
 // A vector is the array [x, y, z] here.
-bool JSValueToVector(JSContext *context, JSValueConst value, Vector *outVector)
+std::optional<Vector> JSValueToVector(JSContext *context, JSValueConst value)
 {
-	if (!JS_IsArray(value))  return false;
+	if (!JS_IsArray(value))  return std::nullopt;
 	double v[3] = {};
 	for (std::uint32_t i = 0; i < 3; i++)
 	{
 		JSValue element = JS_GetPropertyUint32(context, value, i);
 		const bool ok = !JS_IsException(element) && JS_ToFloat64(context, &v[i], element) == 0;
 		JS_FreeValue(context, element);
-		if (!ok)  return false;
+		if (!ok)  return std::nullopt;
 	}
-	*outVector = make_vector(static_cast<OOScalar>(v[0]), static_cast<OOScalar>(v[1]), static_cast<OOScalar>(v[2]));
-	return true;
+	return make_vector(static_cast<oo::Scalar>(v[0]), static_cast<oo::Scalar>(v[1]), static_cast<oo::Scalar>(v[2]));
 }
 
 
@@ -826,8 +846,8 @@ void SetUpContext()
 
 	// Kept for the life of the test.
 	sPlayer = new PlayerEntity;
-	sPlayer->_status = OOEntityStatus::kDocked;
-	sPlayer->_exitScreen = OOGUIScreenID::kStatus;
+	sPlayer->_status = oo::EntityStatus::kDocked;
+	sPlayer->_exitScreen = oo::GUIScreenID::kStatus;
 	gOOPlayer = sPlayer;
 	sUniverse = new StandInUniverse();
 	sUniverse->_gui = oo::test::NewRetained<GuiDisplayGen>();	// kept for the life of the test
@@ -868,17 +888,17 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 #define OO_CHECK_CALLS(calls, expected) \
-	do { std::string got_ = Take(calls); if (got_ != (expected))  std::printf("    calls: %s\n", got_.c_str()); OO_CHECK_EQ(got_, std::string(expected)); } while (0)
+	do { std::string got_ = Take(calls); if (got_ != (expected))  std::printf("    calls: %s\n", got_.c_str()); EXPECT_EQ(got_, std::string(expected)); } while (0)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSMission, registration)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("typeof Mission", "function");
@@ -891,7 +911,7 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(properties)
+TEST(OOJSMission, properties)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("JSON.stringify(mission.markedSystems)", "[]");
@@ -909,18 +929,18 @@ OO_TEST(properties)
 	OO_CHECK_EVAL("(function () { mission.exitScreen = 'GUI_SCREEN_MARKET'; return mission.exitScreen; })()", "GUI_SCREEN_MARKET");
 	OO_CHECK_EVAL("(function () { mission.exitScreen = 'nonsense'; return mission.exitScreen; })()", "GUI_SCREEN_MAIN");	// the default
 	sPlayer->_calls.clear();
-	sPlayer->_exitScreen = OOGUIScreenID::kStatus;
+	sPlayer->_exitScreen = oo::GUIScreenID::kStatus;
 	OO_CHECK_EVAL("(function () { mission.screenID = 'x'; return mission.screenID; })()", "null");	// read-only
 }
 
 
-OO_TEST(markSystems)
+TEST(OOJSMission, markSystems)
 {
 	SetUpContext();
 	sDeprecations = 0;
 	OO_CHECK_EVAL("mission.markSystem(7, {system: 12, name: 'twelve'}, {name: 'none'})", "undefined");
 	OO_CHECK_CALLS(sPlayer->_calls, "addMarker({name:'default',system:7}); addMarker({name:'twelve',system:12})");
-	OO_CHECK_EQ(sDeprecations, 1);
+	EXPECT_EQ(sDeprecations, 1);
 	OO_CHECK_EVAL("mission.markSystem(3, 'x')", "threw: bad arguments: Mission.markSystem(1) - / numbers or objects");
 	OO_CHECK_CALLS(sPlayer->_calls, "");	// nothing marked when one is bad
 	OO_CHECK_EVAL("mission.markSystem(null)", "undefined");	// null is the number 0
@@ -942,7 +962,7 @@ OO_TEST(markSystems)
 }
 
 
-OO_TEST(messageAndInstructions)
+TEST(OOJSMission, messageAndInstructions)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("mission.addMessageText('Hello')", "undefined");
@@ -964,7 +984,7 @@ OO_TEST(messageAndInstructions)
 
 	sLastWarning.clear();
 	OO_CHECK_EVAL("mission.setInstructions()", "undefined");
-	OO_CHECK_EQ(sLastWarning, std::string("Usage error: mission.setInstructions() called with no arguments. Treating as Mission.setInstructions(null). This call may fail in a future version of Oolite."));
+	EXPECT_EQ(sLastWarning, std::string("Usage error: mission.setInstructions() called with no arguments. Treating as Mission.setInstructions(null). This call may fail in a future version of Oolite."));
 	OO_CHECK_CALLS(sPlayer->_calls, "clearDescription('oolite-test-mission')");
 	OO_CHECK_EVAL("mission.setInstructionsKey(undefined)", "threw: bad arguments: Mission.setInstructionsKey(1) - / string or null");
 
@@ -977,7 +997,7 @@ OO_TEST(messageAndInstructions)
 }
 
 
-OO_TEST(runScreen)
+TEST(OOJSMission, runScreen)
 {
 	SetUpContext();
 	sPlayer->_calls.clear();
@@ -995,8 +1015,8 @@ OO_TEST(runScreen)
 				   "literalText('Hello'); choicesDict({1_YES:'Yes',2_NO:'No'}); overlay(null); background(null); title(nullopt); missionMusic('')");
 	OO_CHECK_CALLS(sUniverse->_calls, "removeDemoShips");
 	OO_CHECK_CALLS(sGuiCalls, "texture('mission.runScreen()'); texture('mission.runScreen()'); rowForKey('2_NO'); selectRow(7)");
-	OO_CHECK(sMusic == (std::vector<std::string>{ "'tune.ogg'" }));
-	OO_CHECK_EQ(sLimiterPauses, 0);
+	EXPECT_TRUE(sMusic == (std::vector<std::string>{ "'tune.ogg'" }));
+	EXPECT_EQ(sLimiterPauses, 0);
 	OO_CHECK_EVAL("'displayModel' in mission", "false");
 
 	// The callback runs as the script that set the screen, with the choice and the key pressed,
@@ -1007,16 +1027,16 @@ OO_TEST(runScreen)
 	MissionRunCallback();
 	OO_CHECK_EVAL("theScript.lastChoice", "1_YES/y");
 	OO_CHECK_CALLS(sPlayer->_calls, "choice(nullopt, '', NO)");
-	OO_CHECK(sScriptStack == (std::vector<std::string>{ "+oolite-test-mission", "-oolite-test-mission" }));
-	OO_CHECK_EQ(sEngine->_calls, 1);
+	EXPECT_TRUE(sScriptStack == (std::vector<std::string>{ "+oolite-test-mission", "-oolite-test-mission" }));
+	EXPECT_EQ(sEngine->_calls, 1);
 	// Only once.
 	MissionRunCallback();
-	OO_CHECK_EQ(sEngine->_calls, 1);
+	EXPECT_EQ(sEngine->_calls, 1);
 	OO_CHECK_CALLS(sPlayer->_calls, "");
 }
 
 
-OO_TEST(runScreenOtherSettings)
+TEST(OOJSMission, runScreenOtherSettings)
 {
 	SetUpContext();
 	sPlayer->_calls.clear();
@@ -1031,27 +1051,27 @@ OO_TEST(runScreenOtherSettings)
 	OO_CHECK_CALLS(sPlayer->_calls, "title('<The [name] Job>'); overlay(null); background({name:'back.png'}); backgroundSpecial('SHORT_RANGE_CHART'); "
 				   "chartZoom(1); chartCentre(12, 8); exitScreen(6); clearScreenID; clearExtraKeys; textEntry(YES); missionScreen(NO); "
 				   "text('my_message'); overlay(null); background(null); title(nullopt); missionMusic('')");
-	OO_CHECK_EQ(sLastWarning, std::string("Mission.runScreen: invalid customChartZoom value specified."));
+	EXPECT_EQ(sLastWarning, std::string("Mission.runScreen: invalid customChartZoom value specified."));
 	OO_CHECK_CALLS(sUniverse->_calls, "removeDemoShips; demoShip('cobra', NO)");
-	OO_CHECK_EQ(sUniverse->_demoShip->_personality, 9);
+	EXPECT_EQ(sUniverse->_demoShip->_personality, 9);
 	OO_CHECK_EVAL("mission.displayModel.name", "demo ship");
-	OO_CHECK(sMusic == (std::vector<std::string>{ "nullopt" }));
+	EXPECT_TRUE(sMusic == (std::vector<std::string>{ "nullopt" }));
 
 	OO_CHECK_EVAL("mission.runScreen({titleKey: 'no_such_key', model: 'none', customChartCentre: 'x'})", "true");
 	OO_CHECK_EVAL("'displayModel' in mission", "false");
-	OO_CHECK(sWarnings.size() >= 2 && sWarnings[sWarnings.size() - 2] == "Mission.runScreen: titleKey 'no_such_key' has no entry in missiontext.plist.");
-	OO_CHECK_EQ(sLastWarning, std::string("Mission.runScreen: invalid value for customChartCentre. Must be valid vector. Defaulting to current location."));
+	EXPECT_TRUE(sWarnings.size() >= 2 && sWarnings[sWarnings.size() - 2] == "Mission.runScreen: titleKey 'no_such_key' has no entry in missiontext.plist.");
+	EXPECT_EQ(sLastWarning, std::string("Mission.runScreen: invalid value for customChartCentre. Must be valid vector. Defaulting to current location."));
 	OO_CHECK_CALLS(sPlayer->_calls, "overlay(null); background(null); backgroundSpecial(''); chartCentre(10, 20); exitScreen(6); clearScreenID; clearExtraKeys; "
 				   "textEntry(NO); missionScreen(NO); choices(''); overlay(null); background(null); title(nullopt); missionMusic('')");
 	sUniverse->_calls.clear();
 
 	// In flight: interruptible, and no model by role.
-	sPlayer->_status = OOEntityStatus::kInFlight;
+	sPlayer->_status = oo::EntityStatus::kInFlight;
 	OO_CHECK_EVAL("mission.runScreen({model: 'cobra', allowInterrupt: false})", "true");
-	OO_CHECK_EQ(sLastWarning, std::string("Mission.runScreen: model cannot be displayed while in flight."));
+	EXPECT_EQ(sLastWarning, std::string("Mission.runScreen: model cannot be displayed while in flight."));
 	OO_CHECK_CALLS(sUniverse->_calls, "removeDemoShips");
-	OO_CHECK(Take(sPlayer->_calls).find("allowInterrupt") != std::string::npos);
-	sPlayer->_status = OOEntityStatus::kDocked;
+	EXPECT_TRUE(Take(sPlayer->_calls).find("allowInterrupt") != std::string::npos);
+	sPlayer->_status = oo::EntityStatus::kDocked;
 
 	// The callback with a this of its own; an exception in it is logged and ignored.
 	OO_CHECK_EVAL("mission.runScreen({}, function () { this.called = true; }, theScript)", "true");
@@ -1061,44 +1081,44 @@ OO_TEST(runScreenOtherSettings)
 	sScriptStack.clear();
 	MissionRunCallback();
 	sEngine->_raise = false;
-	OO_CHECK_EQ(sLog.size(), static_cast<std::size_t>(1));
-	OO_CHECK(!sLog.empty() && sLog[0].find("Ignoring exception") != std::string::npos && sLog[0].find("callback boom") != std::string::npos);
-	OO_CHECK(sScriptStack == (std::vector<std::string>{ "+oolite-test-mission", "-oolite-test-mission" }));
+	EXPECT_EQ(sLog.size(), static_cast<std::size_t>(1));
+	EXPECT_TRUE(!sLog.empty() && sLog[0].find("Ignoring exception") != std::string::npos && sLog[0].find("callback boom") != std::string::npos);
+	EXPECT_TRUE(sScriptStack == (std::vector<std::string>{ "+oolite-test-mission", "-oolite-test-mission" }));
 	OO_CHECK_EVAL("theScript.called", "undefined");
 }
 
 
-OO_TEST(runScreenErrors)
+TEST(OOJSMission, runScreenErrors)
 {
 	SetUpContext();
 	sPlayer->_calls.clear();
 	OO_CHECK_EVAL("mission.runScreen()", "threw: bad arguments: mission.runScreen(0) - / parameter object");
 	OO_CHECK_EVAL("mission.runScreen({}, 'not a function')", "threw: bad arguments: mission.runScreen(1) - / function");
 	OO_CHECK_CALLS(sPlayer->_calls, "");
-	sPlayer->_status = OOEntityStatus::kStartGame;
+	sPlayer->_status = oo::EntityStatus::kStartGame;
 	OO_CHECK_EVAL("mission.runScreen({title: 'x'})", "false");	// not during the intro
 	OO_CHECK_CALLS(sPlayer->_calls, "");
-	sPlayer->_status = OOEntityStatus::kDocked;
-	OO_CHECK_EQ(sLimiterPauses, 0);
+	sPlayer->_status = oo::EntityStatus::kDocked;
+	EXPECT_EQ(sLimiterPauses, 0);
 }
 
 
-OO_TEST(runShipLibrary)
+TEST(OOJSMission, runShipLibrary)
 {
 	SetUpContext();
 	sPlayer->_calls.clear();
 	OO_CHECK_EVAL("mission.runShipLibrary()", "true");
 	OO_CHECK_CALLS(sPlayer->_calls, "introFirstGo(NO)");
-	sPlayer->_status = OOEntityStatus::kInFlight;
+	sPlayer->_status = oo::EntityStatus::kInFlight;
 	sLastWarning.clear();
 	OO_CHECK_EVAL("mission.runShipLibrary()", "false");
-	OO_CHECK_EQ(sLastWarning, std::string("Mission.runShipLibrary: must be docked."));
+	EXPECT_EQ(sLastWarning, std::string("Mission.runShipLibrary: must be docked."));
 	OO_CHECK_CALLS(sPlayer->_calls, "");
-	sPlayer->_status = OOEntityStatus::kDocked;
+	sPlayer->_status = oo::EntityStatus::kDocked;
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSMission, nativeExceptions)
 {
 	SetUpContext();
 	sPlayer->_raise = true;
@@ -1108,9 +1128,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("mission.screenID", "threw: Native exception: cxx boom");
 	sPlayer->_throwCxx = false;
 	OO_CHECK_EVAL("mission.screenID", "null");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

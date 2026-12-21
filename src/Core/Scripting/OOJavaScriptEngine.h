@@ -28,30 +28,16 @@ MA 02110-1301, USA.
 
 #include <quickjs.h>  // IWYU pragma: export
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
-#include "OOFoundation.h"
-#include "OOTypes.h"
+#include "Foundation.h"
+#include "Types.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
-#include "oofnd/objc/OOAssert.h"
-#include "oofnd/objc/OOObject.h"
+#include "oofnd/objc/Assert.h"
 
 #if !OOJS_POC_HARNESS
 #include "PlayerEntity.h"
@@ -63,9 +49,9 @@ MA 02110-1301, USA.
         interrupt handler.
 */
 #if QJS_VERSION_MAJOR > 0 || QJS_VERSION_MINOR >= 18
-typedef JSContext OOJSInterruptHandlerArg;
+using OOJSInterruptHandlerArg = JSContext;
 #else
-typedef JSRuntime OOJSInterruptHandlerArg;
+using OOJSInterruptHandlerArg = JSRuntime;
 #endif
 
 /*	The plain C++ part of the engine API: reporters, converters, argument
@@ -87,7 +73,7 @@ class OOJavaScriptEngine : public oo::Object {
   // The shared engine, made on first use; borrowed, never released.
   static OOJavaScriptEngine* sharedEngine();
 
-  ~OOJavaScriptEngine();
+  ~OOJavaScriptEngine() override;
 
   JSContext* context();
   // The global object, borrowed; invalidated by reset().
@@ -146,8 +132,8 @@ class OOJavaScriptEngine : public oo::Object {
 #endif
 
  private:
-  void init();  // -init's body after [super init]: run by sharedEngine() on the
-                // new object
+  // -init's body after [super init]: run by sharedEngine() on the new object
+  void init();
 
   void createMainThreadContext();
   void destroyMainThreadContext();
@@ -162,16 +148,21 @@ class OOJavaScriptEngine : public oo::Object {
   bool _dumpStackForWarnings = {};
 #endif
 #if OOJSENGINE_MONITOR_SUPPORT
-  OOJavaScriptEngineMonitor* _monitor =
-      nullptr;  // borrowed: the debug monitor lives as long as the process
+  // borrowed: the debug monitor lives as long as the process
+  OOJavaScriptEngineMonitor* _monitor = nullptr;
 #endif
 };
 
 // A vector box's JS value (OOJSValueFromPList, for an Object node that holds
 // one), owned by the
 // caller.
-class OONativeVector;
-JSValue OONativeVectorJSValueInContext(OONativeVector* vector,
+namespace oo {
+
+class NativeVector;
+
+}  // namespace oo
+
+JSValue OONativeVectorJSValueInContext(oo::NativeVector* vector,
                                        JSContext* context);
 
 /*	OONull: the placeholder for null inside native collections, which cannot
@@ -214,15 +205,17 @@ inline bool OOIsNullObjectNode(const oo::PList& plist) {
 class Entity;
 
 // OOEntityFilterPredicate wrapping a JavaScript function.
-typedef struct {
+struct JSFunctionPredicateParameter {
   JSContext* context;
-  JSValueConst function;  // Caller is responsible for ensuring this is a
-                          // function object (using OOJSValueIsFunction()).
+  // Caller is responsible for ensuring this is a function object (using
+  // OOJSValueIsFunction()).
+  JSValueConst function;
   JSValueConst jsThis;
-  bool errorFlag;  // Set if a JS exception occurs. The
-                   // exception will have been reported.
-                   // This also supresses further filtering.
-} JSFunctionPredicateParameter;
+  // Set if a JS exception occurs. The exception will have been reported. This
+  // also supresses further filtering.
+  bool errorFlag;
+};
+
 bool JSFunctionPredicate(Entity* entity, void* parameter);
 
 // YES for ships and (normal) planets. Parameter: ignored.
@@ -240,4 +233,4 @@ bool JSEntityIsDemoShipPredicate(Entity* entity, void* parameter);
 /*	OOJSGetCxxPrivate() (OOJSPrivateObject.h) reads the C++ object every JS
    object's private slot holds.
 */
-#include "OOFoundation.h"
+#include "Foundation.h"

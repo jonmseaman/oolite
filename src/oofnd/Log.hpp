@@ -14,7 +14,7 @@
                                                            popIndent
         OOLogIndentIf(@"cls") / OOLogOutdentIf           oo::log::indentIf("cls") / outdentIf
         OOLogGetParentMessageClass(@"a.b")               oo::log::parentClass("a.b")
-        OOLogAbbreviatedFileName(__FILE__)               oo::log::abbreviatedFileName(__FILE__)
+        OOLogAbbreviatedFileName(path)                   oo::log::abbreviatedFileName(path)
         OOLogInsertMarker()                              oo::log::logger().insertMarker()
 
         The game's OOLogging.cpp is a thin shell over this: it loads
@@ -40,12 +40,14 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <format>
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -71,9 +73,11 @@ struct RawSetting {
   static RawSetting string(std::string s) {
     return {Kind::kString, std::move(s), false};
   }
+
   static RawSetting boolean(bool b) {
     return {Kind::kBoolean, std::string(), b};
   }
+
   static RawSetting other(std::string description) {
     return {Kind::kOther, std::move(description), false};
   }
@@ -105,6 +109,7 @@ inline bool isWord(std::string_view s, std::string_view lowerWord) noexcept {
 // allocates nothing.
 struct StringHash {
   using is_transparent = void;
+
   std::size_t operator()(std::string_view s) const noexcept {
     return std::hash<std::string_view>{}(s);
   }
@@ -135,8 +140,8 @@ inline std::optional<std::string> parentClass(std::string_view messageClass) {
   return std::string(messageClass.substr(0, dot));
 }
 
-// OOLogAbbreviatedFileName(): the last path component of __FILE__ ('/' or '\'),
-// trailing separators ignored; "unspecified file" for NULL.
+// OOLogAbbreviatedFileName(): the last path component of a source path ('/' or
+// '\'), trailing separators ignored; "unspecified file" for NULL.
 inline std::string abbreviatedFileName(const char* file) {
   if (file == nullptr) return "unspecified file";
   std::string_view f(file);
@@ -156,7 +161,7 @@ inline std::string timeStamp(std::chrono::system_clock::time_point when) {
   const std::time_t seconds =
       static_cast<std::time_t>(ms >= 0 ? ms / 1000 : (ms - 999) / 1000);
   const int milli =
-      static_cast<int>(ms - static_cast<long long>(seconds) * 1000);
+      static_cast<int>(ms - static_cast<std::int64_t>(seconds) * 1000);
   std::tm tm{};
 #ifdef _WIN32
   localtime_s(&tm, &seconds);
@@ -172,7 +177,7 @@ inline std::string timeStamp(std::chrono::system_clock::time_point when) {
 inline std::string composeLine(const Options& options,
                                std::string_view messageClass,
                                const char* function, const char* file,
-                               unsigned long line, std::string_view message,
+                               std::uint32_t line, std::string_view message,
                                unsigned indentLevel, std::string_view time) {
   const std::string fn = function != nullptr ? function : "(null)";
   std::string text;
@@ -204,15 +209,19 @@ inline std::string composeLine(const Options& options,
 // ------------------------------------------------------------------
 
 inline unsigned indentLevel() { return detail::indentState().level; }
+
 inline void indent() { ++detail::indentState().level; }
+
 inline void outdent() {
   unsigned& level = detail::indentState().level;
   if (level != 0) --level;
 }
+
 inline void pushIndent() {
   detail::IndentState& s = detail::indentState();
   s.stack.push_back(s.level);
 }
+
 inline bool popIndent();  // below: underflow is reported through the logger
 
 // --- the logger
@@ -234,16 +243,19 @@ class Logger {
   void setInitialized(bool initialized) noexcept {
     initialized_.store(initialized);
   }
+
   bool initialized() const noexcept { return initialized_.load(); }
 
   Options options() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return options_;
   }
+
   void setOptions(const Options& options) {
     std::lock_guard<std::mutex> lock(mutex_);
     options_ = options;
   }
+
   void setShowClassTemporarily(bool show) {
     std::lock_guard<std::mutex> lock(mutex_);
     options_.showClass = show;
@@ -260,8 +272,8 @@ class Logger {
   void replaceSettings(
       const std::vector<std::pair<std::string, RawSetting>>& entries,
       bool final) {
-    std::vector<std::pair<const char*, std::string>>
-        diagnostics;  // (function, message)
+    // (function, message)
+    std::vector<std::pair<const char*, std::string>> diagnostics;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       explicit_.clear();
@@ -351,7 +363,7 @@ class Logger {
   // prefixes, time, indentation, then the sink. Does not test the class (the
   // macros do, as OOLog's do).
   void write(std::string_view messageClass, const char* function,
-             const char* file, unsigned long line, std::string_view message) {
+             const char* file, std::uint32_t line, std::string_view message) {
     const Options o = options();
     const std::string time = o.showTime
                                  ? timeStamp(std::chrono::system_clock::now())
@@ -384,8 +396,11 @@ class Logger {
     };
     Kind kind = Kind::kOff;
     std::string metaclass;
+
     static Value on() { return {Kind::kOn, {}}; }
+
     static Value off() { return {Kind::kOff, {}}; }
+
     static Value meta(std::string m) { return {Kind::kMeta, std::move(m)}; }
   };
 
@@ -502,26 +517,35 @@ inline void outdentIf(std::string_view messageClass) {
   if (willDisplay(messageClass)) outdent();
 }
 
-// The std::format front end. <function>/<file>/<line> are what OOLog passes:
-// __FUNCTION__,
-// __FILE__, __LINE__ (the macros below supply them).
+// The std::format front end. <where> is the call site, which the macros below
+// take with std::source_location::current(): its function, file and line.
 template <class... Args>
-void message(std::string_view messageClass, const char* function,
-             const char* file, unsigned long line,
+void message(std::string_view messageClass, const std::source_location& where,
              std::format_string<Args...> format, Args&&... args) {
-  logger().write(messageClass, function, file, line,
+  logger().write(messageClass, where.function_name(), where.file_name(),
+                 where.line(),
                  std::format(format, std::forward<Args>(args)...));
 }
 
+// The prefixed form, with the function, file and line given separately.
 template <class... Args>
 void messageWithPrefix(std::string_view messageClass, const char* function,
-                       const char* file, unsigned long line,
+                       const char* file, std::uint32_t line,
                        std::string_view prefix,
                        std::format_string<Args...> format, Args&&... args) {
   if (!willDisplay(messageClass)) return;
   std::string text(prefix);
   text += std::format(format, std::forward<Args>(args)...);
   logger().write(messageClass, function, file, line, text);
+}
+
+template <class... Args>
+void messageWithPrefix(std::string_view messageClass,
+                       const std::source_location& where,
+                       std::string_view prefix,
+                       std::format_string<Args...> format, Args&&... args) {
+  messageWithPrefix(messageClass, where.function_name(), where.file_name(),
+                    where.line(), prefix, format, std::forward<Args>(args)...);
 }
 
 inline constexpr std::string_view kErrorPrefix = "***** ERROR: ";
@@ -532,16 +556,17 @@ inline constexpr std::string_view kWarningPrefix = "----- WARNING: ";
 // OOLog / OOLogERR / OOLogWARN with std::format formats. The class is a string
 // (a literal, or oo::StdString of an NSString constant); the arguments are only
 // evaluated if the class shows.
-#define OO_LOG(messageClass, ...)                                          \
-  do {                                                                     \
-    if (::oo::log::willDisplay(messageClass))                              \
-      ::oo::log::message((messageClass), __FUNCTION__, __FILE__, __LINE__, \
-                         __VA_ARGS__);                                     \
+#define OO_LOG(messageClass, ...)                                           \
+  do {                                                                      \
+    if (::oo::log::willDisplay(messageClass))                               \
+      ::oo::log::message((messageClass), ::std::source_location::current(), \
+                         __VA_ARGS__);                                      \
   } while (0)
-#define OO_LOG_ERR(messageClass, ...)                                  \
-  ::oo::log::messageWithPrefix((messageClass), __FUNCTION__, __FILE__, \
-                               __LINE__, ::oo::log::kErrorPrefix, __VA_ARGS__)
-#define OO_LOG_WARN(messageClass, ...)                                 \
-  ::oo::log::messageWithPrefix((messageClass), __FUNCTION__, __FILE__, \
-                               __LINE__, ::oo::log::kWarningPrefix,    \
-                               __VA_ARGS__)
+#define OO_LOG_ERR(messageClass, ...)                             \
+  ::oo::log::messageWithPrefix((messageClass),                    \
+                               ::std::source_location::current(), \
+                               ::oo::log::kErrorPrefix, __VA_ARGS__)
+#define OO_LOG_WARN(messageClass, ...)                            \
+  ::oo::log::messageWithPrefix((messageClass),                    \
+                               ::std::source_location::current(), \
+                               ::oo::log::kWarningPrefix, __VA_ARGS__)

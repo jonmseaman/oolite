@@ -70,47 +70,37 @@ MA 02110-1301, USA.
 
 #include <quickjs.h>
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
-#include "OOFunctionAttributes.h"
+#include "FunctionAttributes.h"
 #include "OOJSPropID.h"
-#include "OOTypes.h"
+#include "Types.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
-#include "oofnd/objc/OOAssert.h"
-#include "oofnd/objc/OOFoundationTypes.h"
+#include "oofnd/objc/Assert.h"
+#include "oofnd/objc/FoundationTypes.h"
 
 // Number of entries in a JSCFunctionListEntry (or other) array.
-#define OOJS_COUNT(array) (sizeof(array) / sizeof *(array))
+#define OOJS_COUNT(array) (std::size(array))
 
 // There is only one context, created on the main thread.
-OOINLINE JSContext* OOJSAcquireContext(void) {
+inline JSContext* OOJSAcquireContext() {
   extern JSContext* gOOJSMainThreadContext;
-  OOCAssert(gOOJSMainThreadContext != NULL,
+  OOCAssert(gOOJSMainThreadContext != nullptr,
             "Attempt to use JavaScript context before JavaScript engine is "
             "initialized.");
   return gOOJSMainThreadContext;
 }
 
-OOINLINE void OOJSRelinquishContext(JSContext* context) { (void)context; }
+inline void OOJSRelinquishContext(JSContext* context) { (void)context; }
 
 /*	Engine-neutral names, also defined by the SpiderMonkey header, so code
         outside src/Core/Scripting can be built against either engine.
@@ -118,12 +108,15 @@ OOINLINE void OOJSRelinquishContext(JSContext* context) { (void)context; }
 #define OOJSFreeValue(context, value) JS_FreeValue((context), (value))
 #define OOJSUndefinedValue() JS_UNDEFINED
 #define OOJSNullValue() JS_NULL
-OOINLINE bool OOJSValueIsUndefined(JSValueConst value) {
+
+inline bool OOJSValueIsUndefined(JSValueConst value) {
   return JS_IsUndefined(value);
 }
-OOINLINE JSValue OOJSValueFromDouble(JSContext* context, double value) {
+
+inline JSValue OOJSValueFromDouble(JSContext* context, double value) {
   return JS_NewNumber(context, value);
 }
+
 // JavaScript truthiness (like JS_ValueToBoolean()); NO if conversion throws.
 bool OOJSValueToBOOL(JSContext* context, JSValueConst value);
 
@@ -160,7 +153,7 @@ std::string OOJSWrapScriptSource(const std::string& source);
         than on the global object so that OXPs can't see or replace it. The
         caller does not own the returned value.
 */
-JSValueConst OOJSLegacyConstRewriter(void);
+JSValueConst OOJSLegacyConstRewriter();
 
 // Report and clear a pending exception, as SpiderMonkey's error reporter did.
 void OOJSReportPendingException(JSContext* context);
@@ -254,7 +247,7 @@ bool OOJSArgumentListGetNumberNoError(JSContext* context, int argc,
                                       JSValueConst* argv, double* outNumber,
                                       int* outConsumed);
 
-OOINLINE JSValue OOJSValueFromBOOL(int b) { return JS_NewBool(NULL, b != 0); }
+inline JSValue OOJSValueFromBOOL(int b) { return JS_NewBool(nullptr, b != 0); }
 
 /*	OOJSValueFromPList()
         Return the owned JavaScript value representation of a property list,
@@ -352,11 +345,11 @@ extern JSClassID gOOJSObjectClassID, gOOJSStringClassID, gOOJSArrayClassID,
 oo::PList OOJSPListFromJSValue(JSContext* context, JSValueConst value);
 oo::PList OOJSPListFromJSObject(JSContext* context, JSValueConst object);
 
-OOINLINE bool OOJSValueIsFunction(JSContext* context, JSValueConst value) {
+inline bool OOJSValueIsFunction(JSContext* context, JSValueConst value) {
   return JS_IsFunction(context, value);
 }
 
-OOINLINE bool OOJSValueIsArray(JSContext* context, JSValueConst value) {
+inline bool OOJSValueIsArray(JSContext* /*context*/, JSValueConst value) {
   return JS_IsArray(value);
 }
 
@@ -400,8 +393,9 @@ oo::PList OOJSDictionaryFromStringTable(JSContext* context, JSValueConst value);
    JS Ships. OOJSRegisterSubclass() records such a relationship, and
         OOJSIsSubclass() tests whether putativeSubclass is equal to superclass
         or a registered subclass of it, recursively.
+// QuickJS's limit.
 */
-inline constexpr JSClassID kOOJSMaxClassID = 1 << 16;  // QuickJS's limit.
+inline constexpr JSClassID kOOJSMaxClassID = 1 << 16;
 
 JSClassID OOJSRegisterClass(JSClassID* ioClassID, const JSClassDef* classDef);
 
@@ -411,8 +405,9 @@ const char* OOJSClassName(JSClassID classID);
 
 void OOJSRegisterSubclass(JSClassID subclass, JSClassID superclass);
 bool OOJSIsSubclass(JSClassID putativeSubclass, JSClassID superclass);
-OOINLINE bool OOJSIsMemberOfSubclass(JSContext* context, JSValueConst object,
-                                     JSClassID superclass) {
+
+inline bool OOJSIsMemberOfSubclass(JSContext* /*context*/, JSValueConst object,
+                                   JSClassID superclass) {
   return JS_IsObject(object) &&
          OOJSIsSubclass(JS_GetClassID(object), superclass);
 }
@@ -468,8 +463,8 @@ JSValueConst OOJSInitClass(JSContext* context, JSValueConst global,
         OOJSRegisterObjectConverter() registers a callback for a specific JS
    class. It is not automatically propagated to subclasses.
 */
-typedef oo::PList (*OOJSClassConverterCallback)(JSContext* context,
-                                                JSValueConst object);
+using OOJSClassConverterCallback = oo::PList (*)(JSContext* context,
+                                                 JSValueConst object);
 oo::PList OOJSBasicPrivateObjectConverter(JSContext* context,
                                           JSValueConst object);
 
@@ -478,9 +473,9 @@ void OOJSRegisterObjectConverter(JSClassID classID,
 
 // Time limiter. Calls must be balanced, as before; nesting is supported.
 #define kOOJSLongTimeLimit (5.0)
-void OOJSStartTimeLimiterWithTimeLimit(OOTimeDelta limit);
+void OOJSStartTimeLimiterWithTimeLimit(oo::TimeDelta limit);
 #define OOJSStartTimeLimiter() OOJSStartTimeLimiterWithTimeLimit(0.0)
-void OOJSStopTimeLimiter(void);
+void OOJSStopTimeLimiter();
 
 /*	A headless game's script engine (src/Core/OOHeadless.h): with a seed,
    every main-thread context the engine makes has a Math.random that draws
@@ -490,17 +485,17 @@ void OOJSStopTimeLimiter(void);
    engine's own behaviour.
 */
 void OOJSSetHeadlessScripting(std::optional<std::uint32_t> mathRandomSeed,
-                              OOTimeDelta defaultTimeLimit);
+                              oo::TimeDelta defaultTimeLimit);
 // How many numbers the seeded Math.random has handed out since it was set.
-std::uint64_t OOJSSeededMathRandomDraws(void);
-void OOJSPauseTimeLimiter(void);
-void OOJSResumeTimeLimiter(void);
+std::uint64_t OOJSSeededMathRandomDraws();
+void OOJSPauseTimeLimiter();
+void OOJSResumeTimeLimiter();
 
 #ifndef NDEBUG
 // Debug console support for the time limiter.
-void OOJSResetTimeLimiter(void);
-OOTimeDelta OOJSGetTimeLimiterLimit(void);
-void OOJSSetTimeLimiterLimit(OOTimeDelta limit);
+void OOJSResetTimeLimiter();
+oo::TimeDelta OOJSGetTimeLimiterLimit();
+void OOJSSetTimeLimiterLimit(oo::TimeDelta limit);
 #endif
 
 /*	OOJSValue: an object whose purpose in life is to hold a JavaScript
@@ -516,7 +511,7 @@ class OOJSValue : public oo::PListForeign {
   static std::shared_ptr<OOJSValue> valueWithJSValue(JSValueConst value,
                                                      JSContext* context);
 
-  ~OOJSValue();
+  ~OOJSValue() override;
 
   // The held value, owned by the caller (a new reference).
   JSValue jsValueInContext(JSContext* context);
@@ -533,8 +528,8 @@ class OOJSValue : public oo::PListForeign {
   void deleteJSValue();
 
   JSValue _val = JS_UNDEFINED;
-  const void* _resetSender = {};  // the engine, the sender of its reset
-                                  // notifications, while _val is held
+  // the engine, the sender of its reset notifications, while _val is held
+  const void* _resetSender = {};
 };
 
 // A held value as a PList::Object node ; null -> null PList.
@@ -659,16 +654,17 @@ JSValue OOJSObjectWrapperToString(JSContext* context, JSValueConst thisObj,
 // Callback-based (JS_CGETSET_MAGIC_DEF2). Read-only properties are defined
 // without a setter.
 #define OOJS_PROP_READWRITE_CB JS_PROP_ENUMERABLE
-#define OOJS_PROP_READONLY_CB JS_PROP_ENUMERABLE
-#define OOJS_PROP_HIDDEN_READWRITE_CB 0
-#define OOJS_PROP_HIDDEN_READONLY_CB 0
+inline constexpr auto OOJS_PROP_READONLY_CB = JS_PROP_ENUMERABLE;
+inline constexpr int OOJS_PROP_HIDDEN_READWRITE_CB = 0;
+inline constexpr int OOJS_PROP_HIDDEN_READONLY_CB = 0;
 
 // Slot-based (JS_DefinePropertyValue*).
-#define OOJS_PROP_READWRITE (JS_PROP_ENUMERABLE | JS_PROP_WRITABLE)
-#define OOJS_PROP_READONLY JS_PROP_ENUMERABLE
-#define OOJS_PROP_HIDDEN_READWRITE JS_PROP_WRITABLE
+inline constexpr auto OOJS_PROP_READWRITE =
+    (JS_PROP_ENUMERABLE | JS_PROP_WRITABLE);
+inline constexpr auto OOJS_PROP_READONLY = JS_PROP_ENUMERABLE;
+inline constexpr auto OOJS_PROP_HIDDEN_READWRITE = JS_PROP_WRITABLE;
 #define OOJS_PROP_HIDDEN_READONLY 0
-#define OOJS_METHOD_READONLY OOJS_PROP_HIDDEN_READONLY
+inline constexpr auto OOJS_METHOD_READONLY = OOJS_PROP_HIDDEN_READONLY;
 
 // A property's magic number, QuickJS's int16_t: a property-ID enum class's
 // value, or a plain number.

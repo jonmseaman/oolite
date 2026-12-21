@@ -14,7 +14,10 @@
 */
 
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+
+#include <gtest/gtest.h>
+
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/Object.hpp"
 #include "oofnd/String.hpp"
@@ -23,7 +26,9 @@
 // MARK: The classes, as far as the binding sees them ----------------------------------------------
 
 // As MyOpenGLView.h declares them (the test imports neither it nor Universe.h).
-enum class OOHDRToneMapper : std::int32_t {
+namespace oo {
+
+enum class HDRToneMapper : std::int32_t {
 	kNone = -1,
 	kAcesApprox = 0,
 	kDice,
@@ -31,7 +36,7 @@ enum class OOHDRToneMapper : std::int32_t {
 	kReinhard
 };
 
-enum class OOSDRToneMapper : std::int32_t {
+enum class SDRToneMapper : std::int32_t {
 	kNone = -1,
 	kAces = 0,
 	kAgX,
@@ -41,6 +46,9 @@ enum class OOSDRToneMapper : std::int32_t {
 	kReinhard
 };
 
+}  // namespace oo
+
+
 
 // The game view: a stand-in for the C++ class, with the header's names and
 // signatures, defined out of line below with the stand-in's answers.
@@ -49,18 +57,18 @@ class MyOpenGLView : public oo::Object
 public:
 	float _colorSaturation = {};
 	bool _hdrOutput = {};
-	OOHDRToneMapper _hdrToneMapper = {};
-	OOSDRToneMapper _sdrToneMapper = {};
+	oo::HDRToneMapper _hdrToneMapper = {};
+	oo::SDRToneMapper _sdrToneMapper = {};
 	int _hdrSets = {};
 	int _sdrSets = {};
 
 	float colorSaturation();
 	void adjustColorSaturation(float colorSaturationAdjustment);
 	bool hdrOutput();
-	OOHDRToneMapper hdrToneMapper();
-	void setHDRToneMapper(OOHDRToneMapper newToneMapper);
-	OOSDRToneMapper sdrToneMapper();
-	void setSDRToneMapper(OOSDRToneMapper newToneMapper);
+	oo::HDRToneMapper hdrToneMapper();
+	void setHDRToneMapper(oo::HDRToneMapper newToneMapper);
+	oo::SDRToneMapper sdrToneMapper();
+	void setSDRToneMapper(oo::SDRToneMapper newToneMapper);
 };
 
 
@@ -104,7 +112,6 @@ public:
 #include "OOJSEngineCore.h"
 #include "OOJSOolite.h"
 
-#include "oo_test.hpp"
 
 #include <cmath>
 #include <cstdarg>
@@ -133,15 +140,15 @@ oo::PList Dict(std::initializer_list<std::pair<const char *, oo::PList>> entries
 float MyOpenGLView::colorSaturation()  { return _colorSaturation; }
 void MyOpenGLView::adjustColorSaturation(float colorSaturationAdjustment)  { _colorSaturation += colorSaturationAdjustment; }
 bool MyOpenGLView::hdrOutput()  { return _hdrOutput; }
-OOHDRToneMapper MyOpenGLView::hdrToneMapper()  { return _hdrToneMapper; }
-void MyOpenGLView::setHDRToneMapper(OOHDRToneMapper newToneMapper)  { _hdrToneMapper = newToneMapper; _hdrSets++; }
-OOSDRToneMapper MyOpenGLView::sdrToneMapper()  { return _sdrToneMapper; }
-void MyOpenGLView::setSDRToneMapper(OOSDRToneMapper newToneMapper)  { _sdrToneMapper = newToneMapper; _sdrSets++; }
+oo::HDRToneMapper MyOpenGLView::hdrToneMapper()  { return _hdrToneMapper; }
+void MyOpenGLView::setHDRToneMapper(oo::HDRToneMapper newToneMapper)  { _hdrToneMapper = newToneMapper; _hdrSets++; }
+oo::SDRToneMapper MyOpenGLView::sdrToneMapper()  { return _sdrToneMapper; }
+void MyOpenGLView::setSDRToneMapper(oo::SDRToneMapper newToneMapper)  { _sdrToneMapper = newToneMapper; _sdrSets++; }
 
 
 oo::PList Universe::gameSettings()
 {
-	if (_raise)  OORaiseException(OOInvalidArgumentException, "settings %s", "boom");
+	if (_raise)  oo::RaiseException(oo::InvalidArgumentException, "settings %s", "boom");
 	if (_throwCxx)  throw std::runtime_error("cxx boom");
 	return Dict({ { "detailLevel", oo::PList("DETAIL_LEVEL_SHADERS") }, { "musicMode", oo::PList("MUSIC_ON") } });
 }
@@ -173,41 +180,46 @@ std::vector<std::string> ResourceManager::maskUserNameInPathArray(const std::vec
 
 
 // The tone mappers' names, as OOConstToString.mm gives them, for the ones the test uses.
-std::string OOStringFromHDRToneMapper(OOHDRToneMapper toneMapper)
+namespace oo {
+
+std::string StringFromHDRToneMapper(oo::HDRToneMapper toneMapper)
 {
 	switch (toneMapper)
 	{
-		case OOHDRToneMapper::kAcesApprox:  return "OOHDR_TONEMAPPER_ACES_APPROX";
-		case OOHDRToneMapper::kDice:  return "OOHDR_TONEMAPPER_DICE";
-		case OOHDRToneMapper::kReinhard:  return "OOHDR_TONEMAPPER_REINHARD";
+		case oo::HDRToneMapper::kAcesApprox:  return "OOHDR_TONEMAPPER_ACES_APPROX";
+		case oo::HDRToneMapper::kDice:  return "OOHDR_TONEMAPPER_DICE";
+		case oo::HDRToneMapper::kReinhard:  return "OOHDR_TONEMAPPER_REINHARD";
 		default:  return "OOHDR_TONEMAPPER_UNDEFINED";
 	}
 }
 
-OOHDRToneMapper OOHDRToneMapperFromString(const std::string &string)
+oo::HDRToneMapper HDRToneMapperFromString(const std::string &string)
 {
-	if (string == "OOHDR_TONEMAPPER_DICE")  return OOHDRToneMapper::kDice;
-	if (string == "OOHDR_TONEMAPPER_REINHARD")  return OOHDRToneMapper::kReinhard;
-	return OOHDRToneMapper::kAcesApprox;
+	if (string == "OOHDR_TONEMAPPER_DICE")  return oo::HDRToneMapper::kDice;
+	if (string == "OOHDR_TONEMAPPER_REINHARD")  return oo::HDRToneMapper::kReinhard;
+	return oo::HDRToneMapper::kAcesApprox;
 }
 
-std::string OOStringFromSDRToneMapper(OOSDRToneMapper toneMapper)
+std::string StringFromSDRToneMapper(oo::SDRToneMapper toneMapper)
 {
 	switch (toneMapper)
 	{
-		case OOSDRToneMapper::kAces:  return "OOSDR_TONEMAPPER_ACES";
-		case OOSDRToneMapper::kAgX:  return "OOSDR_TONEMAPPER_AGX";
-		case OOSDRToneMapper::kReinhard:  return "OOSDR_TONEMAPPER_REINHARD";
+		case oo::SDRToneMapper::kAces:  return "OOSDR_TONEMAPPER_ACES";
+		case oo::SDRToneMapper::kAgX:  return "OOSDR_TONEMAPPER_AGX";
+		case oo::SDRToneMapper::kReinhard:  return "OOSDR_TONEMAPPER_REINHARD";
 		default:  return "OOSDR_TONEMAPPER_UNDEFINED";
 	}
 }
 
-OOSDRToneMapper OOSDRToneMapperFromString(const std::string &string)
+oo::SDRToneMapper SDRToneMapperFromString(const std::string &string)
 {
-	if (string == "OOSDR_TONEMAPPER_AGX")  return OOSDRToneMapper::kAgX;
-	if (string == "OOSDR_TONEMAPPER_REINHARD")  return OOSDRToneMapper::kReinhard;
-	return OOSDRToneMapper::kAces;
+	if (string == "OOSDR_TONEMAPPER_AGX")  return oo::SDRToneMapper::kAgX;
+	if (string == "OOSDR_TONEMAPPER_REINHARD")  return oo::SDRToneMapper::kReinhard;
+	return oo::SDRToneMapper::kAces;
 }
+
+}  // namespace oo
+
 
 
 // MARK: What the rest of the engine provides ------------------------------------------------------
@@ -433,8 +445,8 @@ void SetUpContext()
 
 	sView = new MyOpenGLView();	// kept for the life of the test
 	sView->_colorSaturation = 1.0f;
-	sView->_hdrToneMapper = OOHDRToneMapper::kDice;
-	sView->_sdrToneMapper = OOSDRToneMapper::kAgX;
+	sView->_hdrToneMapper = oo::HDRToneMapper::kDice;
+	sView->_sdrToneMapper = oo::SDRToneMapper::kAgX;
 	sUniverse = new StandInUniverse();
 	sUniverse->_gameView = sView;
 	sUniverse->_currentPostFX = 2;
@@ -468,14 +480,14 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSOolite, registration)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("typeof Oolite", "function");
@@ -491,7 +503,7 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(version)
+TEST(OOJSOolite, version)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("oolite.versionString", "1.91.0.7");
@@ -507,7 +519,7 @@ OO_TEST(version)
 }
 
 
-OO_TEST(compareVersion)
+TEST(OOJSOolite, compareVersion)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("oolite.compareVersion('1.91.0.7')", "0");
@@ -527,7 +539,7 @@ OO_TEST(compareVersion)
 }
 
 
-OO_TEST(settingsAndPaths)
+TEST(OOJSOolite, settingsAndPaths)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("JSON.stringify(oolite.gameSettings)", "{\"detailLevel\":\"DETAIL_LEVEL_SHADERS\",\"musicMode\":\"MUSIC_ON\"}");
@@ -538,12 +550,12 @@ OO_TEST(settingsAndPaths)
 }
 
 
-OO_TEST(display)
+TEST(OOJSOolite, display)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("oolite.colorSaturation", "1");
 	OO_CHECK_EVAL("(function () { oolite.colorSaturation = 1.5; return oolite.colorSaturation; })()", "1.5");
-	OO_CHECK(sView->_colorSaturation == 1.5f);
+	EXPECT_TRUE(sView->_colorSaturation == 1.5f);
 	OO_CHECK_EVAL("(function () { oolite.colorSaturation = 'x'; return 'set'; })()", "set");	// NaN is a number
 	sView->_colorSaturation = 1.0f;
 
@@ -551,7 +563,7 @@ OO_TEST(display)
 	OO_CHECK_EVAL("(function () { oolite.postFX = 4; return oolite.postFX; })()", "4");
 	OO_CHECK_EVAL("(function () { oolite.postFX = -3; return oolite.postFX; })()", "0");	// at least 0
 	OO_CHECK_EVAL("(function () { oolite.postFX = 'a'; return oolite.postFX; })()", "threw: bad property value");
-	OO_CHECK_EQ(sUniverse->_currentPostFX, 0);
+	EXPECT_EQ(sUniverse->_currentPostFX, 0);
 	sUniverse->_currentPostFX = 2;
 
 #ifndef NDEBUG
@@ -563,7 +575,7 @@ OO_TEST(display)
 }
 
 
-OO_TEST(toneMappers)
+TEST(OOJSOolite, toneMappers)
 {
 	SetUpContext();
 	// SDR output: the SDR mapper is read and set, the HDR one is undefined and refused with a warning.
@@ -571,30 +583,30 @@ OO_TEST(toneMappers)
 	OO_CHECK_EVAL("oolite.sdrToneMapper", "OOSDR_TONEMAPPER_AGX");
 	OO_CHECK_EVAL("oolite.hdrToneMapper", "OOHDR_TONEMAPPER_UNDEFINED");
 	OO_CHECK_EVAL("(function () { oolite.sdrToneMapper = 'OOSDR_TONEMAPPER_REINHARD'; return oolite.sdrToneMapper; })()", "OOSDR_TONEMAPPER_REINHARD");
-	OO_CHECK_EQ(sView->_sdrSets, 1);
+	EXPECT_EQ(sView->_sdrSets, 1);
 	sLastWarning.clear();
 	OO_CHECK_EVAL("(function () { oolite.hdrToneMapper = 'OOHDR_TONEMAPPER_REINHARD'; return oolite.hdrToneMapper; })()", "OOHDR_TONEMAPPER_UNDEFINED");
-	OO_CHECK_EQ(sLastWarning, std::string("hdrToneMapper cannot be set if not running in HDR mode"));
-	OO_CHECK_EQ(sView->_hdrSets, 0);
+	EXPECT_EQ(sLastWarning, std::string("hdrToneMapper cannot be set if not running in HDR mode"));
+	EXPECT_EQ(sView->_hdrSets, 0);
 	OO_CHECK_EVAL("(function () { oolite.sdrToneMapper = 3; return 'set'; })()", "threw: bad property value");	// not a string
-	OO_CHECK_EQ(sView->_sdrSets, 1);
+	EXPECT_EQ(sView->_sdrSets, 1);
 
 	// HDR output: the other way round.
 	sView->_hdrOutput = true;
 	OO_CHECK_EVAL("oolite.hdrToneMapper", "OOHDR_TONEMAPPER_DICE");
 	OO_CHECK_EVAL("oolite.sdrToneMapper", "OOSDR_TONEMAPPER_UNDEFINED");
 	OO_CHECK_EVAL("(function () { oolite.hdrToneMapper = 'OOHDR_TONEMAPPER_REINHARD'; return oolite.hdrToneMapper; })()", "OOHDR_TONEMAPPER_REINHARD");
-	OO_CHECK_EQ(sView->_hdrSets, 1);
+	EXPECT_EQ(sView->_hdrSets, 1);
 	sLastWarning.clear();
 	OO_CHECK_EVAL("(function () { oolite.sdrToneMapper = 'OOSDR_TONEMAPPER_ACES'; return 'set'; })()", "set");
-	OO_CHECK_EQ(sLastWarning, std::string("sdrToneMapper cannot be set if not running in SDR mode"));
-	OO_CHECK_EQ(sView->_sdrSets, 1);
+	EXPECT_EQ(sLastWarning, std::string("sdrToneMapper cannot be set if not running in SDR mode"));
+	EXPECT_EQ(sView->_sdrSets, 1);
 	OO_CHECK_EVAL("(function () { oolite.hdrToneMapper = null; return 'set'; })()", "threw: bad property value");
 	sView->_hdrOutput = false;
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSOolite, nativeExceptions)
 {
 	SetUpContext();
 	sUniverse->_raise = true;
@@ -604,9 +616,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("oolite.gameSettings", "threw: Native exception: cxx boom");
 	sUniverse->_throwCxx = false;
 	OO_CHECK_EVAL("typeof oolite.gameSettings", "object");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

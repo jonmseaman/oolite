@@ -24,10 +24,12 @@ MA 02110-1301, USA.
 
 #include "OOJSSystemInfo.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -35,16 +37,16 @@ MA 02110-1301, USA.
 #include <utility>
 #include <vector>
 
-#include "OOCommodities.h"
-#include "OOConstToString.h"
-#include "OODescription.h"
-#include "OOIsNumberLiteral.h"
+#include "Commodities.h"
+#include "ConstToString.h"
+#include "Description.h"
+#include "IsNumberLiteral.h"
 #include "OOJSScript.h"
 #include "OOJSVector.h"
 #include "OOJavaScriptEngine.h"
-#include "OOSystemDescriptionManager.h"
-#include "OOTypes.h"  // OOCreditsQuantity (samplePrice)
 #include "PlayerEntityScriptMethods.h"
+#include "SystemDescriptionManager.h"
+#include "Types.h"  // OOCreditsQuantity (samplePrice)
 #include "Universe.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/Notification.hpp"
@@ -114,8 +116,8 @@ static JSClassID sSystemInfoClassID;
         first use, so always test with JS_IsObject().
 */
 static JSValue sCachedSystemInfo;
-static OOGalaxyID sCachedGalaxy;
-static OOSystemID sCachedSystem;
+static oo::GalaxyID sCachedGalaxy;
+static oo::SystemID sCachedSystem;
 
 static JSValue SystemInfoGetProperty(OOJS_GETTER_ARGS);
 static void SystemInfoFinalize(JSRuntime* runtime, JSValueConst thisObj);
@@ -165,12 +167,12 @@ namespace {
 
 enum class SystemInfoProperty : std::int16_t {
   // Property IDs
-  kCoordinates,          // system coordinates (in LY), Vector3D (with z =
-                         // 0), read-only
-  kInternalCoordinates,  // system coordinates (unscaled), Vector3D
-                         // (with z = 0), read-only
-  kGalaxyID,             // galaxy number, integer, read-only
-  kSystemID              // system number, integer, read-only
+  // system coordinates (in LY), Vector3D (with z = 0), read-only
+  kCoordinates,
+  // system coordinates (unscaled), Vector3D (with z = 0), read-only
+  kInternalCoordinates,
+  kGalaxyID,  // galaxy number, integer, read-only
+  kSystemID   // system number, integer, read-only
 };
 
 }  // namespace
@@ -224,15 +226,18 @@ std::optional<std::string> ManifestString(const oo::PList& manifest) {
 
 // What a message to a nil OOSystemInfo answered, for the natives that take one
 // from a JS object (the prototype has none): 0, the zero point, null.
-OOGalaxyID GalaxyOf(OOSystemInfo* info) {
+oo::GalaxyID GalaxyOf(OOSystemInfo* info) {
   return (info != nullptr) ? info->galaxy() : 0;
 }
-OOSystemID SystemOf(OOSystemInfo* info) {
+
+oo::SystemID SystemOf(OOSystemInfo* info) {
   return (info != nullptr) ? info->system() : 0;
 }
+
 NSPoint CoordinatesOf(OOSystemInfo* info) {
   return (info != nullptr) ? info->coordinates() : NSMakePoint(0, 0);
 }
+
 oo::PList ValueForKey(OOSystemInfo* info,
                       const std::optional<std::string>& key) {
   return (info != nullptr) ? info->valueForKey(key) : oo::PList();
@@ -264,15 +269,15 @@ static OOSystemInfo* SystemInfoForObject(JSValueConst obj) {
 // OOSystemInfo (OOJSSystemInfo.h), the helper class wrapped by JS SystemInfo
 // objects.
 
-OOSystemInfo::OOSystemInfo(OOGalaxyID galaxy, OOSystemID system)
+OOSystemInfo::OOSystemInfo(oo::GalaxyID galaxy, oo::SystemID system)
     : _galaxy(galaxy),
       _system(system),
       _planetKey(std::format("{} {}", galaxy, system)) {}
 
-std::shared_ptr<OOSystemInfo> OOSystemInfo::initWithGalaxy(OOGalaxyID galaxy,
-                                                           OOSystemID system) {
-  if (galaxy > kOOMaximumGalaxyID || system > kOOMaximumSystemID ||
-      system < kOOMinimumSystemID) {
+std::shared_ptr<OOSystemInfo> OOSystemInfo::initWithGalaxy(
+    oo::GalaxyID galaxy, oo::SystemID system) {
+  if (galaxy > oo::kMaximumGalaxyID || system > oo::kMaximumSystemID ||
+      system < oo::kMinimumSystemID) {
     return nullptr;
   }
 
@@ -337,7 +342,7 @@ void OOSystemInfo::setValue(const oo::PList& value, const std::string& key) {
   if (UNIVERSE != nullptr)
     UNIVERSE->setSystemDataForGalaxy(_galaxy, _system, key, value,
                                      ManifestString(manifest),
-                                     OOSystemLayer::kOXPDynamic);
+                                     oo::SystemLayer::kOXPDynamic);
 }
 
 std::vector<std::string> OOSystemInfo::allKeys() {
@@ -360,9 +365,9 @@ std::vector<std::string> OOSystemInfo::allKeys() {
               : std::vector<std::string>());
 }
 
-OOGalaxyID OOSystemInfo::galaxy() const { return _galaxy; }
+oo::GalaxyID OOSystemInfo::galaxy() const { return _galaxy; }
 
-OOSystemID OOSystemInfo::system() const { return _system; }
+oo::SystemID OOSystemInfo::system() const { return _system; }
 
 /*- (Random_Seed) systemSeed
 {
@@ -374,18 +379,18 @@ systemSeedForSystemNumber:_system];
 NSPoint OOSystemInfo::coordinates() {
   if ((UNIVERSE != nullptr ? UNIVERSE->inInterstellarSpace() : false) &&
       _system == -1) {
-    return (PLAYER != nullptr
-                ? PLAYER->PlayerEntity::getGalaxy_coordinates()
-                : NSPoint{});  // qualified: the final overrider, so the binding
-                               // test stands in for it
+    return (PLAYER != nullptr ? PLAYER->PlayerEntity::getGalaxy_coordinates()
+                              // qualified: the final overrider, so the binding
+                              // test stands in for it
+                              : NSPoint{});
   }
   return (UNIVERSE != nullptr ? UNIVERSE->coordinatesForSystem(_system)
                               : NSPoint{});
 }
 
 JSValue OOSystemInfo::jsValueInContext(JSContext* context) {
-  JSValue result =
-      JS_NewObjectClass(context, static_cast<int>(sSystemInfoClassID));
+  JSValue result = JS_NewObjectClass(
+      context, static_cast<JSClassID>(static_cast<int>(sSystemInfoClassID)));
   if (JS_IsException(result)) {
     JS_FreeValue(context, JS_GetException(context));
     return JS_NULL;
@@ -454,9 +459,9 @@ void InitOOJSSystemInfo(JSContext* context, JSValueConst global) {
   OOJSRegisterObjectConverter(sSystemInfoClassID, SystemInfoConverter);
 }
 
-JSValue GetJSSystemInfoForSystem(JSContext* context, OOGalaxyID galaxy,
-                                 OOSystemID system) {
-  OOJS_PROFILE_ENTER
+JSValue GetJSSystemInfoForSystem(JSContext* context, oo::GalaxyID galaxy,
+                                 oo::SystemID system) {
+  OOJS_PROFILE_SCOPE();
 
   // Use cached object if possible.
   if (JS_IsObject(sCachedSystemInfo) && sCachedGalaxy == galaxy &&
@@ -468,11 +473,11 @@ JSValue GetJSSystemInfoForSystem(JSContext* context, OOGalaxyID galaxy,
   std::shared_ptr<OOSystemInfo> info;
   JSValue result;
   OOJS_BEGIN_FULL_NATIVE(context)
-  info = OOSystemInfo::initWithGalaxy(
-      galaxy, system);  // null for a galaxy or system out of range
+  // null for a galaxy or system out of range
+  info = OOSystemInfo::initWithGalaxy(galaxy, system);
   OOJS_END_FULL_NATIVE
 
-  if (EXPECT_NOT(info == nullptr)) {
+  if (info == nullptr) [[unlikely]] {
     OOJSReportWarning(
         context,
         "Could not create system info object for galaxy %u, system %i.", galaxy,
@@ -492,8 +497,6 @@ JSValue GetJSSystemInfoForSystem(JSContext* context, OOGalaxyID galaxy,
   sCachedSystem = system;
 
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 static JSValue SystemInfoToString(OOJS_NATIVE_ARGS) {
@@ -503,7 +506,7 @@ static JSValue SystemInfoToString(OOJS_NATIVE_ARGS) {
 }
 
 static void SystemInfoFinalize(JSRuntime* runtime, JSValueConst thisObj) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   // Clear now-stale cache entry if appropriate.
   if (JS_IsObject(sCachedSystemInfo) &&
@@ -511,10 +514,8 @@ static void SystemInfoFinalize(JSRuntime* runtime, JSValueConst thisObj) {
     sCachedSystemInfo = JS_UNDEFINED;
   }
 
-  OOJSCxxObjectWrapperFinalize(
-      runtime, thisObj);  // clearJSSelf(), the slot's release, the empty slot
-
-  OOJS_PROFILE_EXIT_VOID
+  // clearJSSelf(), the slot's release, the empty slot
+  OOJSCxxObjectWrapperFinalize(runtime, thisObj);
 }
 
 // *** Exotic property behaviour (replaces SpiderMonkey class hooks) ***
@@ -553,7 +554,7 @@ static bool SystemInfoGetSystemDataValue(JSContext* context, OOSystemInfo* info,
                                          JSValue* outValue) {
   *outValue = JS_UNDEFINED;
 
-  OOSystemDescriptionManager* systemManager =
+  oo::SystemDescriptionManager* systemManager =
       (UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr);
   oo::PList propValue;
   // interstellar space needs more work at this stage
@@ -569,7 +570,7 @@ static bool SystemInfoGetSystemDataValue(JSContext* context, OOSystemInfo* info,
   if (propValue.isNull()) return false;
 
   if (propValue.isNumber() ||
-      OOIsNumberLiteral(oo::DescriptionOf(propValue), true)) {
+      oo::IsNumberLiteral(oo::DescriptionOf(propValue), true)) {
     // A number's value, or a string's (a number literal)
     const std::string* text = propValue.getIf<std::string>();
     const double number =
@@ -577,8 +578,8 @@ static bool SystemInfoGetSystemDataValue(JSContext* context, OOSystemInfo* info,
                           : propValue.doubleValue();
     *outValue = JS_NewNumber(context, number);
   } else {
-    *outValue = OOJSValueFromPList(
-        context, propValue);  // non-null: as its own glue gave
+    // non-null: as its own glue gave
+    *outValue = OOJSValueFromPList(context, propValue);
   }
   return true;
 }
@@ -593,6 +594,23 @@ static int SystemInfoSetOnPrototypeChain(JSContext* context, JSValueConst obj,
                                          JSAtom prop, JSValueConst value,
                                          JSValueConst receiver, int flags,
                                          bool* outHandled) {
+  // A read-only property: ignored, or a TypeError where the caller asks.
+  auto readOnly = [&]() -> int {
+    /*	QuickJS does not expose whether the calling code is strict, so
+            assignments to read-only properties are ignored except when the
+            caller explicitly asks for an exception (JS_PROP_THROW).
+    */
+    if (flags & JS_PROP_THROW) {
+      JSValue propName = JS_AtomToString(context, prop);
+      const char* name = JS_ToCString(context, propName);
+      JS_ThrowTypeError(context, "'%s' is read-only", name ? name : "?");
+      JS_FreeCString(context, name);
+      JS_FreeValue(context, propName);
+      return -1;
+    }
+    return false;
+  };
+
   JSValue proto = JS_GetPrototype(context, obj);
   *outHandled = true;
 
@@ -607,7 +625,7 @@ static int SystemInfoSetOnPrototypeChain(JSContext* context, JSValueConst obj,
       JS_FreeValue(context, proto);
       if (desc.flags & JS_PROP_GETSET) {
         JS_FreeValue(context, desc.getter);
-        if (JS_IsUndefined(desc.setter)) goto readOnly;
+        if (JS_IsUndefined(desc.setter)) return readOnly();
         JSValue result = JS_Call(context, desc.setter, receiver, 1, &value);
         JS_FreeValue(context, desc.setter);
         if (JS_IsException(result)) return -1;
@@ -615,7 +633,7 @@ static int SystemInfoSetOnPrototypeChain(JSContext* context, JSValueConst obj,
         return true;
       }
       JS_FreeValue(context, desc.value);
-      if (!(desc.flags & JS_PROP_WRITABLE)) goto readOnly;
+      if (!(desc.flags & JS_PROP_WRITABLE)) return readOnly();
       *outHandled = false;
       return true;
     }
@@ -629,28 +647,12 @@ static int SystemInfoSetOnPrototypeChain(JSContext* context, JSValueConst obj,
   JS_FreeValue(context, proto);
   *outHandled = false;
   return true;
-
-readOnly:
-  /*	QuickJS does not expose whether the calling code is strict, so
-          assignments to read-only properties are ignored except when the
-          caller explicitly asks for an exception (JS_PROP_THROW).
-  */
-  if (flags & JS_PROP_THROW) {
-    JSValue propName = JS_AtomToString(context, prop);
-    const char* name = JS_ToCString(context, propName);
-    JS_ThrowTypeError(context, "'%s' is read-only", name ? name : "?");
-    JS_FreeCString(context, name);
-    JS_FreeValue(context, propName);
-    return -1;
-  }
-  return false;
 }
 
 static int SystemInfoExoticGetOwnProperty(JSContext* context,
                                           JSPropertyDescriptor* desc,
                                           JSValueConst obj, JSAtom prop) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   OOJS_EXOTIC_ENTER
 
   OOSystemInfo* info = SystemInfoForObject(obj);
@@ -709,16 +711,13 @@ static int SystemInfoExoticGetOwnProperty(JSContext* context,
   return true;
 
   OOJS_EXOTIC_EXIT(context, -1)
-
-  OOJS_PROFILE_EXIT
 }
 
 static int SystemInfoExoticGetOwnPropertyNames(JSContext* context,
                                                JSPropertyEnum** ptab,
                                                uint32_t* plen,
                                                JSValueConst obj) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   OOJS_EXOTIC_ENTER
 
   *ptab = nullptr;
@@ -759,14 +758,11 @@ static int SystemInfoExoticGetOwnPropertyNames(JSContext* context,
   return 0;
 
   OOJS_EXOTIC_EXIT(context, -1)
-
-  OOJS_PROFILE_EXIT
 }
 
 static int SystemInfoExoticDeleteProperty(JSContext* context, JSValueConst obj,
                                           JSAtom prop) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   OOJS_EXOTIC_ENTER
 
   // SpiderMonkey version: set the property to undefined (which removes it).
@@ -778,8 +774,6 @@ static int SystemInfoExoticDeleteProperty(JSContext* context, JSValueConst obj,
   return true;
 
   OOJS_EXOTIC_EXIT(context, -1)
-
-  OOJS_PROFILE_EXIT
 }
 
 static int SystemInfoExoticHasProperty(JSContext* context, JSValueConst obj,
@@ -813,8 +807,7 @@ static int SystemInfoExoticHasProperty(JSContext* context, JSValueConst obj,
 
 static JSValue SystemInfoExoticGetProperty(JSContext* context, JSValueConst obj,
                                            JSAtom prop, JSValueConst receiver) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   OOJS_EXOTIC_ENTER
 
   // Prototype chain first: SpiderMonkey only used the hook for otherwise
@@ -865,15 +858,12 @@ static JSValue SystemInfoExoticGetProperty(JSContext* context, JSValueConst obj,
   return value;
 
   OOJS_EXOTIC_EXIT(context, JS_EXCEPTION)
-
-  OOJS_PROFILE_EXIT
 }
 
 static int SystemInfoExoticSetProperty(JSContext* context, JSValueConst obj,
                                        JSAtom prop, JSValueConst value,
                                        JSValueConst receiver, int flags) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   OOJS_EXOTIC_ENTER
 
   bool handled;
@@ -900,8 +890,6 @@ static int SystemInfoExoticSetProperty(JSContext* context, JSValueConst obj,
   return true;
 
   OOJS_EXOTIC_EXIT(context, -1)
-
-  OOJS_PROFILE_EXIT
 }
 
 // *** Fixed properties ***
@@ -921,16 +909,16 @@ static JSValue SystemInfoGetProperty(OOJS_GETTER_ARGS) {
       !(UNIVERSE != nullptr ? UNIVERSE->inInterstellarSpace() : false) &&
       SystemOf(info) == -1;
   bool sameGalaxy = (PLAYER != nullptr ? PLAYER->PlayerEntity::currentGalaxyID()
-                                       : OOGalaxyID{}) ==
-                    GalaxyOf(info);  // qualified: the final overrider, so the
-                                     // binding test stands in for it
+                                       // qualified: the final overrider, so the
+                                       // binding test stands in for it
+                                       : oo::GalaxyID{}) == GalaxyOf(info);
 
   switch (static_cast<SystemInfoProperty>(magic)) {
     using enum SystemInfoProperty;
     case kCoordinates:
       if (sameGalaxy && !savedInterstellarInfo) {
         OOJS_RETURN_VECTOR(
-            OOGalacticCoordinatesFromInternal(CoordinatesOf(info)));
+            oo::GalacticCoordinatesFromInternal(CoordinatesOf(info)));
       } else {
         OOJSReportError(
             context, "Cannot read systemInfo values for %s.",
@@ -984,7 +972,7 @@ static JSValue SystemInfoDistanceToSystem(OOJS_NATIVE_ARGS) {
   if (argc < 1 || !JS_IsObject(OOJS_ARGV[0]) ||
       !JSSystemInfoGetSystemInfo(context, OOJS_ARGV[0], &otherInfo)) {
     OOJSReportBadArguments(context, "SystemInfo", "distanceToSystem",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "system info");
     return OOJSNativeFailure(context);
   }
@@ -1001,7 +989,8 @@ static JSValue SystemInfoDistanceToSystem(OOJS_NATIVE_ARGS) {
   NSPoint otherCoord = CoordinatesOf(otherInfo);
 
   OOJS_RETURN_DOUBLE(distanceBetweenPlanetPositions(
-      thisCoord.x, thisCoord.y, otherCoord.x, otherCoord.y));
+      static_cast<int>(thisCoord.x), static_cast<int>(thisCoord.y),
+      static_cast<int>(otherCoord.x), static_cast<int>(otherCoord.y)));
 
   OOJS_NATIVE_EXIT
 }
@@ -1013,14 +1002,15 @@ static JSValue SystemInfoRouteToSystem(OOJS_NATIVE_ARGS) {
   OOSystemInfo* thisInfo = nullptr;
   OOSystemInfo* otherInfo = nullptr;
   oo::PList result;
-  OORouteType routeType = OORouteType::kJumps;
+  oo::RouteType routeType = oo::RouteType::kJumps;
 
   if (!JSSystemInfoGetSystemInfo(context, OOJS_THIS, &thisInfo))
     return OOJSNativeFailure(context);
   if (argc < 1 || !JS_IsObject(OOJS_ARGV[0]) ||
       !JSSystemInfoGetSystemInfo(context, OOJS_ARGV[0], &otherInfo)) {
-    OOJSReportBadArguments(context, "SystemInfo", "routeToSystem", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "system info");
+    OOJSReportBadArguments(context, "SystemInfo", "routeToSystem",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "system info");
     return OOJSNativeFailure(context);
   }
 
@@ -1057,26 +1047,25 @@ static JSValue SystemInfoSamplePrice(OOJS_NATIVE_ARGS) {
 
   if (!JSSystemInfoGetSystemInfo(context, OOJS_THIS, &thisInfo))
     return OOJSNativeFailure(context);
-  OOCommodities* commodities =
+  oo::Commodities* commodities =
       (UNIVERSE != nullptr
            ? UNIVERSE->getCommodities()
            : nullptr);  // null: no good is defined, as a message to nil
   std::optional<std::string> commodity =
       OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(commodities == nullptr ||
-                 !commodities->goodDefined(commodity.value_or("")))) {
-    OOJSReportBadArguments(context, "SystemInfo", "samplePrice", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt,
+  if (commodities == nullptr ||
+      !commodities->goodDefined(commodity.value_or(""))) [[unlikely]] {
+    OOJSReportBadArguments(context, "SystemInfo", "samplePrice",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "Unrecognised commodity type");
     return OOJSNativeFailure(context);
   }
 
-  bool sameGalaxy =
-      (GalaxyOf(thisInfo) ==
-       (PLAYER != nullptr
-            ? PLAYER->PlayerEntity::galaxyNumber()
-            : OOGalaxyID{}));  // qualified: the final overrider, so the binding
-                               // test stands in for it
+  bool sameGalaxy = (GalaxyOf(thisInfo) ==
+                     (PLAYER != nullptr ? PLAYER->PlayerEntity::galaxyNumber()
+                                        // qualified: the final overrider, so
+                                        // the binding test stands in for it
+                                        : oo::GalaxyID{}));
   if (!sameGalaxy) {
     OOJSReportErrorForCaller(
         context, "SystemInfo", "samplePrice",
@@ -1086,15 +1075,16 @@ static JSValue SystemInfoSamplePrice(OOJS_NATIVE_ARGS) {
 
   int economy = PropertyIntValue(ValueForKey(
       thisInfo,
-      std::string("economy")));  // one system-data read per local, in the order
-                                 // Clang evaluates the arguments: a description
-                                 // that is an array draws
+      // one system-data read per local, in the order Clang evaluates the
+      // arguments: a description that is an array draws
+      std::string("economy")));
   std::optional<std::string> commodityScript =
       ManifestString(ValueForKey(thisInfo, std::string("commodity_script")));
-  OOCreditsQuantity price = commodities->samplePriceForCommodity(
-      commodity.value_or(""), economy, commodityScript, SystemOf(thisInfo));
+  oo::CreditsQuantity price = commodities->samplePriceForCommodity(
+      commodity.value_or(""), static_cast<oo::EconomyID>(economy),
+      commodityScript, SystemOf(thisInfo));
 
-  return JS_NewNumber(context, price);
+  return JS_NewNumber(context, static_cast<double>(price));
 
   OOJS_NATIVE_EXIT
 }
@@ -1108,31 +1098,32 @@ static JSValue SystemInfoSetPropertyMethod(OOJS_NATIVE_ARGS) {
     return OOJSNativeFailure(context);
 
   std::optional<std::string> property;
-  oo::PList value;     // null for a JavaScript null
-  oo::PList manifest;  // a string from JavaScript, or the running script's
-                       // manifest identifier as read
+  oo::PList value;  // null for a JavaScript null
+  // a string from JavaScript, or the running script's manifest identifier as
+  // read
+  oo::PList manifest;
 
   int32_t iValue;
 
   if (argc < 3) {
-    OOJSReportBadArguments(context, "SystemInfo", "setProperty", MIN(argc, 3),
-                           OOJS_ARGV, std::nullopt,
+    OOJSReportBadArguments(context, "SystemInfo", "setProperty",
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "setProperty(layer, property, value [,manifest])");
     return OOJSNativeFailure(context);
   }
   if (!OOJSValueToInt32(context, OOJS_ARGV[0], &iValue)) {
-    OOJSReportBadArguments(context, "SystemInfo", "setProperty", MIN(argc, 3),
-                           OOJS_ARGV, std::nullopt,
+    OOJSReportBadArguments(context, "SystemInfo", "setProperty",
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "setProperty(layer, property, value [,manifest])");
     return OOJSNativeFailure(context);
   }
   if (iValue < 0 || iValue >= OO_SYSTEM_LAYERS) {
-    OOJSReportBadArguments(context, "SystemInfo", "setProperty", MIN(argc, 3),
-                           OOJS_ARGV, std::nullopt,
+    OOJSReportBadArguments(context, "SystemInfo", "setProperty",
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "layer must be 0, 1, 2 or 3");
     return OOJSNativeFailure(context);
   }
-  OOSystemLayer layer = static_cast<OOSystemLayer>(iValue);
+  oo::SystemLayer layer = static_cast<oo::SystemLayer>(iValue);
 
   property = OOStringFromJSValue(context, OOJS_ARGV[1]);
   if (!JS_IsNull(OOJS_ARGV[2])) {
@@ -1155,7 +1146,10 @@ static JSValue SystemInfoSetPropertyMethod(OOJS_NATIVE_ARGS) {
 }
 
 // filteredSystems(this : Object, predicate : Function) : Array
-static JSValue SystemInfoStaticFilteredSystems(OOJS_NATIVE_ARGS) {
+static JSValue SystemInfoStaticFilteredSystems(JSContext* context,
+                                               JSValueConst /*oojsThis*/,
+                                               int argc,
+                                               JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   /*	SpiderMonkey version converted the this argument with
@@ -1184,13 +1178,13 @@ static JSValue SystemInfoStaticFilteredSystems(OOJS_NATIVE_ARGS) {
 
     // Iterate over systems.
     bool OK = true;  // (the array was always made)
-    OOGalaxyID galaxy =
-        (PLAYER != nullptr
-             ? PLAYER->PlayerEntity::currentGalaxyID()
-             : OOGalaxyID{});  // qualified: the final overrider, so the binding
-                               // test stands in for it
-    OOSystemID system;
-    for (system = 0; system <= kOOMaximumSystemID; system++) {
+    oo::GalaxyID galaxy =
+        (PLAYER != nullptr ? PLAYER->PlayerEntity::currentGalaxyID()
+                           // qualified: the final overrider, so the binding
+                           // test stands in for it
+                           : oo::GalaxyID{});
+    oo::SystemID system;
+    for (system = 0; system <= oo::kMaximumSystemID; system++) {
       // NOTE: this deliberately bypasses the cache, since iteration is
       // inherently unfriendly to a single-item cache.
       std::shared_ptr<OOSystemInfo> info =
@@ -1236,87 +1230,90 @@ static JSValue SystemInfoStaticFilteredSystems(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue SystemInfoStaticSetInterstellarProperty(OOJS_NATIVE_ARGS) {
+static JSValue SystemInfoStaticSetInterstellarProperty(
+    JSContext* context, JSValueConst /*oojsThis*/, int argc,
+    JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> property;
-  oo::PList value;     // null for a JavaScript null
-  oo::PList manifest;  // a string from JavaScript, or the running script's
-                       // manifest identifier as read
+  oo::PList value;  // null for a JavaScript null
+  // a string from JavaScript, or the running script's manifest identifier as
+  // read
+  oo::PList manifest;
 
   int32_t iValue;
-  OOGalaxyID g;
-  OOSystemID s1, s2;
+  oo::GalaxyID g;
+  oo::SystemID s1, s2;
 
   if (argc < 6) {
     OOJSReportBadArguments(context, "SystemInfo", "setInterstellarProperty",
-                           MIN(argc, 3), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "setProperty(galaxy, fromsystem, tosystem, "
                            "layer, property, value [,manifest])");
     return OOJSNativeFailure(context);
   }
   if (!OOJSValueToInt32(context, OOJS_ARGV[0], &iValue)) {
     OOJSReportBadArguments(context, "SystemInfo", "setInterstellarProperty",
-                           MIN(argc, 3), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "setProperty(galaxy, fromsystem, tosystem, "
                            "layer, property, value [,manifest])");
     return OOJSNativeFailure(context);
   }
-  if (iValue < 0 || iValue > kOOMaximumGalaxyID) {
+  if (iValue < 0 || iValue > oo::kMaximumGalaxyID) {
     OOJSReportBadArguments(context, "SystemInfo", "setInterstellarProperty",
-                           MIN(argc, 3), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "galaxy out of range");
     return OOJSNativeFailure(context);
   } else {
-    g = static_cast<OOGalaxyID>(iValue);
+    g = static_cast<oo::GalaxyID>(iValue);
   }
 
   if (!OOJSValueToInt32(context, OOJS_ARGV[1], &iValue)) {
     OOJSReportBadArguments(context, "SystemInfo", "setInterstellarProperty",
-                           MIN(argc, 3), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "setProperty(galaxy, fromsystem, tosystem, "
                            "layer, property, value [,manifest])");
     return OOJSNativeFailure(context);
   }
-  if (iValue < 0 || iValue > kOOMaximumSystemID) {
+  if (iValue < 0 || iValue > oo::kMaximumSystemID) {
     OOJSReportBadArguments(context, "SystemInfo", "setInterstellarProperty",
-                           MIN(argc, 3), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "fromsystem out of range");
     return OOJSNativeFailure(context);
   } else {
-    s1 = static_cast<OOSystemID>(iValue);
+    s1 = static_cast<oo::SystemID>(iValue);
   }
 
   if (!OOJSValueToInt32(context, OOJS_ARGV[2], &iValue)) {
     OOJSReportBadArguments(context, "SystemInfo", "setInterstellarProperty",
-                           MIN(argc, 3), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "setProperty(galaxy, fromsystem, tosystem, "
                            "layer, property, value [,manifest])");
     return OOJSNativeFailure(context);
   }
-  if (iValue < 0 || iValue > kOOMaximumSystemID) {
+  if (iValue < 0 || iValue > oo::kMaximumSystemID) {
     OOJSReportBadArguments(context, "SystemInfo", "setInterstellarProperty",
-                           MIN(argc, 3), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "tosystem out of range");
     return OOJSNativeFailure(context);
   } else {
-    s2 = static_cast<OOSystemID>(iValue);
+    s2 = static_cast<oo::SystemID>(iValue);
   }
 
   if (!OOJSValueToInt32(context, OOJS_ARGV[3], &iValue)) {
     OOJSReportBadArguments(context, "SystemInfo", "setInterstellarProperty",
-                           MIN(argc, 3), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "setProperty(galaxy, fromsystem, tosystem, "
                            "layer, property, value [,manifest])");
     return OOJSNativeFailure(context);
   }
   if (iValue < 0 || iValue >= OO_SYSTEM_LAYERS) {
     OOJSReportBadArguments(context, "SystemInfo", "setInterstellarProperty",
-                           MIN(argc, 3), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 3), OOJS_ARGV, std::nullopt,
                            "layer must be 0, 1, 2 or 3");
     return OOJSNativeFailure(context);
   }
-  OOSystemLayer layer = static_cast<OOSystemLayer>(iValue);
+  oo::SystemLayer layer = static_cast<oo::SystemLayer>(iValue);
 
   property = OOStringFromJSValue(context, OOJS_ARGV[4]);
   if (!JS_IsNull(OOJS_ARGV[5])) {
@@ -1332,7 +1329,7 @@ static JSValue SystemInfoStaticSetInterstellarProperty(OOJS_NATIVE_ARGS) {
       std::format("interstellar: {} {} {}", static_cast<unsigned>(g),
                   static_cast<unsigned>(s1), static_cast<unsigned>(s2));
 
-  OOSystemDescriptionManager* systemManager =
+  oo::SystemDescriptionManager* systemManager =
       (UNIVERSE != nullptr
            ? UNIVERSE->getSystemManager()
            : nullptr);  // null: nothing set, as a message to nil

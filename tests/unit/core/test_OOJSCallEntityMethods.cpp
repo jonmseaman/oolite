@@ -27,10 +27,11 @@
 #include <set>
 #include <string>
 
-#include "OOEntityCalledByName.h"
+#include <gtest/gtest.h>
+
+#include "EntityCalledByName.h"
 #include "OOJSCallEntityMethods.h"
-#include "OOShaderUniformMethodType.h"
-#include "oo_test.hpp"
+#include "ShaderUniformMethodType.h"
 
 // main.mm defines the debug flags, and the test has its own main.
 #ifndef NDEBUG
@@ -49,34 +50,33 @@ const std::set<std::string> kExcluded = {
 
 struct OracleRow {
   OOJSCallEntityMethodForm form;
-  OOShaderUniformType type;  // a Typed row's
+  oo::ShaderUniformType type;  // a Typed row's
 };
 
 // The matcher's classification of a by-name row's method (its declared result
 // and argument).
-std::optional<OracleRow> Oracle(const OOEntityByNameRow& row) {
-  const bool voidResult = std::strcmp(row.result, kOOTypeEncoding<void>) == 0;
-  const bool plistResult =
-      std::strcmp(row.result, kOOTypeEncoding<oo::PList>) == 0;
+std::optional<OracleRow> Oracle(const oo::EntityByNameRow& row) {
+  const bool voidResult = row.result == oo::ValueType::kVoid;
+  const bool plistResult = row.result == oo::ValueType::kPList;
   switch (row.argument) {
-    case OOEntityByNameArgument::kNone:
+    case oo::EntityByNameArgument::kNone:
       if (voidResult)
         return OracleRow{OOJSCallEntityMethodForm::kVoidVoid,
-                         kOOShaderUniformTypeInvalid};
+                         oo::kShaderUniformTypeInvalid};
       if (plistResult)
         return OracleRow{OOJSCallEntityMethodForm::kPListVoid,
-                         kOOShaderUniformTypeInvalid};
+                         oo::kShaderUniformTypeInvalid};
       return OracleRow{OOJSCallEntityMethodForm::kTyped,
-                       OOShaderUniformTypeFromEncoding(row.result)};
-    case OOEntityByNameArgument::kString:
+                       oo::ShaderUniformTypeOf(row.result)};
+    case oo::EntityByNameArgument::kString:
       if (voidResult)
         return OracleRow{OOJSCallEntityMethodForm::kVoidString,
-                         kOOShaderUniformTypeInvalid};
+                         oo::kShaderUniformTypeInvalid};
       if (plistResult)
         return OracleRow{OOJSCallEntityMethodForm::kPListString,
-                         kOOShaderUniformTypeInvalid};
+                         oo::kShaderUniformTypeInvalid};
       return std::nullopt;  // called with its argument missing
-    case OOEntityByNameArgument::kPList:
+    case oo::EntityByNameArgument::kPList:
       return std::nullopt;  // an argument the templates do not take
   }
   return std::nullopt;
@@ -85,7 +85,7 @@ std::optional<OracleRow> Oracle(const OOEntityByNameRow& row) {
 // The safe set's by-name rows.
 std::map<std::string, OracleRow> OracleSafeSet() {
   std::map<std::string, OracleRow> result;
-  for (const OOEntityByNameRow& row : oo::EntityByNameRows()) {
+  for (const oo::EntityByNameRow& row : oo::EntityByNameRows()) {
     std::string bare = row.name;
     if (!bare.empty() && bare.back() == ':') bare.pop_back();
     if (kExcluded.contains(bare)) continue;
@@ -97,15 +97,15 @@ std::map<std::string, OracleRow> OracleSafeSet() {
 
 }  // namespace
 
-OO_TEST(tableIsTheMatchersSafeSet) {
+TEST(OOJSCallEntityMethods, tableIsTheMatchersSafeSet) {
   {
     const std::map<std::string, OracleRow> oracle = OracleSafeSet();
     std::map<std::string, const OOJSCallEntityMethodRow*> table;
     for (const OOJSCallEntityMethodRow& row : kOOJSCallEntityMethods)
       table[row.name] = &row;
-    OO_CHECK_EQ(table.size(),
+    EXPECT_EQ(table.size(),
                 std::size(kOOJSCallEntityMethods));  // no name twice
-    OO_CHECK(oracle.size() > 400);                   // the by-name categories
+    EXPECT_TRUE(oracle.size() > 400);                   // the by-name categories
 
     std::string missing, different;
     for (const auto& [name, row] : oracle) {
@@ -117,18 +117,18 @@ OO_TEST(tableIsTheMatchersSafeSet) {
       const OOJSCallEntityMethodRow& entry = *found->second;
       bool same = (entry.form == row.form);
       if (same && row.form == OOJSCallEntityMethodForm::kTyped)
-        same = (OOShaderUniformTypeFromEncoding(entry.encoding) == row.type);
+        same = (oo::ShaderUniformTypeOf(entry.type) == row.type);
       if (!same) different += " " + name;
     }
-    OO_CHECK_EQ(missing, std::string());
-    OO_CHECK_EQ(different, std::string());
+    EXPECT_EQ(missing, std::string());
+    EXPECT_EQ(different, std::string());
   }
 }
 
 // The safe set leaves out what callObjC() could not call safely: lifetime and
 // root-protocol names, and every selector with an argument but the two string
 // templates.
-OO_TEST(tableLeavesOutUnsafeNames) {
+TEST(OOJSCallEntityMethods, tableLeavesOutUnsafeNames) {
   std::set<std::string> names;
   for (const OOJSCallEntityMethodRow& row : kOOJSCallEntityMethods)
     names.insert(row.name);
@@ -136,7 +136,7 @@ OO_TEST(tableLeavesOutUnsafeNames) {
        {"init", "dealloc", "retain", "release", "autorelease", "copy", "self",
         "class", "hash", "description",
         "respondsToSelector:", "isKindOfClass:", "initWithCxxEntity:"}) {
-    OO_CHECK(!names.contains(name));
+    EXPECT_TRUE(!names.contains(name));
   }
   for (const OOJSCallEntityMethodRow& row : kOOJSCallEntityMethods) {
     const bool takesString =
@@ -144,9 +144,9 @@ OO_TEST(tableLeavesOutUnsafeNames) {
          row.form == OOJSCallEntityMethodForm::kPListString);
     const bool endsWithColon = (std::strlen(row.name) > 0 &&
                                 row.name[std::strlen(row.name) - 1] == ':');
-    OO_CHECK(takesString == endsWithColon);
-    OO_CHECK((row.form == OOJSCallEntityMethodForm::kTyped) ==
-             (row.encoding != nullptr));
+    EXPECT_TRUE(takesString == endsWithColon);
+    EXPECT_TRUE((row.form == OOJSCallEntityMethodForm::kTyped) ==
+             (row.type != oo::ValueType::kVoid));
   }
 }
 
@@ -155,7 +155,7 @@ OO_TEST(tableLeavesOutUnsafeNames) {
 // (OOEntityCalledByName.mm), never both; each facade row is a method of the
 // root facade (the class Entity, with its categories), and has the facade
 // method's body exactly when callObjC() can read the method's result.
-OO_TEST(everyNameIsAnsweredByTheCxxEntity) {
+TEST(OOJSCallEntityMethods, everyNameIsAnsweredByTheCxxEntity) {
   {
     std::set<std::string> names;
     for (const OOJSCallEntityMethodRow& row : kOOJSCallEntityMethods)
@@ -164,7 +164,7 @@ OO_TEST(everyNameIsAnsweredByTheCxxEntity) {
     std::string uncovered, twice, notInTable, typedMismatch;
     for (const OOJSCallEntityMethodRow& row : kOOJSCallEntityMethods) {
       const bool byName = (oo::EntityByNameRowNamed(row.name) != nullptr);
-      const OOEntityFacadeRow* facade = oo::EntityFacadeRowNamed(row.name);
+      const oo::EntityFacadeRow* facade = oo::EntityFacadeRowNamed(row.name);
       if (!byName && facade == nullptr)
         uncovered += std::string(" ") + row.name;
       if (byName && facade != nullptr) twice += std::string(" ") + row.name;
@@ -174,26 +174,24 @@ OO_TEST(everyNameIsAnsweredByTheCxxEntity) {
           typedMismatch += std::string(" ") + row.name;
         continue;
       }
-      switch (OOShaderUniformTypeFromEncoding(row.encoding)) {
-        case kOOShaderUniformTypeInvalid:
-        case kOOShaderUniformTypeHPVector:
-        case kOOShaderUniformTypeMatrix:
-        case kOOShaderUniformTypePoint:
+      switch (oo::ShaderUniformTypeOf(row.type)) {
+        case oo::kShaderUniformTypeInvalid:
+        case oo::kShaderUniformTypeHPVector:
+        case oo::kShaderUniformTypeMatrix:
+        case oo::kShaderUniformTypePoint:
           break;  // callObjC() reads no result: a body is optional
         default:
           if (facade->typed == nullptr)
             typedMismatch += std::string(" ") + row.name;
       }
     }
-    for (const OOEntityFacadeRow& facade : oo::EntityFacadeRows()) {
+    for (const oo::EntityFacadeRow& facade : oo::EntityFacadeRows()) {
       if (!names.contains(facade.name))
         notInTable += std::string(" ") + facade.name;
     }
-    OO_CHECK_EQ(uncovered, std::string());
-    OO_CHECK_EQ(twice, std::string());
-    OO_CHECK_EQ(notInTable, std::string());
-    OO_CHECK_EQ(typedMismatch, std::string());
+    EXPECT_EQ(uncovered, std::string());
+    EXPECT_EQ(twice, std::string());
+    EXPECT_EQ(notInTable, std::string());
+    EXPECT_EQ(typedMismatch, std::string());
   }
 }
-
-OO_TEST_MAIN()

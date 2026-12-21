@@ -19,24 +19,30 @@
 #include <cstdlib>
 #include <string>
 
-#include "OOCommodityMarket.h"
-#include "OOConstToString.h"
-#include "OOEquipmentType.h"
-#include "OOStringExpander.h"
-#include "oo_test.hpp"
+#include <gtest/gtest.h>
+
+#include "CommodityMarket.h"
+#include "ConstToString.h"
+#include "EquipmentType.h"
+#include "StringExpander.h"
 
 // ShipEntity.h's declarations (it imports the whole game).
-typedef OOEquipmentType* OOWeaponType;
-std::optional<std::string> OOEquipmentIdentifierFromWeaponType(
-    OOWeaponType weapon);
-OOWeaponType OOWeaponTypeFromEquipmentIdentifierSloppy(
+namespace oo {
+
+typedef oo::EquipmentType* WeaponType;
+std::optional<std::string> EquipmentIdentifierFromWeaponType(
+    WeaponType weapon);
+WeaponType WeaponTypeFromEquipmentIdentifierSloppy(
     const std::string& string);
-OOWeaponType OOWeaponTypeFromEquipmentIdentifierStrict(
+WeaponType WeaponTypeFromEquipmentIdentifierStrict(
     const std::string& string);
-OOWeaponType OOWeaponTypeFromEquipmentIdentifierLegacy(
+WeaponType WeaponTypeFromEquipmentIdentifierLegacy(
     const std::string& string);
-std::optional<std::string> OOStringFromWeaponType(OOWeaponType weapon);
-OOWeaponType OOWeaponTypeFromString(const std::string& string);
+std::optional<std::string> StringFromWeaponType(WeaponType weapon);
+WeaponType WeaponTypeFromString(const std::string& string);
+
+}  // namespace oo
+
 
 // --- The game around the functions
 // -----------------------------------------------------------
@@ -77,11 +83,11 @@ class Universe : public oo::Object {
  public:
   OO_UNIVERSE_STAND_IN_VIRTUAL_MEMBERS
 
-  std::shared_ptr<OOCommodityMarket> market;
+  std::shared_ptr<oo::CommodityMarket> market;
 
   oo::PList getEquipmentData();
   oo::PList getEquipmentDataOutfitting();
-  ::OOCommodityMarket* getCommodityMarket();
+  ::oo::CommodityMarket* getCommodityMarket();
 };
 
 class StandInUniverse : public Universe {
@@ -98,12 +104,14 @@ class StandInUniverse : public Universe {
 
 oo::PList Universe::getEquipmentData() { return EquipmentData(); }
 oo::PList Universe::getEquipmentDataOutfitting() { return EquipmentData(); }
-::OOCommodityMarket* Universe::getCommodityMarket() { return market.get(); }
+::oo::CommodityMarket* Universe::getCommodityMarket() { return market.get(); }
 
 Universe* gSharedUniverse = nullptr;
 
 // The mass-unit symbols, as descriptions.plist spells them.
-std::string OOLookUpDescriptionPRIV(const std::string& key) {
+namespace oo {
+
+std::string LookUpDescriptionPRIV(const std::string& key) {
   if (key == "cargo-tons-symbol") return "t";
   if (key == "cargo-kilograms-symbol") return "kg";
   if (key == "cargo-grams-symbol") return "g";
@@ -111,25 +119,33 @@ std::string OOLookUpDescriptionPRIV(const std::string& key) {
 }
 
 // The expander (a whole-game unit); the functions pinned here never expand.
-std::optional<std::string> OOExpandDescriptionString(
+std::optional<std::string> ExpandDescriptionString(
     Random_Seed /*seed*/, const std::string& string,
     const oo::PList& /*overrides*/, const oo::PList& /*legacyLocals*/,
     const std::optional<std::string>& /*systemName*/,
-    OOExpandOptions /*options*/) {
+    ExpandOptions /*options*/) {
   return string;
 }
 
-Random_Seed OOStringExpanderDefaultRandomSeed(void) { return Random_Seed(); }
+Random_Seed StringExpanderDefaultRandomSeed(void) { return Random_Seed(); }
 
-#include "OOCacheManager.h"
+}  // namespace oo
+
+
+#include "CacheManager.h"
 
 // The cache manager: a C++ stand-in.
-OOCacheManager* OOCacheManager::sharedCache() {
-  static OOCacheManager* shared = new OOCacheManager;
+oo::CacheManager* oo::CacheManager::sharedCache() {
+  static oo::CacheManager* shared = new oo::CacheManager;
   return shared;
 }
-OOCacheManager::~OOCacheManager() {}
-void OOCacheManager::setPList(const oo::PList& value, const std::string& key,
+namespace oo {
+
+CacheManager::~CacheManager() {}
+
+}  // namespace oo
+
+void oo::CacheManager::setPList(const oo::PList& value, const std::string& key,
                               const std::string& cache) {
   (void)value;
   (void)key;
@@ -189,9 +205,14 @@ oo::PList PlayerEntity::missionVariableForKey(const std::string& /*key*/) {
 
 PlayerEntity* gOOPlayer = nullptr;
 
-void OOStandardsDeprecated(const std::string& /*message*/) {}
+namespace oo {
 
-bool OOEnforceStandards(void) { return false; }
+void StandardsDeprecated(const std::string& /*message*/) {}
+
+bool EnforceStandards(void) { return false; }
+
+}  // namespace oo
+
 
 oo::PList OOSanitizeLegacyScriptConditions(
     const oo::PList& conditions,
@@ -204,10 +225,10 @@ namespace {
 void LoadEquipment() {
   if (gSharedUniverse == nullptr) gSharedUniverse = new StandInUniverse();
   if (gOOPlayer == nullptr) gOOPlayer = new PlayerEntity;  // never deleted
-  OOEquipmentType::loadEquipment();
+  oo::EquipmentType::loadEquipment();
 }
 
-std::string IdentifierOf(OOWeaponType weapon) {
+std::string IdentifierOf(oo::WeaponType weapon) {
   return weapon != nullptr ? weapon->identifier().value_or("-") : "nil";
 }
 
@@ -216,85 +237,85 @@ std::string IdentifierOf(OOWeaponType weapon) {
 // --- Weapon types
 // ----------------------------------------------------------------------------
 
-OO_TEST(weaponTypeIdentifiers) {
+TEST(OOConstToString, weaponTypeIdentifiers) {
   {
     LoadEquipment();
-    OOWeaponType pulse =
-        OOEquipmentType::equipmentTypeWithIdentifier("EQ_WEAPON_PULSE_LASER")
+    oo::WeaponType pulse =
+        oo::EquipmentType::equipmentTypeWithIdentifier("EQ_WEAPON_PULSE_LASER")
             .get();
-    OO_CHECK(pulse != nullptr);
+    EXPECT_TRUE(pulse != nullptr);
 
-    OO_CHECK(OOStringFromWeaponType(pulse) ==
+    EXPECT_TRUE(oo::StringFromWeaponType(pulse) ==
              std::optional<std::string>("EQ_WEAPON_PULSE_LASER"));
-    OO_CHECK(OOStringFromWeaponType(nullptr) ==
+    EXPECT_TRUE(oo::StringFromWeaponType(nullptr) ==
              std::optional<std::string>("EQ_WEAPON_NONE"));
 
-    OO_CHECK(OOEquipmentIdentifierFromWeaponType(pulse) ==
+    EXPECT_TRUE(oo::EquipmentIdentifierFromWeaponType(pulse) ==
              std::optional<std::string>("EQ_WEAPON_PULSE_LASER"));
     // A message to nil answered a zeroed std::optional: no identifier.
-    OO_CHECK(OOEquipmentIdentifierFromWeaponType(nullptr) == std::nullopt);
+    EXPECT_TRUE(oo::EquipmentIdentifierFromWeaponType(nullptr) == std::nullopt);
   }
 }
 
-OO_TEST(sloppyLookUp) {
+TEST(OOConstToString, sloppyLookUp) {
   {
     LoadEquipment();
-    OOWeaponType pulse =
-        OOEquipmentType::equipmentTypeWithIdentifier("EQ_WEAPON_PULSE_LASER")
+    oo::WeaponType pulse =
+        oo::EquipmentType::equipmentTypeWithIdentifier("EQ_WEAPON_PULSE_LASER")
             .get();
-    OOWeaponType none =
-        OOEquipmentType::equipmentTypeWithIdentifier("EQ_WEAPON_NONE").get();
-    OO_CHECK(pulse != nullptr && none != nullptr && pulse != none);
+    oo::WeaponType none =
+        oo::EquipmentType::equipmentTypeWithIdentifier("EQ_WEAPON_NONE").get();
+    EXPECT_TRUE(pulse != nullptr && none != nullptr && pulse != none);
 
     // The identifier itself, then with "EQ_" put in front, then EQ_WEAPON_NONE.
-    OO_CHECK(OOWeaponTypeFromEquipmentIdentifierSloppy(
+    EXPECT_TRUE(oo::WeaponTypeFromEquipmentIdentifierSloppy(
                  "EQ_WEAPON_PULSE_LASER") == pulse);
-    OO_CHECK(OOWeaponTypeFromEquipmentIdentifierSloppy(
+    EXPECT_TRUE(oo::WeaponTypeFromEquipmentIdentifierSloppy(
                  "WEAPON_PULSE_LASER") == pulse);
-    OO_CHECK(
-        OOWeaponTypeFromEquipmentIdentifierSloppy("LASER_WITHOUT_PREFIX") ==
-        OOEquipmentType::equipmentTypeWithIdentifier("LASER_WITHOUT_PREFIX")
+    EXPECT_TRUE(
+        oo::WeaponTypeFromEquipmentIdentifierSloppy("LASER_WITHOUT_PREFIX") ==
+        oo::EquipmentType::equipmentTypeWithIdentifier("LASER_WITHOUT_PREFIX")
             .get());
-    OO_CHECK(OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_FUEL") ==
-             OOEquipmentType::equipmentTypeWithIdentifier("EQ_FUEL").get());
-    OO_CHECK(OOWeaponTypeFromEquipmentIdentifierSloppy("PULSE_LASER") ==
+    EXPECT_TRUE(oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_FUEL") ==
+             oo::EquipmentType::equipmentTypeWithIdentifier("EQ_FUEL").get());
+    EXPECT_TRUE(oo::WeaponTypeFromEquipmentIdentifierSloppy("PULSE_LASER") ==
              none);
-    OO_CHECK(OOWeaponTypeFromEquipmentIdentifierSloppy(
+    EXPECT_TRUE(oo::WeaponTypeFromEquipmentIdentifierSloppy(
                  "EQ_NO_SUCH_THING") == none);
-    OO_CHECK(OOWeaponTypeFromEquipmentIdentifierSloppy("") == none);
+    EXPECT_TRUE(oo::WeaponTypeFromEquipmentIdentifierSloppy("") == none);
 
     // The other spellings are the same look-up.
-    OO_CHECK(
-        OOWeaponTypeFromEquipmentIdentifierStrict("WEAPON_BEAM_LASER") ==
-        OOEquipmentType::equipmentTypeWithIdentifier("EQ_WEAPON_BEAM_LASER")
+    EXPECT_TRUE(
+        oo::WeaponTypeFromEquipmentIdentifierStrict("WEAPON_BEAM_LASER") ==
+        oo::EquipmentType::equipmentTypeWithIdentifier("EQ_WEAPON_BEAM_LASER")
             .get());
-    OO_CHECK(OOWeaponTypeFromString("WEAPON_PULSE_LASER") == pulse);
-    OO_CHECK(OOWeaponTypeFromString("nonsense") == none);
+    EXPECT_TRUE(oo::WeaponTypeFromString("WEAPON_PULSE_LASER") == pulse);
+    EXPECT_TRUE(oo::WeaponTypeFromString("nonsense") == none);
 
     // Save games stored weapons as numbers.
-    OO_CHECK(OOWeaponTypeFromEquipmentIdentifierLegacy("2") == pulse);
-    OO_CHECK(IdentifierOf(OOWeaponTypeFromEquipmentIdentifierLegacy("3")) ==
+    EXPECT_TRUE(oo::WeaponTypeFromEquipmentIdentifierLegacy("2") == pulse);
+    EXPECT_TRUE(IdentifierOf(oo::WeaponTypeFromEquipmentIdentifierLegacy("3")) ==
              "EQ_WEAPON_BEAM_LASER");
-    OO_CHECK(OOWeaponTypeFromEquipmentIdentifierLegacy("4") ==
+    EXPECT_TRUE(oo::WeaponTypeFromEquipmentIdentifierLegacy("4") ==
              none);  // no mining laser here
-    OO_CHECK(OOWeaponTypeFromEquipmentIdentifierLegacy("EQ_FUEL") ==
-             OOEquipmentType::equipmentTypeWithIdentifier("EQ_FUEL").get());
+    EXPECT_TRUE(oo::WeaponTypeFromEquipmentIdentifierLegacy("EQ_FUEL") ==
+             oo::EquipmentType::equipmentTypeWithIdentifier("EQ_FUEL").get());
   }
 }
 
 // --- Mass units
 // ------------------------------------------------------------------------------
 
-OO_TEST(massUnitOfACommodity) {
+TEST(OOConstToString, massUnitOfACommodity) {
   {
     LoadEquipment();
 
     // No market: a message to nil answered 0, OOMassUnit::kTons.
     gSharedUniverse->market = nullptr;
-    OO_CHECK(DisplayStringForMassUnitForCommodity("gold") ==
+    EXPECT_TRUE(DisplayStringForMassUnitForCommodity("gold") ==
              std::optional<std::string>("t"));
 
-    std::shared_ptr<OOCommodityMarket> market = oo::makeShared<OOCommodityMarket>();
+    std::shared_ptr<oo::CommodityMarket> market = oo::makeShared<oo::CommodityMarket>();
     market->setGood("gold", Good({{"name", oo::PList("Gold")},
                                   {"quantity_unit", oo::PList(1)}}));
     market->setGood("gems", Good({{"name", oo::PList("Gem-stones")},
@@ -305,16 +326,16 @@ OO_TEST(massUnitOfACommodity) {
                                     {"quantity_unit", oo::PList(7)}}));
     gSharedUniverse->market = market;
 
-    OO_CHECK(DisplayStringForMassUnitForCommodity("gold") ==
+    EXPECT_TRUE(DisplayStringForMassUnitForCommodity("gold") ==
              std::optional<std::string>("kg"));
-    OO_CHECK(DisplayStringForMassUnitForCommodity("gems") ==
+    EXPECT_TRUE(DisplayStringForMassUnitForCommodity("gems") ==
              std::optional<std::string>("g"));
-    OO_CHECK(DisplayStringForMassUnitForCommodity("food") ==
+    EXPECT_TRUE(DisplayStringForMassUnitForCommodity("food") ==
              std::optional<std::string>("t"));
-    OO_CHECK(DisplayStringForMassUnitForCommodity("unobtainium") ==
+    EXPECT_TRUE(DisplayStringForMassUnitForCommodity("unobtainium") ==
              std::optional<std::string>("t"));
-    OO_CHECK(DisplayStringForMassUnitForCommodity("alloys") ==
-             DisplayStringForMassUnit(OOMassUnit::kUnknown));
+    EXPECT_TRUE(DisplayStringForMassUnitForCommodity("alloys") ==
+             DisplayStringForMassUnit(oo::MassUnit::kUnknown));
 
     gSharedUniverse->market = nullptr;
   }
@@ -322,10 +343,8 @@ OO_TEST(massUnitOfACommodity) {
 
 // The JS glue of OOEquipmentType (OOJSPrivateObject), defined in
 // OOJSEquipmentInfo.mm, which this test does not link: the vtable names these.
-JSValue OOEquipmentType::jsValueInContext(JSContext*) { return JS_UNDEFINED; }
-void OOEquipmentType::clearJSSelf(JSValueConst) {}
-std::optional<std::string> OOEquipmentType::jsDescription() {
+JSValue oo::EquipmentType::jsValueInContext(JSContext*) { return JS_UNDEFINED; }
+void oo::EquipmentType::clearJSSelf(JSValueConst) {}
+std::optional<std::string> oo::EquipmentType::jsDescription() {
   return std::nullopt;
 }
-
-OO_TEST_MAIN()

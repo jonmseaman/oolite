@@ -3,7 +3,8 @@
         oo::str: string utilities over UTF-8 std::string, the
    C++ shape of the NSString methods Oolite relies on and of its own NSString
    categories. Every function reproduces what GNUstep base 1.31.1 does,
-   character for character;
+   character for character, except case mapping, which is ICU's simple mapping
+   (the same as GNUstep's on U+0000-U+017F; specs/015-icu-string-tables);
         tests/unit/oofnd/test_string.cpp pins each one against output captured
    from it.
 
@@ -49,7 +50,7 @@
               at run time (DESC, a plist template)              (%@, %p, positional; FormatArg per argument)
 
         Strings are UTF-8 (WTF-8 for a lone surrogate, as oo::PList holds them).
-   Where GNUstep's answer depends on UTF-16 (case tables, character sets,
+   Where GNUstep's answer depends on UTF-16 (case, character sets,
    lengths and indices), the function works on the UTF-16 units exactly as
    NSString does and converts back.
 
@@ -73,21 +74,23 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "oofnd/Data.hpp"
 #include "oofnd/PList.hpp"  // utf8ToUtf16 / utf16ToUtf8, and PListGet.hpp's GNUstep number readers
 #include "oofnd/PrintfFormat.h"
 
-// ICU (C API), for localizedCompare: GNUstep-base already links it, so no new
-// runtime dependency.
+// ICU (C API): case mapping and localizedCompare.
+#include <unicode/uchar.h>
 #include <unicode/ucol.h>
 #include <unicode/uloc.h>
+#include <unicode/ustring.h>
 
 namespace oo::str {
 
-// --- character classes and case, GNUstep 1.31.1's tables (probed over the BMP)
-// ---------------
+// --- character classes and case
+// ------------------------------------------------------------------
 
 // +[NSCharacterSet whitespaceAndNewlineCharacterSet]. The set GNUstep's
 // trimming, tokenising, NSScanner skipping and -capitalizedString word breaks
@@ -98,147 +101,6 @@ constexpr bool isWhitespaceOrNewline(char16_t c) noexcept {
 
 namespace detail {
 
-// A run of units first..last (every stride-th one) whose case mapping is c +
-// delta.
-struct CaseRun {
-  char16_t first, last;
-  std::int16_t delta;
-  std::uint8_t stride;
-};
-
-// uni_toupper / uni_tolower as -uppercaseString / -lowercaseString apply them,
-// one unit to one unit (GNUstep maps no unit to several). Generated from the
-// probe's full BMP table.
-inline constexpr CaseRun kUpper[] = {
-    {0x0061, 0x007A, -32, 1},   {0x00B5, 0x00B5, 743, 1},
-    {0x00E0, 0x00F6, -32, 1},   {0x00F8, 0x00FE, -32, 1},
-    {0x00FF, 0x00FF, 121, 1},   {0x0101, 0x012F, -1, 2},
-    {0x0131, 0x0131, -232, 1},  {0x0133, 0x0137, -1, 2},
-    {0x013A, 0x0148, -1, 2},    {0x014B, 0x0177, -1, 2},
-    {0x017A, 0x017E, -1, 2},    {0x017F, 0x017F, -300, 1},
-    {0x0183, 0x0185, -1, 2},    {0x0188, 0x0188, -1, 1},
-    {0x018C, 0x018C, -1, 1},    {0x0192, 0x0192, -1, 1},
-    {0x0195, 0x0195, 97, 1},    {0x0199, 0x0199, -1, 1},
-    {0x01A1, 0x01A5, -1, 2},    {0x01A8, 0x01A8, -1, 1},
-    {0x01AD, 0x01AD, -1, 1},    {0x01B0, 0x01B0, -1, 1},
-    {0x01B4, 0x01B6, -1, 2},    {0x01B9, 0x01B9, -1, 1},
-    {0x01BD, 0x01BD, -1, 1},    {0x01BF, 0x01BF, 56, 1},
-    {0x01C5, 0x01C5, -1, 1},    {0x01C6, 0x01C6, -2, 1},
-    {0x01C8, 0x01C8, -1, 1},    {0x01C9, 0x01C9, -2, 1},
-    {0x01CB, 0x01CB, -1, 1},    {0x01CC, 0x01CC, -2, 1},
-    {0x01CE, 0x01DC, -1, 2},    {0x01DD, 0x01DD, -79, 1},
-    {0x01DF, 0x01EF, -1, 2},    {0x01F2, 0x01F2, -1, 1},
-    {0x01F3, 0x01F3, -2, 1},    {0x01F5, 0x01F5, -1, 1},
-    {0x01F9, 0x021F, -1, 2},    {0x0223, 0x0233, -1, 2},
-    {0x0253, 0x0253, -210, 1},  {0x0254, 0x0254, -206, 1},
-    {0x0256, 0x0257, -205, 1},  {0x0259, 0x0259, -202, 1},
-    {0x025B, 0x025B, -203, 1},  {0x0260, 0x0260, -205, 1},
-    {0x0263, 0x0263, -207, 1},  {0x0268, 0x0268, -209, 1},
-    {0x0269, 0x0269, -211, 1},  {0x026F, 0x026F, -211, 1},
-    {0x0272, 0x0272, -213, 1},  {0x0275, 0x0275, -214, 1},
-    {0x0280, 0x0280, -218, 1},  {0x0283, 0x0283, -218, 1},
-    {0x0288, 0x0288, -218, 1},  {0x028A, 0x028B, -217, 1},
-    {0x0292, 0x0292, -219, 1},  {0x0345, 0x0345, 84, 1},
-    {0x03AC, 0x03AC, -38, 1},   {0x03AD, 0x03AF, -37, 1},
-    {0x03B1, 0x03C1, -32, 1},   {0x03C2, 0x03C2, -31, 1},
-    {0x03C3, 0x03CB, -32, 1},   {0x03CC, 0x03CC, -64, 1},
-    {0x03CD, 0x03CE, -63, 1},   {0x03D0, 0x03D0, -62, 1},
-    {0x03D1, 0x03D1, -57, 1},   {0x03D5, 0x03D5, -47, 1},
-    {0x03D6, 0x03D6, -54, 1},   {0x03DB, 0x03EF, -1, 2},
-    {0x03F0, 0x03F0, -86, 1},   {0x03F1, 0x03F1, -80, 1},
-    {0x03F2, 0x03F2, -79, 1},   {0x0430, 0x044F, -32, 1},
-    {0x0450, 0x045F, -80, 1},   {0x0461, 0x0481, -1, 2},
-    {0x048D, 0x04BF, -1, 2},    {0x04C2, 0x04C4, -1, 2},
-    {0x04C8, 0x04C8, -1, 1},    {0x04CC, 0x04CC, -1, 1},
-    {0x04D1, 0x04F5, -1, 2},    {0x04F9, 0x04F9, -1, 1},
-    {0x0561, 0x0586, -48, 1},   {0x1E01, 0x1E95, -1, 2},
-    {0x1E9B, 0x1E9B, -59, 1},   {0x1EA1, 0x1EF9, -1, 2},
-    {0x1F00, 0x1F07, 8, 1},     {0x1F10, 0x1F15, 8, 1},
-    {0x1F20, 0x1F27, 8, 1},     {0x1F30, 0x1F37, 8, 1},
-    {0x1F40, 0x1F45, 8, 1},     {0x1F51, 0x1F57, 8, 2},
-    {0x1F60, 0x1F67, 8, 1},     {0x1F70, 0x1F71, 74, 1},
-    {0x1F72, 0x1F75, 86, 1},    {0x1F76, 0x1F77, 100, 1},
-    {0x1F78, 0x1F79, 128, 1},   {0x1F7A, 0x1F7B, 112, 1},
-    {0x1F7C, 0x1F7D, 126, 1},   {0x1F80, 0x1F87, 8, 1},
-    {0x1F90, 0x1F97, 8, 1},     {0x1FA0, 0x1FA7, 8, 1},
-    {0x1FB0, 0x1FB1, 8, 1},     {0x1FB3, 0x1FB3, 9, 1},
-    {0x1FBE, 0x1FBE, -7205, 1}, {0x1FC3, 0x1FC3, 9, 1},
-    {0x1FD0, 0x1FD1, 8, 1},     {0x1FE0, 0x1FE1, 8, 1},
-    {0x1FE5, 0x1FE5, 7, 1},     {0x1FF3, 0x1FF3, 9, 1},
-    {0x2170, 0x217F, -16, 1},   {0x24D0, 0x24E9, -26, 1},
-    {0xFF41, 0xFF5A, -32, 1},
-};
-
-inline constexpr CaseRun kLower[] = {
-    {0x0041, 0x005A, 32, 1},    {0x00C0, 0x00D6, 32, 1},
-    {0x00D8, 0x00DE, 32, 1},    {0x0100, 0x012E, 1, 2},
-    {0x0130, 0x0130, -199, 1},  {0x0132, 0x0136, 1, 2},
-    {0x0139, 0x0147, 1, 2},     {0x014A, 0x0176, 1, 2},
-    {0x0178, 0x0178, -121, 1},  {0x0179, 0x017D, 1, 2},
-    {0x0181, 0x0181, 210, 1},   {0x0182, 0x0184, 1, 2},
-    {0x0186, 0x0186, 206, 1},   {0x0187, 0x0187, 1, 1},
-    {0x0189, 0x018A, 205, 1},   {0x018B, 0x018B, 1, 1},
-    {0x018E, 0x018E, 79, 1},    {0x018F, 0x018F, 202, 1},
-    {0x0190, 0x0190, 203, 1},   {0x0191, 0x0191, 1, 1},
-    {0x0193, 0x0193, 205, 1},   {0x0194, 0x0194, 207, 1},
-    {0x0196, 0x0196, 211, 1},   {0x0197, 0x0197, 209, 1},
-    {0x0198, 0x0198, 1, 1},     {0x019C, 0x019C, 211, 1},
-    {0x019D, 0x019D, 213, 1},   {0x019F, 0x019F, 214, 1},
-    {0x01A0, 0x01A4, 1, 2},     {0x01A6, 0x01A6, 218, 1},
-    {0x01A7, 0x01A7, 1, 1},     {0x01A9, 0x01A9, 218, 1},
-    {0x01AC, 0x01AC, 1, 1},     {0x01AE, 0x01AE, 218, 1},
-    {0x01AF, 0x01AF, 1, 1},     {0x01B1, 0x01B2, 217, 1},
-    {0x01B3, 0x01B5, 1, 2},     {0x01B7, 0x01B7, 219, 1},
-    {0x01B8, 0x01B8, 1, 1},     {0x01BC, 0x01BC, 1, 1},
-    {0x01C4, 0x01C4, 2, 1},     {0x01C5, 0x01C5, 1, 1},
-    {0x01C7, 0x01C7, 2, 1},     {0x01C8, 0x01C8, 1, 1},
-    {0x01CA, 0x01CA, 2, 1},     {0x01CB, 0x01DB, 1, 2},
-    {0x01DE, 0x01EE, 1, 2},     {0x01F1, 0x01F1, 2, 1},
-    {0x01F2, 0x01F4, 1, 2},     {0x01F6, 0x01F6, -97, 1},
-    {0x01F7, 0x01F7, -56, 1},   {0x01F8, 0x021E, 1, 2},
-    {0x0222, 0x0232, 1, 2},     {0x0386, 0x0386, 38, 1},
-    {0x0388, 0x038A, 37, 1},    {0x038C, 0x038C, 64, 1},
-    {0x038E, 0x038F, 63, 1},    {0x0391, 0x03A1, 32, 1},
-    {0x03A3, 0x03AB, 32, 1},    {0x03DA, 0x03EE, 1, 2},
-    {0x0400, 0x040F, 80, 1},    {0x0410, 0x042F, 32, 1},
-    {0x0460, 0x0480, 1, 2},     {0x048C, 0x04BE, 1, 2},
-    {0x04C1, 0x04C3, 1, 2},     {0x04C7, 0x04C7, 1, 1},
-    {0x04CB, 0x04CB, 1, 1},     {0x04D0, 0x04F4, 1, 2},
-    {0x04F8, 0x04F8, 1, 1},     {0x0531, 0x0556, 48, 1},
-    {0x1E00, 0x1E94, 1, 2},     {0x1EA0, 0x1EF8, 1, 2},
-    {0x1F08, 0x1F0F, -8, 1},    {0x1F18, 0x1F1D, -8, 1},
-    {0x1F28, 0x1F2F, -8, 1},    {0x1F38, 0x1F3F, -8, 1},
-    {0x1F48, 0x1F4D, -8, 1},    {0x1F59, 0x1F5F, -8, 2},
-    {0x1F68, 0x1F6F, -8, 1},    {0x1F88, 0x1F8F, -8, 1},
-    {0x1F98, 0x1F9F, -8, 1},    {0x1FA8, 0x1FAF, -8, 1},
-    {0x1FB8, 0x1FB9, -8, 1},    {0x1FBA, 0x1FBB, -74, 1},
-    {0x1FBC, 0x1FBC, -9, 1},    {0x1FC8, 0x1FCB, -86, 1},
-    {0x1FCC, 0x1FCC, -9, 1},    {0x1FD8, 0x1FD9, -8, 1},
-    {0x1FDA, 0x1FDB, -100, 1},  {0x1FE8, 0x1FE9, -8, 1},
-    {0x1FEA, 0x1FEB, -112, 1},  {0x1FEC, 0x1FEC, -7, 1},
-    {0x1FF8, 0x1FF9, -128, 1},  {0x1FFA, 0x1FFB, -126, 1},
-    {0x1FFC, 0x1FFC, -9, 1},    {0x2126, 0x2126, -7517, 1},
-    {0x212A, 0x212A, -8383, 1}, {0x212B, 0x212B, -8262, 1},
-    {0x2160, 0x216F, 16, 1},    {0x24B6, 0x24CF, 26, 1},
-    {0xFF21, 0xFF3A, 32, 1},
-};
-
-template <std::size_t N>
-constexpr char16_t mapCase(const CaseRun (&runs)[N], char16_t c) noexcept {
-  std::size_t lo = 0, hi = N;
-  while (lo < hi) {
-    const std::size_t mid = (lo + hi) / 2;
-    if (runs[mid].last < c)
-      lo = mid + 1;
-    else
-      hi = mid;
-  }
-  if (lo == N || c < runs[lo].first ||
-      (c - runs[lo].first) % runs[lo].stride != 0)
-    return c;
-  return static_cast<char16_t>(c + runs[lo].delta);
-}
-
 template <class F>
 std::string mapUnits(std::string_view s, F f) {
   std::u16string u = utf8ToUtf16(s);
@@ -246,13 +108,24 @@ std::string mapUnits(std::string_view s, F f) {
   return utf16ToUtf8(u);
 }
 
+// ICU's answer for one unit, or the unit itself when the answer is outside
+// the BMP (ICU 78 has none there).
+inline char16_t bmpOr(char16_t c, UChar32 mapped) noexcept {
+  return mapped >= 0 && mapped <= 0xFFFF ? static_cast<char16_t>(mapped) : c;
+}
+
 }  // namespace detail
 
-constexpr char16_t toUpper(char16_t c) noexcept {
-  return detail::mapCase(detail::kUpper, c);
+// Simple (one unit to one unit) case mapping: ICU's u_toupper / u_tolower.
+// GNUstep 1.31.1 mapped units with an older table. Both agree on U+0000-U+017F,
+// and ICU maps several hundred units GNUstep left alone. Only U+03F2 disagrees:
+// ICU upper-cases it to U+03F9, GNUstep to U+03A3.
+inline char16_t toUpper(char16_t c) noexcept {
+  return detail::bmpOr(c, u_toupper(c));
 }
-constexpr char16_t toLower(char16_t c) noexcept {
-  return detail::mapCase(detail::kLower, c);
+
+inline char16_t toLower(char16_t c) noexcept {
+  return detail::bmpOr(c, u_tolower(c));
 }
 
 // -[NSString length]: UTF-16 units.
@@ -261,6 +134,7 @@ inline std::size_t length(std::string_view s) { return utf8ToUtf16(s).size(); }
 inline std::string uppercase(std::string_view s) {
   return detail::mapUnits(s, toUpper);
 }
+
 inline std::string lowercase(std::string_view s) {
   return detail::mapUnits(s, toLower);
 }
@@ -331,9 +205,11 @@ std::string trimTrailing(std::string_view s, Pred isMember) {
 inline std::string trimLeadingWhitespaceAndNewlines(std::string_view s) {
   return trimLeading(s, isWhitespaceOrNewline);
 }
+
 inline std::string trimTrailingWhitespaceAndNewlines(std::string_view s) {
   return trimTrailing(s, isWhitespaceOrNewline);
 }
+
 inline std::string trimWhitespaceAndNewlines(std::string_view s) {
   return trimTrailingWhitespaceAndNewlines(trimLeadingWhitespaceAndNewlines(s));
 }
@@ -376,40 +252,24 @@ inline void dropUtf16ByteOrderMark(std::u16string& u) {
 
 // -initWithBytes:length:encoding:NSUTF8StringEncoding: strict UTF-8 (no
 // overlong forms, no encoded surrogates, nothing above U+10FFFF, no truncated
-// sequence), else nothing.
+// sequence), else nothing. ICU's u_strFromUTF8 refuses the same input.
 inline bool decodeStrictUtf8(const std::uint8_t* p, std::size_t n,
                              std::u16string& out) {
   out.clear();
-  out.reserve(n);
-  std::size_t i = 0;
-  const auto cont = [&](std::size_t k) {
-    return i + k < n && (p[i + k] & 0xC0) == 0x80;
-  };
-  while (i < n) {
-    const std::uint8_t b = p[i];
-    if (b < 0x80) {
-      out += static_cast<char16_t>(b);
-      i += 1;
-    } else if (b >= 0xC2 && b <= 0xDF && cont(1)) {
-      out += static_cast<char16_t>(((b & 0x1F) << 6) | (p[i + 1] & 0x3F));
-      i += 2;
-    } else if (b >= 0xE0 && b <= 0xEF && cont(1) && cont(2) &&
-               !(b == 0xE0 && p[i + 1] < 0xA0) &&
-               !(b == 0xED && p[i + 1] >= 0xA0)) {
-      out += static_cast<char16_t>(
-          ((b & 0x0F) << 12) | ((p[i + 1] & 0x3F) << 6) | (p[i + 2] & 0x3F));
-      i += 3;
-    } else if (b >= 0xF0 && b <= 0xF4 && cont(1) && cont(2) && cont(3) &&
-               !(b == 0xF0 && p[i + 1] < 0x90) &&
-               !(b == 0xF4 && p[i + 1] > 0x8F)) {
-      const std::uint32_t c = ((b & 0x07u) << 18) | ((p[i + 1] & 0x3Fu) << 12) |
-                              ((p[i + 2] & 0x3Fu) << 6) | (p[i + 3] & 0x3Fu);
-      out += static_cast<char16_t>(0xD800 + ((c - 0x10000) >> 10));
-      out += static_cast<char16_t>(0xDC00 + ((c - 0x10000) & 0x3FF));
-      i += 4;
-    } else {
-      return false;
-    }
+  if (n == 0) return true;
+  if (n > static_cast<std::size_t>(INT32_MAX)) return false;
+  const char* bytes = reinterpret_cast<const char*>(p);
+  const auto length = static_cast<int32_t>(n);
+  UErrorCode status = U_ZERO_ERROR;
+  int32_t units = 0;
+  u_strFromUTF8(nullptr, 0, &units, bytes, length, &status);
+  if (status != U_BUFFER_OVERFLOW_ERROR && U_FAILURE(status)) return false;
+  out.resize(static_cast<std::size_t>(units));
+  status = U_ZERO_ERROR;
+  u_strFromUTF8(out.data(), units, nullptr, bytes, length, &status);
+  if (U_FAILURE(status)) {
+    out.clear();
+    return false;
   }
   return true;
 }
@@ -497,18 +357,19 @@ inline void deleteUnitAt(std::string& s, std::size_t index) {
 inline std::string vformat(const char* fmt, va_list args) {
   va_list copy;
   va_copy(copy, args);
-  char small[256];
-  const int n = std::vsnprintf(small, sizeof small, fmt, copy);
+  char stackBuffer[256];
+  const int n = std::vsnprintf(stackBuffer, sizeof stackBuffer, fmt, copy);
   va_end(copy);
   if (n < 0) return std::string();
-  if (static_cast<std::size_t>(n) < sizeof small)
-    return std::string(small, static_cast<std::size_t>(n));
+  if (static_cast<std::size_t>(n) < sizeof stackBuffer)
+    return std::string(stackBuffer, static_cast<std::size_t>(n));
   std::string out(static_cast<std::size_t>(n), '\0');
   std::vsnprintf(out.data(), out.size() + 1, fmt, args);
   return out;
 }
 
 OO_PRINTF_FORMAT(1, 2)
+
 inline std::string format(const char* fmt, ...) {
   va_list args;
   va_start(args, fmt);
@@ -677,9 +538,9 @@ bool pathHasExtensionIn(std::string_view path, const Range& extensions) {
 // + U+0301 does not match U+00E9 (captured). GNUstep raises NSRangeException
 // for a <target> that starts with a combining unit; this does not.
 enum class Search {
-  kComposed,  // options:0 - an occurrence must end on a composed-sequence
-              // boundary
-  kLiteral,   // NSLiteralSearch - unit-for-unit
+  // options:0 - an occurrence must end on a composed-sequence boundary
+  kComposed,
+  kLiteral,  // NSLiteralSearch - unit-for-unit
 };
 
 inline std::string replaceOccurrences(std::string_view s,
@@ -708,14 +569,25 @@ inline std::string replaceOccurrences(std::string_view s,
 
 // -hasPrefix: / -hasSuffix:: literal UTF-16 comparison (a prefix that ends
 // inside a composed sequence or a surrogate pair still matches); an empty
-// prefix or suffix never matches.
+// prefix or suffix never matches. An ASCII prefix or suffix is compared as
+// bytes: utf8ToUtf16 turns each ASCII byte into one ASCII unit and every other
+// byte into non-ASCII units, so the answer is the same.
+namespace detail {
+constexpr bool isAscii(std::string_view s) noexcept {
+  return std::ranges::all_of(
+      s, [](char c) { return static_cast<unsigned char>(c) < 0x80; });
+}
+}  // namespace detail
+
 inline bool hasPrefix(std::string_view s, std::string_view prefix) {
+  if (detail::isAscii(prefix)) return !prefix.empty() && s.starts_with(prefix);
   const std::u16string u = utf8ToUtf16(s), p = utf8ToUtf16(prefix);
   return !p.empty() && p.size() <= u.size() &&
          std::u16string_view(u).substr(0, p.size()) == p;
 }
 
 inline bool hasSuffix(std::string_view s, std::string_view suffix) {
+  if (detail::isAscii(suffix)) return !suffix.empty() && s.ends_with(suffix);
   const std::u16string u = utf8ToUtf16(s), x = utf8ToUtf16(suffix);
   if (x.empty() || x.size() > u.size()) return false;
   return std::u16string_view(u).substr(u.size() - x.size()) == x;
@@ -791,12 +663,13 @@ enum class PathRoot {
 struct PathParts {
   PathRoot rootKind = PathRoot::kNone;
   std::size_t rootLength = 0;
-  std::vector<std::pair<std::size_t, std::size_t>>
-      spans;                       // [begin, end) of each non-root component
+  // [begin, end) of each non-root component
+  std::vector<std::pair<std::size_t, std::size_t>> spans;
   bool trailingSeparator = false;  // after the root, the path ends in one
 };
 
 constexpr bool isPathSep(char c) noexcept { return c == '/' || c == '\\'; }
+
 constexpr bool isAsciiLetter(char c) noexcept {
   return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 }
@@ -872,8 +745,8 @@ inline std::string pathWithComponents(
   if (components.size() == 1)
     return components[0].empty() ? std::string("/") : components[0];
   std::string result;
-  bool separatorNext =
-      false;  // whether the next component needs a "/" before it
+  // whether the next component needs a "/" before it
+  bool separatorNext = false;
   for (std::size_t c = 0; c < components.size(); ++c) {
     std::string_view s = components[c];
     if (c == 0) {
@@ -1043,6 +916,7 @@ inline int localizedCompare(std::string_view a, std::string_view b,
   struct Closer {
     void operator()(UCollator* c) const noexcept { ucol_close(c); }
   };
+
   // One collator per thread (a UCollator is not shared across threads),
   // reopened only when the locale changes: ucol_open is far too slow to pay per
   // comparison in a sort.
@@ -1076,9 +950,11 @@ inline int localizedCompare(std::string_view a, std::string_view b) {
 inline int intValue(std::string_view s) {
   return plist_get::intValue(utf8ToUtf16(s));
 }
-inline long long longLongValue(std::string_view s) {
+
+inline std::int64_t longLongValue(std::string_view s) {
   return plist_get::longLongValue(utf8ToUtf16(s));
 }
+
 inline double doubleValue(std::string_view s) {
   return plist_get::doubleValue(utf8ToUtf16(s));
 }
@@ -1135,26 +1011,38 @@ class FormatArg {
   enum class Kind { kNull, kText, kSigned, kUnsigned, kReal, kPointer };
 
   FormatArg() noexcept = default;
+
   FormatArg(std::string_view text) : kind_(Kind::kText), text_(text) {}
+
   FormatArg(const std::string& text) : kind_(Kind::kText), text_(text) {}
+
   FormatArg(const char* text)
       : kind_(text != nullptr ? Kind::kText : Kind::kNull),
         text_(text != nullptr ? text : "") {}
+
   FormatArg(int v) noexcept : kind_(Kind::kSigned), signed_(v) {}
+
   FormatArg(long v) noexcept : kind_(Kind::kSigned), signed_(v) {}
+
   FormatArg(long long v) noexcept : kind_(Kind::kSigned), signed_(v) {}
+
   FormatArg(unsigned v) noexcept : kind_(Kind::kUnsigned), unsigned_(v) {}
+
   FormatArg(unsigned long v) noexcept : kind_(Kind::kUnsigned), unsigned_(v) {}
+
   FormatArg(unsigned long long v) noexcept
       : kind_(Kind::kUnsigned), unsigned_(v) {}
+
   FormatArg(double v) noexcept : kind_(Kind::kReal), real_(v) {}
 
   static FormatArg null() noexcept { return FormatArg(); }
+
   static FormatArg single(float v) noexcept {
     FormatArg a(static_cast<double>(v));
     a.single_ = true;
     return a;
   }
+
   static FormatArg pointer(const void* p) noexcept {
     FormatArg a;
     if (p != nullptr) {
@@ -1165,27 +1053,31 @@ class FormatArg {
   }
 
   Kind kind() const noexcept { return kind_; }
+
   const std::string& text() const noexcept { return text_; }
+
   bool isSingle() const noexcept { return single_; }
 
-  long long asSigned() const noexcept {
+  std::int64_t asSigned() const noexcept {
     switch (kind_) {
       case Kind::kSigned:
         return signed_;
       case Kind::kUnsigned:
       case Kind::kPointer:
-        return static_cast<long long>(unsigned_);
+        return static_cast<std::int64_t>(unsigned_);
       case Kind::kReal:
-        return static_cast<long long>(real_);
+        return static_cast<std::int64_t>(real_);
       default:
         return 0;
     }
   }
-  unsigned long long asUnsigned() const noexcept {
+
+  std::uint64_t asUnsigned() const noexcept {
     return kind_ == Kind::kUnsigned || kind_ == Kind::kPointer
                ? unsigned_
-               : static_cast<unsigned long long>(asSigned());
+               : static_cast<std::uint64_t>(asSigned());
   }
+
   double asReal() const noexcept {
     switch (kind_) {
       case Kind::kReal:
@@ -1203,8 +1095,8 @@ class FormatArg {
   Kind kind_ = Kind::kNull;
   bool single_ = false;
   std::string text_;
-  long long signed_ = 0;
-  unsigned long long unsigned_ = 0;
+  std::int64_t signed_ = 0;
+  std::uint64_t unsigned_ = 0;
   double real_ = 0.0;
 };
 
@@ -1221,8 +1113,9 @@ inline std::string padUnits(const std::string& text, int width, int precision,
       std::u16string units = utf8ToUtf16(body);
       units.resize(static_cast<std::size_t>(precision));
       body = utf16ToUtf8(units);
-    } else
+    } else {
       body.resize(static_cast<std::size_t>(precision));
+    }
     length = static_cast<std::size_t>(precision);
   }
   if (width > 0 && length < static_cast<std::size_t>(width)) {
@@ -1275,7 +1168,7 @@ inline std::string padNumber(std::string_view sign, std::string_view prefix,
   return pad + std::string(sign) + std::string(prefix) + digits;
 }
 
-inline std::string formatInteger(unsigned long long magnitude, bool negative,
+inline std::string formatInteger(std::uint64_t magnitude, bool negative,
                                  bool isSigned, char conversion,
                                  const FormatSpec& f) {
   const int base = conversion == 'o'
@@ -1285,10 +1178,11 @@ inline std::string formatInteger(unsigned long long magnitude, bool negative,
   const auto result = std::to_chars(
       buffer.data(), buffer.data() + buffer.size(), magnitude, base);
   std::string digits(buffer.data(), result.ptr);
-  if (conversion == 'X')
+  if (conversion == 'X') {
     std::transform(digits.begin(), digits.end(), digits.begin(), [](char c) {
       return c >= 'a' && c <= 'f' ? static_cast<char>(c - 'a' + 'A') : c;
     });
+  }
   if (f.precision == 0 && magnitude == 0) digits.clear();
   if (f.precision > 0 && digits.size() < static_cast<std::size_t>(f.precision))
     digits.insert(0, static_cast<std::size_t>(f.precision) - digits.size(),
@@ -1310,11 +1204,11 @@ inline std::string formatReal(double value, char conversion,
   const bool upper =
       conversion == 'F' || conversion == 'E' || conversion == 'G';
   std::string digits;
-  if (std::isnan(value))
+  if (std::isnan(value)) {
     digits = "nan";
-  else if (std::isinf(value))
+  } else if (std::isinf(value)) {
     digits = "inf";
-  else {
+  } else {
     const int precision = f.precision < 0 ? 6 : f.precision;
     const char lower =
         static_cast<char>(upper ? conversion - 'A' + 'a' : conversion);
@@ -1332,10 +1226,11 @@ inline std::string formatReal(double value, char conversion,
       digits.insert(e == std::string::npos ? digits.size() : e, 1, '.');
     }
   }
-  if (upper)
+  if (upper) {
     std::transform(digits.begin(), digits.end(), digits.begin(), [](char c) {
       return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
     });
+  }
   const std::string_view sign =
       negative ? "-" : (f.plus ? "+" : (f.space ? " " : ""));
   return padNumber(sign, "", digits, f, std::isfinite(value));
@@ -1419,8 +1314,9 @@ inline std::string formatRuntime(std::string_view fmt,
         left = true;
         width = -width;
       }
-    } else if (p < fmt.size() && fmt[p] >= '0' && fmt[p] <= '9')
+    } else if (p < fmt.size() && fmt[p] >= '0' && fmt[p] <= '9') {
       width = readNumber(p);
+    }
     if (p < fmt.size() && fmt[p] == '.') {
       ++p;
       if (p < fmt.size() && fmt[p] == '*') {
@@ -1432,9 +1328,12 @@ inline std::string formatRuntime(std::string_view fmt,
                 ? (p = q + 1, static_cast<std::size_t>(n - 1))
                 : next++;
         precision = static_cast<int>(argAt(index).asSigned());
-        if (precision < 0) precision = -1;
-      } else
+        if (precision < 0) {
+          precision = -1;
+        }
+      } else {
         precision = readNumber(p);
+      }
     }
     std::string length;
     while (p < fmt.size() &&
@@ -1483,16 +1382,16 @@ inline std::string formatRuntime(std::string_view fmt,
       }
       case 'd':
       case 'i': {
-        long long v = take().asSigned();
+        std::int64_t v = take().asSigned();
         if (length == "hh")
           v = static_cast<signed char>(v);
         else if (length == "h")
           v = static_cast<short>(v);
         else if (length.empty())
           v = static_cast<int>(v);
-        const unsigned long long magnitude =
-            v < 0 ? 0ull - static_cast<unsigned long long>(v)
-                  : static_cast<unsigned long long>(v);
+        const std::uint64_t magnitude =
+            v < 0 ? 0ull - static_cast<std::uint64_t>(v)
+                  : static_cast<std::uint64_t>(v);
         out += detail::formatInteger(magnitude, v < 0, true, 'd', spec);
         break;
       }
@@ -1500,7 +1399,7 @@ inline std::string formatRuntime(std::string_view fmt,
       case 'x':
       case 'X':
       case 'o': {
-        unsigned long long v = take().asUnsigned();
+        std::uint64_t v = take().asUnsigned();
         if (length == "hh")
           v = static_cast<unsigned char>(v);
         else if (length == "h")
@@ -1527,8 +1426,8 @@ inline std::string formatRuntime(std::string_view fmt,
         (void)take();
         break;
       default:
-        out.append(
-            fmt.substr(start, i - start));  // unknown: copied, as GNUstep does
+        // unknown: copied, as GNUstep does
+        out.append(fmt.substr(start, i - start));
         break;
     }
   }

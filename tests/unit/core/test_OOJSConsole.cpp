@@ -16,16 +16,17 @@
 	Run: tests/run.sh unit
 */
 
-#include "OOFoundation.h"
-#include "OOJSConsole.h"
-#include "OODebugMonitor.h"
-#include "OOOpenGLExtensionManager.h"
+#include <gtest/gtest.h>
+
+#include "Foundation.h"
+#include "JSConsole.h"
+#include "DebugMonitor.h"
+#include "OpenGLExtensionManager.h"
 #include "OOJSEngineCore.h"
-#include "OODebugFlags.h"
+#include "DebugFlags.h"
 #include "oofnd/String.hpp"
 #include "EntityManualRefs.h"  // the tests' manual references
 
-#include "oo_test.hpp"
 
 #include <cmath>
 #include <cstdarg>
@@ -56,62 +57,62 @@ MonitorRecord sMonitor;
 }	// namespace
 
 
-OODebugMonitor *OODebugMonitor::sharedDebugMonitor()
+oo::DebugMonitor *oo::DebugMonitor::sharedDebugMonitor()
 {
-	static OODebugMonitor *monitor = nullptr;
-	if (monitor == nullptr)  monitor = oo::test::NewRetained<OODebugMonitor>();
+	static oo::DebugMonitor *monitor = nullptr;
+	if (monitor == nullptr)  monitor = oo::test::NewRetained<oo::DebugMonitor>();
 	return monitor;
 }
 
-bool OODebugMonitor::setDebugger(OODebuggerInterface *)  { return false; }
-void OODebugMonitor::disconnectDebugger(OODebuggerInterface *, const std::optional<std::string> &)  {}
-void OODebugMonitor::performJSConsoleCommand(const std::string &)  {}
+bool oo::DebugMonitor::setDebugger(oo::DebuggerInterface *)  { return false; }
+void oo::DebugMonitor::disconnectDebugger(oo::DebuggerInterface *, const std::optional<std::string> &)  {}
+void oo::DebugMonitor::performJSConsoleCommand(const std::string &)  {}
 
-void OODebugMonitor::appendJSConsoleLine(const std::string &string, const std::optional<std::string> &colorKey, NSRange emphasisRange)
+void oo::DebugMonitor::appendJSConsoleLine(const std::string &string, const std::optional<std::string> &colorKey, NSRange emphasisRange)
 {
 	sMonitor.lines.push_back(colorKey.value_or("(none)") + "|" + string + "|" + std::to_string(emphasisRange.location) + "," + std::to_string(emphasisRange.length));
 }
 
-void OODebugMonitor::appendJSConsoleLine(const std::string &string, const std::optional<std::string> &colorKey)
+void oo::DebugMonitor::appendJSConsoleLine(const std::string &string, const std::optional<std::string> &colorKey)
 {
 	appendJSConsoleLine(string, colorKey, NSMakeRange(0, 0));
 }
 
-void OODebugMonitor::clearJSConsole()  { sMonitor.clears++; }
-void OODebugMonitor::showJSConsole()  {}
+void oo::DebugMonitor::clearJSConsole()  { sMonitor.clears++; }
+void oo::DebugMonitor::showJSConsole()  {}
 
-oo::PList OODebugMonitor::configurationValueForKey(const std::string &key)
+oo::PList oo::DebugMonitor::configurationValueForKey(const std::string &key)
 {
 	auto found = sMonitor.configuration.find(key);
 	return (found != sMonitor.configuration.end()) ? found->second : oo::PList();
 }
 
-long long OODebugMonitor::configurationIntValueForKey(const std::string &, long long value)  { return value; }
+long long oo::DebugMonitor::configurationIntValueForKey(const std::string &, long long value)  { return value; }
 
-void OODebugMonitor::setConfigurationValue(const oo::PList &value, const std::string &key)
+void oo::DebugMonitor::setConfigurationValue(const oo::PList &value, const std::string &key)
 {
 	sMonitor.configurationSets.emplace_back(key, value);
 }
 
-std::vector<std::string> OODebugMonitor::configurationKeys()  { return {}; }
-bool OODebugMonitor::debuggerConnected()  { return false; }
-void OODebugMonitor::dumpMemoryStatistics()  { sMonitor.memoryDumps++; }
-size_t OODebugMonitor::dumpJSMemoryStatistics()  { sMonitor.jsMemoryDumps++; return 0; }
-void OODebugMonitor::setTCPIgnoresDroppedPackets(bool flag)  { sMonitor.ignoresDroppedPackets = flag; }
-bool OODebugMonitor::TCPIgnoresDroppedPackets()  { return sMonitor.ignoresDroppedPackets; }
-void OODebugMonitor::setUsingPlugInController(bool)  {}
-bool OODebugMonitor::usingPlugInController()  { return false; }
-std::string OODebugMonitor::sourceCodeForFile(const std::string &, unsigned)  { return std::string(); }
+std::vector<std::string> oo::DebugMonitor::configurationKeys()  { return {}; }
+bool oo::DebugMonitor::debuggerConnected()  { return false; }
+void oo::DebugMonitor::dumpMemoryStatistics()  { sMonitor.memoryDumps++; }
+size_t oo::DebugMonitor::dumpJSMemoryStatistics()  { sMonitor.jsMemoryDumps++; return 0; }
+void oo::DebugMonitor::setTCPIgnoresDroppedPackets(bool flag)  { sMonitor.ignoresDroppedPackets = flag; }
+bool oo::DebugMonitor::TCPIgnoresDroppedPackets()  { return sMonitor.ignoresDroppedPackets; }
+void oo::DebugMonitor::setUsingPlugInController(bool)  {}
+bool oo::DebugMonitor::usingPlugInController()  { return false; }
+std::string oo::DebugMonitor::sourceCodeForFile(const std::string &, unsigned)  { return std::string(); }
 #if OOLITE_SDL
-void OODebugMonitor::applicationWillTerminate()  {}
+void oo::DebugMonitor::applicationWillTerminate()  {}
 #endif
-void OODebugMonitor::jsEngine(OOJavaScriptEngine *, JSContext *, const std::string &, const std::optional<std::string> &, unsigned, unsigned, bool, const std::string &)  {}
-void OODebugMonitor::jsEngine(OOJavaScriptEngine *, JSContext *, const std::string &, const std::optional<std::string> &)  {}
+void oo::DebugMonitor::jsEngine(OOJavaScriptEngine *, JSContext *, const std::string &, const std::optional<std::string> &, unsigned, unsigned, bool, const std::string &)  {}
+void oo::DebugMonitor::jsEngine(OOJavaScriptEngine *, JSContext *, const std::string &, const std::optional<std::string> &)  {}
 // The monitor's JS glue and description: its JS value is defined below, with the console object it
 // answers.
-void OODebugMonitor::clearJSSelf(JSValueConst)  {}
-std::string OODebugMonitor::className() const  { return "OODebugMonitor"; }
-std::string OODebugMonitor::description() const  { return "<OODebugMonitor>"; }
+void oo::DebugMonitor::clearJSSelf(JSValueConst)  {}
+std::string oo::DebugMonitor::className() const  { return "OODebugMonitor"; }
+std::string oo::DebugMonitor::description() const  { return "<OODebugMonitor>"; }
 
 
 // MARK: What the rest of the game provides ---------------------------------------------------------
@@ -266,7 +267,7 @@ JSValue sGlobal = JS_UNDEFINED;
 
 // The monitor's JS value is the console object (as the monitor's
 // jsValueInContext() makes it), owned by the caller; undefined before it is made.
-JSValue OODebugMonitor::jsValueInContext(JSContext *context)
+JSValue oo::DebugMonitor::jsValueInContext(JSContext *context)
 {
 	return JS_DupValue(context, sConsoleObject);
 }
@@ -293,14 +294,14 @@ JSValue OOJSUnconstructableConstruct(JSContext *context, JSValueConst, int, JSVa
 // The engine's time limiter (OOJavaScriptEngine.mm), which the profiler and the binding pause and
 // reset: it keeps the limit it is given and nothing else (no script here runs long).
 namespace {
-OOTimeDelta sTimeLimit = 1.0;
+oo::TimeDelta sTimeLimit = 1.0;
 }	// namespace
 void OOJSPauseTimeLimiter(void)  {}
 void OOJSResumeTimeLimiter(void)  {}
 void OOJSResetTimeLimiter(void)  {}
-OOTimeDelta OOJSGetTimeLimiterLimit(void)  { return sTimeLimit; }
-void OOJSSetTimeLimiterLimit(OOTimeDelta limit)  { sTimeLimit = limit; }
-void OOJSExcludeTimeFromLimiter(OOTimeDelta)  {}
+oo::TimeDelta OOJSGetTimeLimiterLimit(void)  { return sTimeLimit; }
+void OOJSSetTimeLimiterLimit(oo::TimeDelta limit)  { sTimeLimit = limit; }
+void OOJSExcludeTimeFromLimiter(oo::TimeDelta)  {}
 
 
 #ifndef NDEBUG
@@ -342,20 +343,25 @@ std::string OOJSDescribeValue(JSContext *context, JSValueConst value, bool)
 #endif
 
 
-std::string OOPlatformDescription(void)  { return "test platform"; }
-void OOLogInsertMarker(void)  { sLogMarkers++; }
+namespace oo {
+
+std::string PlatformDescription(void)  { return "test platform"; }
+void LogInsertMarker(void)  { sLogMarkers++; }
 
 
-std::string OOStringFromGraphicsDetail(OOGraphicsDetail detail)
+std::string StringFromGraphicsDetail(GraphicsDetail detail)
 {
 	return "DETAIL_" + std::to_string(static_cast<int>(detail));
 }
 
 
-OOGraphicsDetail OOGraphicsDetailFromString(const std::string &string)
+GraphicsDetail GraphicsDetailFromString(const std::string &string)
 {
-	return (string == "DETAIL_2") ? OOGraphicsDetail::kShaders : OOGraphicsDetail::kMinimum;
+	return (string == "DETAIL_2") ? GraphicsDetail::kShaders : GraphicsDetail::kMinimum;
 }
+
+}  // namespace oo
+
 
 
 // EntityHelpers.mm's, which the test does not link: an entity's node (its hold and its description)
@@ -378,14 +384,13 @@ Entity *oo::WithObject(Entity *entity)  { if (entity != nullptr)  std::abort(); 
 // them; a call is a test bug.
 
 #if OO_DEBUG
-#include "OOShaderUniformMethodType.h"
+#include "ShaderUniformMethodType.h"
 
 class Entity;
 
 std::optional<std::string> OOStringFromJSValueEvenIfNull(JSContext *, JSValueConst)  { std::abort(); }
 std::optional<std::string> OOJSEntityJSClassName(Entity *)  { std::abort(); }
 bool OOJSCallEntityMethod(JSContext *, Entity *, const std::string &, int, JSValueConst *, JSValue *)  { std::abort(); }
-OOShaderUniformType OOShaderUniformTypeFromEncoding(const char *)  { std::abort(); }
 // oo::EntityIn() reads ::TestEntityObject's _cxxEntity ivar; its offset variable is
 // emitted by the game's Entity implementation, which this test does not link. The name
 // is the one clang gives it: the ivar's type encoding, with its '=' written as byte 2.
@@ -434,19 +439,24 @@ void OOJavaScriptEngine::setDumpStackForWarnings(bool flag)  { _dumpStackForWarn
 
 
 // The OpenGL extension manager's answers: the C++ manager's members the console reads.
-OOOpenGLExtensionManager *OOOpenGLExtensionManager::sharedManager()
+oo::OpenGLExtensionManager *oo::OpenGLExtensionManager::sharedManager()
 {
-	static OOOpenGLExtensionManager *manager = nullptr;
-	if (manager == nullptr)  manager = new OOOpenGLExtensionManager;	// never released, as the game's
+	static oo::OpenGLExtensionManager *manager = nullptr;
+	if (manager == nullptr)  manager = new oo::OpenGLExtensionManager;	// never released, as the game's
 	return manager;
 }
 
-OOOpenGLExtensionManager::~OOOpenGLExtensionManager()  {}
-OOGraphicsDetail OOOpenGLExtensionManager::maximumDetailLevel()  { return kOOGraphicsDetailMaximum; }
-std::optional<std::string> OOOpenGLExtensionManager::vendorString()  { return std::string("Test Vendor"); }
-std::optional<std::string> OOOpenGLExtensionManager::rendererString()  { return std::nullopt; }
-GLint OOOpenGLExtensionManager::textureUnitCount()  { return 4; }
-GLint OOOpenGLExtensionManager::textureImageUnitCount()  { return 16; }
+namespace oo {
+
+OpenGLExtensionManager::~OpenGLExtensionManager()  {}
+
+}  // namespace oo
+
+oo::GraphicsDetail oo::OpenGLExtensionManager::maximumDetailLevel()  { return oo::kGraphicsDetailMaximum; }
+std::optional<std::string> oo::OpenGLExtensionManager::vendorString()  { return std::string("Test Vendor"); }
+std::optional<std::string> oo::OpenGLExtensionManager::rendererString()  { return std::nullopt; }
+GLint oo::OpenGLExtensionManager::textureUnitCount()  { return 4; }
+GLint oo::OpenGLExtensionManager::textureImageUnitCount()  { return 16; }
 
 
 // The universe as the code under test sees it: a stand-in for the C++ class,
@@ -454,18 +464,18 @@ GLint OOOpenGLExtensionManager::textureImageUnitCount()  { return 16; }
 class Universe
 {
 public:
-	OOGraphicsDetail _detailLevel;
+	oo::GraphicsDetail _detailLevel;
 	bool _displayFPS;
 
-	OOGraphicsDetail getDetailLevel();
-	void setDetailLevel(OOGraphicsDetail);
+	oo::GraphicsDetail getDetailLevel();
+	void setDetailLevel(oo::GraphicsDetail);
 	bool getDisplayFPS();
 	void setDisplayFPS(bool);
 };
 typedef Universe FakeUniverse;
 
-OOGraphicsDetail Universe::getDetailLevel()	{ return _detailLevel; }
-void Universe::setDetailLevel(OOGraphicsDetail value)	{ _detailLevel = value; }
+oo::GraphicsDetail Universe::getDetailLevel()	{ return _detailLevel; }
+void Universe::setDetailLevel(oo::GraphicsDetail value)	{ _detailLevel = value; }
 bool Universe::getDisplayFPS()	{ return _displayFPS; }
 void Universe::setDisplayFPS(bool value)	{ _displayFPS = value; }
 
@@ -590,7 +600,7 @@ void SetUpContext()
 	sPlainEntity = oo::test::NewRetained<TestEntityObject>();
 	sInspectableEntity = oo::test::NewRetained<InspectableEntity>();
 
-	sConsoleObject = DebugMonitorToJSConsole(sContext, OODebugMonitor::sharedDebugMonitor());
+	sConsoleObject = DebugMonitorToJSConsole(sContext, oo::DebugMonitor::sharedDebugMonitor());
 	// The global holds the console; sConsoleObject borrows it.
 	JS_SetPropertyStr(sContext, sGlobal, "console", sConsoleObject);
 }
@@ -619,7 +629,7 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
@@ -627,18 +637,18 @@ std::string EvalShown(const char *src, const char *expected)
 // MARK: Tests -------------------------------------------------------------------------------------
 
 // The console object and its settings object are made, and are not constructible from JS.
-OO_TEST(theConsoleObjects)
+TEST(OOJSConsole, theConsoleObjects)
 {
 	OO_CHECK_EVAL("typeof console", "object");
 	OO_CHECK_EVAL("typeof console.settings", "object");
 	OO_CHECK_EVAL("Object.getPrototypeOf(console) === Object.getPrototypeOf(console.settings)", "false");
-	OO_CHECK_EVAL("console.DEBUG_LINKED_LISTS", std::to_string(oo::ToUnderlying(OODebugFlags::kLinkedLists)).c_str());
-	OO_CHECK_EVAL("console.DEBUG_SHADER_VALIDATION", std::to_string(oo::ToUnderlying(OODebugFlags::kShaderValidation)).c_str());
+	OO_CHECK_EVAL("console.DEBUG_LINKED_LISTS", std::to_string(oo::ToUnderlying(oo::DebugFlags::kLinkedLists)).c_str());
+	OO_CHECK_EVAL("console.DEBUG_SHADER_VALIDATION", std::to_string(oo::ToUnderlying(oo::DebugFlags::kShaderValidation)).c_str());
 }
 
 
 // The settings are the monitor's configuration: read, set, set to null/undefined, deleted.
-OO_TEST(theSettingsAreTheMonitorsConfiguration)
+TEST(OOJSConsole, theSettingsAreTheMonitorsConfiguration)
 {
 	SetUpContext();
 	sMonitor = MonitorRecord();
@@ -654,26 +664,26 @@ OO_TEST(theSettingsAreTheMonitorsConfiguration)
 	// whether or not the object has the property, as SpiderMonkey ran it (upstream's
 	// ConsoleSettingsDeleteProperty sent -setConfigurationValue:nil forKey:).
 	OO_CHECK_EVAL("delete console.settings['also-gone']", "true");
-	OO_CHECK(sMonitor.configurationSets.size() == 4);
+	EXPECT_TRUE(sMonitor.configurationSets.size() == 4);
 	if (sMonitor.configurationSets.size() == 4)
 	{
-		OO_CHECK(sMonitor.configurationSets[0].first == "font-size" && sMonitor.configurationSets[0].second == oo::PList(14.0));
-		OO_CHECK(sMonitor.configurationSets[1].first == "font-face" && sMonitor.configurationSets[1].second == oo::PList(std::string("Courier")));
-		OO_CHECK(sMonitor.configurationSets[2].first == "gone" && sMonitor.configurationSets[2].second.isNull());
-		OO_CHECK(sMonitor.configurationSets[3].first == "also-gone" && sMonitor.configurationSets[3].second.isNull());
+		EXPECT_TRUE(sMonitor.configurationSets[0].first == "font-size" && sMonitor.configurationSets[0].second == oo::PList(14.0));
+		EXPECT_TRUE(sMonitor.configurationSets[1].first == "font-face" && sMonitor.configurationSets[1].second == oo::PList(std::string("Courier")));
+		EXPECT_TRUE(sMonitor.configurationSets[2].first == "gone" && sMonitor.configurationSets[2].second.isNull());
+		EXPECT_TRUE(sMonitor.configurationSets[3].first == "also-gone" && sMonitor.configurationSets[3].second.isNull());
 	}
 
 	// A value the engine cannot convert is a warning, not a setting.
 	sWarnings.clear();
 	OO_CHECK_EVAL("console.settings['f'] = {}", "[object Object]");
-	OO_CHECK(sMonitor.configurationSets.size() == 4);
-	OO_CHECK(sWarnings.size() == 1);
+	EXPECT_TRUE(sMonitor.configurationSets.size() == 4);
+	EXPECT_TRUE(sWarnings.size() == 1);
 }
 
 
 // consoleMessage(colour, message[, location, length]) is a console line; one argument is a
 // command result; none is a warning.
-OO_TEST(consoleMessage)
+TEST(OOJSConsole, consoleMessage)
 {
 	SetUpContext();
 	sMonitor = MonitorRecord();
@@ -682,8 +692,8 @@ OO_TEST(consoleMessage)
 	OO_CHECK_EVAL("console.consoleMessage('general', 'plain')", "undefined");
 	OO_CHECK_EVAL("console.consoleMessage('only')", "undefined");
 	OO_CHECK_EVAL("console.consoleMessage()", "undefined");
-	OO_CHECK(sMonitor.lines == (std::vector<std::string>{ "error|hello|1,3", "general|plain|0,0", "command-result|only|0,0" }));
-	OO_CHECK(sWarnings.size() == 1);
+	EXPECT_TRUE(sMonitor.lines == (std::vector<std::string>{ "error|hello|1,3", "general|plain|0,0", "command-result|only|0,0" }));
+	EXPECT_TRUE(sWarnings.size() == 1);
 
 	// Not the console: an internal error. (It names the native by its C++ signature, a QuickJS
 	// native's since the engine is QuickJS-ng's own.)
@@ -697,7 +707,7 @@ OO_TEST(consoleMessage)
 
 // clearConsole(), writeMemoryStats(), writeJSMemoryStats() and writeLogMarker() reach the monitor
 // and the log.
-OO_TEST(theMonitorsActions)
+TEST(OOJSConsole, theMonitorsActions)
 {
 	SetUpContext();
 	sMonitor = MonitorRecord();
@@ -705,8 +715,8 @@ OO_TEST(theMonitorsActions)
 	OO_CHECK_EVAL("console.writeMemoryStats()", "undefined");
 	OO_CHECK_EVAL("console.writeJSMemoryStats()", "undefined");
 	OO_CHECK_EVAL("console.writeLogMarker()", "undefined");
-	OO_CHECK(sMonitor.clears == 1 && sMonitor.memoryDumps == 1 && sMonitor.jsMemoryDumps == 1);
-	OO_CHECK(sLogMarkers == 1);
+	EXPECT_TRUE(sMonitor.clears == 1 && sMonitor.memoryDumps == 1 && sMonitor.jsMemoryDumps == 1);
+	EXPECT_TRUE(sLogMarkers == 1);
 #if defined(__GNUC__) && !defined(__clang__)
 	OO_CHECK_EVAL("console.clearConsole.call({})", "threw: Expected OODebugMonitor, got (null) in JSValue ConsoleClearConsole(JSContext*, JSValue, int, JSValue*). This is an internal error, please report it.");
 #else
@@ -717,13 +727,13 @@ OO_TEST(theMonitorsActions)
 
 // The read-write flags: the monitor's dropped-packet flag, the engine's error flags, the
 // universe's FPS display and detail level, the context's strict option and the debug flags.
-OO_TEST(theFlags)
+TEST(OOJSConsole, theFlags)
 {
 	SetUpContext();
 	sMonitor = MonitorRecord();
 	OO_CHECK_EVAL("console.ignoreDroppedPackets", "false");
 	OO_CHECK_EVAL("console.ignoreDroppedPackets = true", "true");
-	OO_CHECK(sMonitor.ignoresDroppedPackets);
+	EXPECT_TRUE(sMonitor.ignoresDroppedPackets);
 	OO_CHECK_EVAL("console.ignoreDroppedPackets", "true");
 
 	OO_CHECK_EVAL("console.__showErrorLocations = true", "true");
@@ -746,7 +756,7 @@ OO_TEST(theFlags)
 
 #ifndef NDEBUG
 	OO_CHECK_EVAL("console.debugFlags = 5", "5");
-	OO_CHECK(gDebugFlags == 5);
+	EXPECT_TRUE(gDebugFlags == 5);
 	OO_CHECK_EVAL("console.debugFlags", "5");
 #endif
 
@@ -755,7 +765,7 @@ OO_TEST(theFlags)
 
 
 // The OpenGL answers, from the extension manager.
-OO_TEST(theOpenGLAnswers)
+TEST(OOJSConsole, theOpenGLAnswers)
 {
 	OO_CHECK_EVAL("console.maximumDetailLevel", "DETAIL_3");
 	OO_CHECK_EVAL("console.glVendorString", "Test Vendor");
@@ -766,19 +776,19 @@ OO_TEST(theOpenGLAnswers)
 
 
 // inspectEntity() asks an entity that can be inspected to do so; other values do nothing.
-OO_TEST(inspectEntity)
+TEST(OOJSConsole, inspectEntity)
 {
 	SetUpContext();
 	sInspections = 0;
 	OO_CHECK_EVAL("console.inspectEntity(true)", "undefined");
 	OO_CHECK_EVAL("console.inspectEntity(false)", "undefined");
 	OO_CHECK_EVAL("console.inspectEntity(42)", "undefined");
-	OO_CHECK(sInspections == 1);
+	EXPECT_TRUE(sInspections == 1);
 }
 
 
 // The rest: the script stack, executable JavaScript, the log's message classes, garbage collection.
-OO_TEST(theOtherMethods)
+TEST(OOJSConsole, theOtherMethods)
 {
 	OO_CHECK_EVAL("console.scriptStack().length", "0");
 	OO_CHECK_EVAL("console.isExecutableJavaScript(this, '1 + 1')", "true");
@@ -798,7 +808,7 @@ OO_TEST(theOtherMethods)
 
 // profile(), getProfile() and trace() run a function under the engine's profiler (this file links
 // the real one), with "this" the given object or the console's script.
-OO_TEST(profiling)
+TEST(OOJSConsole, profiling)
 {
 	OO_CHECK_EVAL("console.trace(function () { return 7; }, {})", "7");
 	OO_CHECK_EVAL("console.trace(function () { return typeof this; })", "object");
@@ -806,6 +816,3 @@ OO_TEST(profiling)
 	OO_CHECK_EVAL("console.getProfile(function () {})", "null");	// the profile's property list, which this file's OOJSValueFromPList stand-in gives as null for a dictionary
 	OO_CHECK_EVAL("console.profile(42)", "threw: bad arguments: Console.profile (1): ; expected function");
 }
-
-
-OO_TEST_MAIN()

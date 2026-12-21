@@ -30,6 +30,8 @@ MA 02110-1301, USA.
 #endif
 #include <memory>
 #include <new>
+#include <optional>
+#include <string>
 
 #include "OOJavaScriptEngine.h"
 
@@ -155,42 +157,43 @@ void InitOOJSQuaternion(JSContext* context, JSValueConst global) {
 }
 
 JSValue JSQuaternionWithQuaternion(JSContext* context, Quaternion quaternion) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   // The object's private data, deleted by the class finaliser.
   std::unique_ptr<Quaternion> priv(new (std::nothrow) Quaternion(quaternion));
-  if (EXPECT_NOT(priv == nullptr)) return JS_ThrowOutOfMemory(context);
+  if (priv == nullptr) [[unlikely]]
+    return JS_ThrowOutOfMemory(context);
 
   JSValue result = JS_NewObjectClass(context, sQuaternionClassID);
-  if (EXPECT_NOT(JS_IsException(result))) return result;
+  if (JS_IsException(result)) [[unlikely]]
+    return result;
   JS_SetOpaque(result, priv.release());
 
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 bool QuaternionToJSValue(JSContext* context, Quaternion quaternion,
                          JSValue* outValue) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   JSValue object = JSQuaternionWithQuaternion(context, quaternion);
-  if (EXPECT_NOT(JS_IsException(object))) {
+  if (JS_IsException(object)) [[unlikely]] {
     *outValue = JS_UNDEFINED;
     return false;
   }
 
   *outValue = object;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
-bool JSValueToQuaternion(JSContext* context, JSValueConst value,
-                         Quaternion* outQuaternion) {
-  if (EXPECT_NOT(!JS_IsObject(value))) return false;
+std::optional<Quaternion> JSValueToQuaternion(JSContext* context,
+                                              JSValueConst value) {
+  if (!JS_IsObject(value)) [[unlikely]]
+    return std::nullopt;
 
-  return JSObjectGetQuaternion(context, value, outQuaternion);
+  Quaternion quaternion;
+  if (!JSObjectGetQuaternion(context, value, &quaternion)) return std::nullopt;
+  return quaternion;
 }
 
 static bool GetArrayElementNumber(JSContext* context, JSValueConst array,
@@ -204,43 +207,43 @@ static bool GetArrayElementNumber(JSContext* context, JSValueConst array,
 
 bool JSObjectGetQuaternion(JSContext* context, JSValueConst quaternionObj,
                            Quaternion* outQuaternion) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion* priv = nullptr;
   int64_t arrayLength;
   double dVal;
 
   // quaternionObj can legitimately be null or a primitive.
-  if (EXPECT_NOT(!JS_IsObject(quaternionObj))) {
+  if (!JS_IsObject(quaternionObj)) [[unlikely]] {
     return false;
   }
 
   // If this is a (JS) Quaternion...
   priv =
       static_cast<Quaternion*>(JS_GetOpaque(quaternionObj, sQuaternionClassID));
-  if (EXPECT(priv != nullptr)) {
+  if (priv != nullptr) [[likely]] {
     *outQuaternion = *priv;
     return true;
   }
 
   // If it's an array...
-  if (EXPECT(JS_IsArray(quaternionObj))) {
+  if (JS_IsArray(quaternionObj)) [[likely]] {
     // ...and it has exactly four elements...
     if (JS_GetLength(context, quaternionObj, &arrayLength) == 0 &&
         arrayLength == 4) {
       // ...use the four numbers as [w, x, y, z]
       if (!GetArrayElementNumber(context, quaternionObj, 0, &dVal))
         return false;
-      outQuaternion->w = dVal;
+      outQuaternion->w = static_cast<oo::Scalar>(dVal);
       if (!GetArrayElementNumber(context, quaternionObj, 1, &dVal))
         return false;
-      outQuaternion->x = dVal;
+      outQuaternion->x = static_cast<oo::Scalar>(dVal);
       if (!GetArrayElementNumber(context, quaternionObj, 2, &dVal))
         return false;
-      outQuaternion->y = dVal;
+      outQuaternion->y = static_cast<oo::Scalar>(dVal);
       if (!GetArrayElementNumber(context, quaternionObj, 3, &dVal))
         return false;
-      outQuaternion->z = dVal;
+      outQuaternion->z = static_cast<oo::Scalar>(dVal);
 
       return true;
     }
@@ -249,8 +252,8 @@ bool JSObjectGetQuaternion(JSContext* context, JSValueConst quaternionObj,
 #if !OOJS_POC_HARNESS
   // If it's an entity, use its orientation.
   if (OOJSIsMemberOfSubclass(context, quaternionObj, JSEntityClassID())) {
-    *outQuaternion = OOJSEntityOrientationOfJSObject(
-        context, quaternionObj);  // the C++ entity's
+    // the C++ entity's
+    *outQuaternion = OOJSEntityOrientationOfJSObject(context, quaternionObj);
     return true;
   }
 #endif
@@ -269,14 +272,12 @@ bool JSObjectGetQuaternion(JSContext* context, JSValueConst quaternionObj,
   }
 
   return false;
-
-  OOJS_PROFILE_EXIT
 }
 
 static bool GetThisQuaternion(JSContext* context, JSValueConst quaternionObj,
                               Quaternion* outQuaternion,
                               const std::string& method) {
-  if (EXPECT(JSObjectGetQuaternion(context, quaternionObj, outQuaternion)))
+  if (JSObjectGetQuaternion(context, quaternionObj, outQuaternion)) [[likely]]
     return true;
 
   OOJSReportBadArguments(context, "Quaternion", method, 1, &quaternionObj,
@@ -284,16 +285,17 @@ static bool GetThisQuaternion(JSContext* context, JSValueConst quaternionObj,
   return false;
 }
 
-bool JSQuaternionSetQuaternion(JSContext* context, JSValueConst quaternionObj,
+bool JSQuaternionSetQuaternion(JSContext* /*context*/,
+                               JSValueConst quaternionObj,
                                Quaternion quaternion) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion* priv = nullptr;
 
   priv =
       static_cast<Quaternion*>(JS_GetOpaque(quaternionObj, sQuaternionClassID));
-  if (priv != nullptr)  // If this is a (JS) Quaternion...
-  {
+  if (priv != nullptr) {
+    // If this is a (JS) Quaternion...
     *priv = quaternion;
     return true;
   }
@@ -304,18 +306,17 @@ bool JSQuaternionSetQuaternion(JSContext* context, JSValueConst quaternionObj,
   }
 
   return false;
-
-  OOJS_PROFILE_EXIT
 }
 
 static bool QuaternionFromArgumentListNoErrorInternal(
     JSContext* context, int argc, JSValueConst* argv, Quaternion* outQuaternion,
     int* outConsumed, bool permitNumberList) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   double w, x, y, z;
 
-  if (EXPECT_NOT(argc == 0)) return false;
+  if (argc == 0) [[unlikely]]
+    return false;
   assert(argv != nullptr && outQuaternion != nullptr);
 
   if (outConsumed != nullptr) *outConsumed = 0;
@@ -331,25 +332,26 @@ static bool QuaternionFromArgumentListNoErrorInternal(
   if (!permitNumberList) return false;
 
   // As a special case for QuaternionConstruct(), look for four numbers.
-  if (EXPECT_NOT(argc < 4)) return false;
+  if (argc < 4) [[unlikely]]
+    return false;
 
   // Given a string, JS_ToFloat64() succeeds but provides a NaN number.
-  if (EXPECT_NOT(JS_ToFloat64(context, &w, argv[0]) < 0 || isnan(w)))
+  if (JS_ToFloat64(context, &w, argv[0]) < 0 || isnan(w)) [[unlikely]]
     return false;
-  if (EXPECT_NOT(JS_ToFloat64(context, &x, argv[1]) < 0 || isnan(x)))
+  if (JS_ToFloat64(context, &x, argv[1]) < 0 || isnan(x)) [[unlikely]]
     return false;
-  if (EXPECT_NOT(JS_ToFloat64(context, &y, argv[2]) < 0 || isnan(y)))
+  if (JS_ToFloat64(context, &y, argv[2]) < 0 || isnan(y)) [[unlikely]]
     return false;
-  if (EXPECT_NOT(JS_ToFloat64(context, &z, argv[3]) < 0 || isnan(z)))
+  if (JS_ToFloat64(context, &z, argv[3]) < 0 || isnan(z)) [[unlikely]]
     return false;
 
   // We got our four numbers.
-  *outQuaternion = make_quaternion(w, x, y, z);
+  *outQuaternion =
+      make_quaternion(static_cast<oo::Scalar>(w), static_cast<oo::Scalar>(x),
+                      static_cast<oo::Scalar>(y), static_cast<oo::Scalar>(z));
   if (outConsumed != nullptr) *outConsumed = 4;
 
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // EMMSTRAN: remove outConsumed, since it can only be 1 except in failure
@@ -361,9 +363,9 @@ bool QuaternionFromArgumentList(JSContext* context,
                                 JSValueConst* argv, Quaternion* outQuaternion,
                                 int* outConsumed) {
   if (QuaternionFromArgumentListNoErrorInternal(
-          context, argc, argv, outQuaternion, outConsumed, false))
+          context, argc, argv, outQuaternion, outConsumed, false)) {
     return true;
-  else {
+  } else {
     OOJSReportBadArguments(context, scriptClass, function, argc, argv,
                            "Could not construct quaternion from parameters",
                            "Quaternion, Entity or four numbers");
@@ -383,12 +385,12 @@ bool QuaternionFromArgumentListNoError(JSContext* context, int argc,
 
 static JSValue QuaternionGetProperty(JSContext* context, JSValueConst thisObj,
                                      int magic) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion quaternion;
   GLfloat fValue;  // Single precision, as in the SpiderMonkey version.
 
-  if (EXPECT_NOT(!JSObjectGetQuaternion(context, thisObj, &quaternion)))
+  if (!JSObjectGetQuaternion(context, thisObj, &quaternion)) [[unlikely]]
     return JS_UNDEFINED;
 
   switch (static_cast<QuaternionProperty>(magic)) {
@@ -417,20 +419,18 @@ static JSValue QuaternionGetProperty(JSContext* context, JSValueConst thisObj,
   }
 
   return JS_NewFloat64(context, fValue);
-
-  OOJS_PROFILE_EXIT
 }
 
 static JSValue QuaternionSetProperty(JSContext* context, JSValueConst thisObj,
                                      JSValueConst value, int magic) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion quaternion;
   double dval;
 
-  if (EXPECT_NOT(!JSObjectGetQuaternion(context, thisObj, &quaternion)))
+  if (!JSObjectGetQuaternion(context, thisObj, &quaternion)) [[unlikely]]
     return JS_UNDEFINED;
-  if (EXPECT_NOT(JS_ToFloat64(context, &dval, value) < 0)) {
+  if (JS_ToFloat64(context, &dval, value) < 0) [[unlikely]] {
     JS_FreeValue(context, JS_GetException(context));
     OOJSReportBadPropertyValue(context, thisObj, magic, sQuaternionProperties,
                                OOJS_COUNT(sQuaternionProperties), value);
@@ -440,19 +440,19 @@ static JSValue QuaternionSetProperty(JSContext* context, JSValueConst thisObj,
   switch (static_cast<QuaternionProperty>(magic)) {
     using enum QuaternionProperty;
     case kW:
-      quaternion.w = dval;
+      quaternion.w = static_cast<oo::Scalar>(dval);
       break;
 
     case kX:
-      quaternion.x = dval;
+      quaternion.x = static_cast<oo::Scalar>(dval);
       break;
 
     case kY:
-      quaternion.y = dval;
+      quaternion.y = static_cast<oo::Scalar>(dval);
       break;
 
     case kZ:
-      quaternion.z = dval;
+      quaternion.z = static_cast<oo::Scalar>(dval);
       break;
 
     default:
@@ -464,27 +464,24 @@ static JSValue QuaternionSetProperty(JSContext* context, JSValueConst thisObj,
 
   JSQuaternionSetQuaternion(context, thisObj, quaternion);
   return JS_UNDEFINED;
-
-  OOJS_PROFILE_EXIT
 }
 
-static void QuaternionFinalize(JSRuntime* runtime, JSValueConst thisObj) {
-  OOJS_PROFILE_ENTER
+static void QuaternionFinalize(JSRuntime* /*runtime*/, JSValueConst thisObj) {
+  OOJS_PROFILE_SCOPE();
 
   delete static_cast<Quaternion*>(JS_GetOpaque(thisObj, sQuaternionClassID));
-
-  OOJS_PROFILE_EXIT_VOID
 }
 
-static JSValue QuaternionConstruct(JSContext* context, JSValueConst newTarget,
-                                   int argc, JSValueConst* argv) {
-  OOJS_PROFILE_ENTER
+static JSValue QuaternionConstruct(JSContext* context,
+                                   JSValueConst /*newTarget*/, int argc,
+                                   JSValueConst* argv) {
+  OOJS_PROFILE_SCOPE();
 
   Quaternion quaternion = kIdentityQuaternion;
 
   if (argc != 0) {
-    if (EXPECT_NOT(!QuaternionFromArgumentListNoErrorInternal(
-            context, argc, argv, &quaternion, nullptr, true))) {
+    if (!QuaternionFromArgumentListNoErrorInternal(
+            context, argc, argv, &quaternion, nullptr, true)) [[unlikely]] {
       OOJSReportBadArguments(context, std::nullopt, std::nullopt, argc, argv,
                              "Could not construct quaternion from parameters",
                              "Quaternion, Entity or array of four numbers");
@@ -493,19 +490,18 @@ static JSValue QuaternionConstruct(JSContext* context, JSValueConst newTarget,
   }
 
   return JSQuaternionWithQuaternion(context, quaternion);
-
-  OOJS_PROFILE_EXIT
 }
 
 // *** Methods ***
 
 // toString() : String
-static JSValue QuaternionToString(OOJS_NATIVE_ARGS) {
+static JSValue QuaternionToString(JSContext* context, JSValueConst oojsThis,
+                                  int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   Quaternion thisq;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &thisq, "toString")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &thisq, "toString")) [[unlikely]]
     return JS_EXCEPTION;
 
   OOJS_RETURN_PLIST(oo::PList(QuaternionDescription(thisq)));
@@ -514,12 +510,13 @@ static JSValue QuaternionToString(OOJS_NATIVE_ARGS) {
 }
 
 // toSource() : String
-static JSValue QuaternionToSource(OOJS_NATIVE_ARGS) {
+static JSValue QuaternionToSource(JSContext* context, JSValueConst oojsThis,
+                                  int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   Quaternion thisq;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &thisq, "toSource")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &thisq, "toSource")) [[unlikely]]
     return JS_EXCEPTION;
 
   OOJS_RETURN_PLIST(oo::PList(std::format("Quaternion({:g}, {:g}, {:g}, {:g})",
@@ -530,46 +527,42 @@ static JSValue QuaternionToSource(OOJS_NATIVE_ARGS) {
 
 // multiply(q : quaternionExpression) : Quaternion
 static JSValue QuaternionMultiply(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion thisq, thatq, result;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &thisq, "multiply")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &thisq, "multiply")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!QuaternionFromArgumentList(context, "Quaternion", "multiply",
-                                             argc, OOJS_ARGV, &thatq, nullptr)))
+  if (!QuaternionFromArgumentList(context, "Quaternion", "multiply", argc,
+                                  OOJS_ARGV, &thatq, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = quaternion_multiply(thisq, thatq);
 
   OOJS_RETURN_QUATERNION(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // dot(q : quaternionExpression) : Number
 static JSValue QuaternionDot(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion thisq, thatq;
-  OOScalar result;
+  oo::Scalar result;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &thisq, "dot")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &thisq, "dot")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!QuaternionFromArgumentList(context, "Quaternion", "dot", argc,
-                                             OOJS_ARGV, &thatq, nullptr)))
+  if (!QuaternionFromArgumentList(context, "Quaternion", "dot", argc, OOJS_ARGV,
+                                  &thatq, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = quaternion_dot_product(thisq, thatq);
 
   OOJS_RETURN_DOUBLE(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // rotate(axis : vectorExpression, angle : Number) : Quaternion
 static JSValue QuaternionRotate(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion thisq;
   HPVector axis;
@@ -577,182 +570,174 @@ static JSValue QuaternionRotate(OOJS_NATIVE_ARGS) {
   int consumed;
   JSValueConst* argv = OOJS_ARGV;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &thisq, "rotate")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &thisq, "rotate")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Quaternion", "rotate", argc,
-                                         argv, &axis, &consumed)))
+  if (!VectorFromArgumentList(context, "Quaternion", "rotate", argc, argv,
+                              &axis, &consumed)) [[unlikely]]
     return JS_EXCEPTION;
 
   argv += consumed;
   argc -= consumed;
   if (argc > 0) {
-    if (EXPECT_NOT(!OOJSArgumentListGetNumber(context, "Quaternion", "rotate",
-                                              argc, argv, &angle, nullptr)))
+    if (!OOJSArgumentListGetNumber(context, "Quaternion", "rotate", argc, argv,
+                                   &angle, nullptr)) [[unlikely]]
       return JS_EXCEPTION;
-    quaternion_rotate_about_axis(&thisq, HPVectorToVector(axis), angle);
+    quaternion_rotate_about_axis(&thisq, HPVectorToVector(axis),
+                                 static_cast<oo::Scalar>(angle));
   }
   // Else no angle specified, so don't rotate and pass value through unchanged.
 
   OOJS_RETURN_QUATERNION(thisq);
-
-  OOJS_PROFILE_EXIT
 }
 
 // rotateX(angle : Number) : Quaternion
 static JSValue QuaternionRotateX(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion quat;
   double angle;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &quat, "rotateX")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &quat, "rotateX")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!OOJSArgumentListGetNumber(context, "Quaternion", "rotateX",
-                                            argc, OOJS_ARGV, &angle, nullptr)))
+  if (!OOJSArgumentListGetNumber(context, "Quaternion", "rotateX", argc,
+                                 OOJS_ARGV, &angle, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
-  quaternion_rotate_about_x(&quat, angle);
+  quaternion_rotate_about_x(&quat, static_cast<oo::Scalar>(angle));
 
   OOJS_RETURN_QUATERNION(quat);
-
-  OOJS_PROFILE_EXIT
 }
 
 // rotateY(angle : Number) : Quaternion
 static JSValue QuaternionRotateY(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion quat;
   double angle;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &quat, "rotateY")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &quat, "rotateY")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!OOJSArgumentListGetNumber(context, "Quaternion", "rotateY",
-                                            argc, OOJS_ARGV, &angle, nullptr)))
+  if (!OOJSArgumentListGetNumber(context, "Quaternion", "rotateY", argc,
+                                 OOJS_ARGV, &angle, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
-  quaternion_rotate_about_y(&quat, angle);
+  quaternion_rotate_about_y(&quat, static_cast<oo::Scalar>(angle));
 
   OOJS_RETURN_QUATERNION(quat);
-
-  OOJS_PROFILE_EXIT
 }
 
 // rotateZ(angle : Number) : Quaternion
 static JSValue QuaternionRotateZ(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   Quaternion quat;
   double angle;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &quat, "rotateZ")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &quat, "rotateZ")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!OOJSArgumentListGetNumber(context, "Quaternion", "rotateZ",
-                                            argc, OOJS_ARGV, &angle, nullptr)))
+  if (!OOJSArgumentListGetNumber(context, "Quaternion", "rotateZ", argc,
+                                 OOJS_ARGV, &angle, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
-  quaternion_rotate_about_z(&quat, angle);
+  quaternion_rotate_about_z(&quat, static_cast<oo::Scalar>(angle));
 
   OOJS_RETURN_QUATERNION(quat);
-
-  OOJS_PROFILE_EXIT
 }
 
 // normalize() : Quaternion
-static JSValue QuaternionNormalize(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue QuaternionNormalize(JSContext* context, JSValueConst oojsThis,
+                                   int /*argc*/, JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   Quaternion quat;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &quat, "normalize")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &quat, "normalize")) [[unlikely]]
     return JS_EXCEPTION;
 
   quaternion_normalize(&quat);
 
   OOJS_RETURN_QUATERNION(quat);
-
-  OOJS_PROFILE_EXIT
 }
 
 // conjugate() : Quaternion
-static JSValue QuaternionConjugate(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue QuaternionConjugate(JSContext* context, JSValueConst oojsThis,
+                                   int /*argc*/, JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   Quaternion quat, result;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &quat, "conjugate")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &quat, "conjugate")) [[unlikely]]
     return JS_EXCEPTION;
 
   result = quaternion_conjugate(quat);
 
   OOJS_RETURN_QUATERNION(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // vectorForward() : Vector
-static JSValue QuaternionVectorForward(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue QuaternionVectorForward(JSContext* context,
+                                       JSValueConst oojsThis, int /*argc*/,
+                                       JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   Quaternion thisq;
   Vector result;
 
-  if (EXPECT_NOT(
-          !GetThisQuaternion(context, OOJS_THIS, &thisq, "vectorForward")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &thisq, "vectorForward"))
+      [[unlikely]]
     return JS_EXCEPTION;
 
   result = vector_forward_from_quaternion(thisq);
 
   OOJS_RETURN_VECTOR(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // vectorUp() : Vector
-static JSValue QuaternionVectorUp(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue QuaternionVectorUp(JSContext* context, JSValueConst oojsThis,
+                                  int /*argc*/, JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   Quaternion thisq;
   Vector result;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &thisq, "vectorUp")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &thisq, "vectorUp")) [[unlikely]]
     return JS_EXCEPTION;
 
   result = vector_up_from_quaternion(thisq);
 
   OOJS_RETURN_VECTOR(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // vectorRight() : Vector
-static JSValue QuaternionVectorRight(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue QuaternionVectorRight(JSContext* context, JSValueConst oojsThis,
+                                     int /*argc*/, JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   Quaternion thisq;
   Vector result;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &thisq, "vectorRight")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &thisq, "vectorRight"))
+      [[unlikely]]
     return JS_EXCEPTION;
 
   result = vector_right_from_quaternion(thisq);
 
   OOJS_RETURN_VECTOR(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // toArray() : Array
-static JSValue QuaternionToArray(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue QuaternionToArray(JSContext* context, JSValueConst oojsThis,
+                                 int /*argc*/, JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   Quaternion thisq;
 
-  if (EXPECT_NOT(!GetThisQuaternion(context, OOJS_THIS, &thisq, "toArray")))
+  if (!GetThisQuaternion(context, OOJS_THIS, &thisq, "toArray")) [[unlikely]]
     return JS_EXCEPTION;
 
   JSValue result = JS_NewArray(context);
-  if (EXPECT_NOT(JS_IsException(result))) return result;
+  if (JS_IsException(result)) [[unlikely]]
+    return result;
 
   // JS_SetPropertyUint32() takes ownership of the element values.
   if (JS_SetPropertyUint32(context, result, 0,
@@ -768,17 +753,15 @@ static JSValue QuaternionToArray(OOJS_NATIVE_ARGS) {
   }
 
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 // *** Static methods ***
 
 // random() : Quaternion
-static JSValue QuaternionStaticRandom(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue QuaternionStaticRandom(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int /*argc*/,
+                                      JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
-  OOJS_RETURN_QUATERNION(OORandomQuaternion());
-
-  OOJS_PROFILE_EXIT
+  OOJS_RETURN_QUATERNION(oo::RandomQuaternion());
 }

@@ -2,6 +2,8 @@ project(
     'oolite',
     ['c', 'cpp'],
     meson_version: '>= 1.4.0',
+    # Meson's wraps (QuickJS-ng) live beside the copied third-party code.
+    subproject_dir: 'third_party',
     version: run_command(
         'bash',
         files('ShellScripts/common/get_version.sh'),
@@ -12,14 +14,17 @@ project(
         'optimization=0',
         'debug=true',
         'b_ndebug=true',
-        # Always use the bundled, patched QuickJS-ng (see subprojects/quickjs-ng.wrap):
-        # an unpatched system build breaks OXPs that rely on SpiderMonkey behaviour.
-        'force_fallback_for=quickjs-ng',
+        # Always use the bundled, patched QuickJS-ng (see third_party/quickjs-ng.wrap):
+        # an unpatched system build breaks OXPs that rely on SpiderMonkey behaviour. Google Test
+        # (third_party/gtest.wrap) is always the pinned one too, never a system package.
+        'force_fallback_for=quickjs-ng,gtest,gtest_main',
     ],
 )
 
 host_os = host_machine.system()
 c_family = ['c', 'cpp']
+# cl.exe and clang-cl (the Visual Studio toolchains) take MSVC-style flags.
+msvc_syntax = meson.get_compiler('cpp').get_argument_syntax() == 'msvc'
 
 version_string = meson.project_version()
 cat_cmd = find_program('cat', required: true)
@@ -77,6 +82,17 @@ if get_option('no_shaders')
     add_project_arguments('-DNO_SHADERS=1', language: c_family)
 endif
 
+# Clang source-based coverage of this project's code (./mk.sh build coverage; tests/run.sh coverage
+# merges and reports it). Project arguments, not c_args: subprojects and meson's own compiler checks
+# stay uninstrumented.
+if get_option('source_coverage')
+    if meson.get_compiler('cpp').get_id() != 'clang'
+        error('source_coverage needs Clang (-fprofile-instr-generate -fcoverage-mapping)')
+    endif
+    add_project_arguments('-fprofile-instr-generate', '-fcoverage-mapping', language: c_family)
+    add_project_link_arguments('-fprofile-instr-generate', language: c_family)
+endif
+
 # dependencies, compiler/linker flags and build
 subdir('src')
 
@@ -87,15 +103,17 @@ endif
 # The unit tests are built by every flavour but deployment: they test the live assertion and
 # debug paths, which a deployment build (NDEBUG) compiles out, and upstream's CI builds
 # `./mk.sh build deployment` (since #756), which builds every default target.
-# They are Windows-only for now: they were written and verified on the native Windows toolchain
-# and use its headers and LLP64 types (<process.h>, _putenv_s, <winsock2.h>, long == 32 bits),
-# so the Linux CI flavours build the game without them.
+# Elsewhere they are built only when meson test asks for them (unit_tests_by_default), so the
+# Linux CI flavours build just the game. Tests written against the Windows toolchain's headers and
+# LLP64 types (<process.h>, _putenv_s, <winsock2.h>, long == 32 bits) are left out there: each
+# suite's meson.build lists them with the reason.
+unit_tests_by_default = host_machine.system() == 'windows'
 #
 # deployment_unit_tests builds the oofnd suite under the deployment macros as well, in a separate
 # non-LTO build directory (meson setup with -Ddeployment_unit_tests=true): OOCAssert compiled out
 # under NDEBUG, and with it PlayerEntity's -deferredInit ship set-up, passes every test-flavour
 # suite and breaks the shipped game.
-if host_machine.system() == 'windows'
+if host_machine.system() == 'windows' and not msvc_syntax
     # Tests load the toolchain's libstdc++/libwinpthread, which must win over older copies earlier
     # on PATH (Git for Windows ships mingw64 ones; a missing symbol surfaces as exit 0xc0000139).
     toolchain_bin = import('fs').parent(find_program(meson.get_compiler('cpp').cmd_array()[0]).full_path())
@@ -104,28 +122,50 @@ if host_machine.system() == 'windows'
     add_test_setup('default', env: test_env, is_default: true)
 endif
 
-if (get_option('dev_release') or get_option('deployment_unit_tests')) and host_machine.system() == 'windows'
+# Every C++ test program is written on Google Test (third_party/gtest.wrap). It is fetched and
+# built only where tests are: a deployment build without deployment_unit_tests never needs it.
+oo_tests_built = get_option('dev_release') or get_option('deployment_unit_tests')
+if oo_tests_built
+    # Static, so a test program needs no DLL beside it on Windows.
+    gtest_dep = dependency('gtest', main: false, default_options: ['default_library=static'])
+    # Google Test's own main, for every test program without one.
+    gtest_main_dep = dependency('gtest_main', default_options: ['default_library=static'])
+endif
+
+# Not built by cl.exe: the test files use GNU extensions it lacks (#if inside a macro's arguments in
+# test_thread.cpp, for one), and test files are not edited for a toolchain. clang-cl builds them.
+unit_tests_toolchain = meson.get_compiler('cpp').get_id() != 'msvc'
+if (get_option('dev_release') or get_option('deployment_unit_tests')) and unit_tests_toolchain
     # Unit tests that need no game build (meson test --suite oofnd).
     subdir('tests/unit/oofnd')
 endif
 
-if get_option('dev_release') and host_machine.system() == 'windows'
+# Not under the MSVC ABI (cl.exe or clang-cl): several suites link game objects beside stand-in
+# classes (UniverseStandIn.h, ...), which works where a class's vtable is emitted only with its key
+# function (Itanium ABI) and fails where every constructing unit emits it (lld-link: undefined
+# PlayerEntity::... virtuals in core_test_OOJSPlayer and 14 others).
+if get_option('dev_release') and not msvc_syntax
     # Unit tests of converted game classes, linked from the game's own objects (meson test --suite core).
     subdir('tests/unit/core')
 endif
 
 # The C++ half of the component tier (meson test --suite component): headless programs that
 # start the real game. Built on every platform, by every flavour but deployment, like the unit
-# tests (the Flatpak leg builds a test-flavour tree of its own to run them).
-if get_option('dev_release')
+# tests (the Flatpak leg builds a test-flavour tree of its own to run them). Not under the Visual
+# Studio toolchains: like the unit tests, these files use GNU extensions and are not edited for a
+# toolchain, and no Visual Studio build has run them.
+if get_option('dev_release') and not msvc_syntax
     subdir('tests/component')
 endif
 
 # tools/icosmesh generates src/Core/OOPlanetData.{cpp,h}. Plain C++, so on every platform.
 subdir('tools/icosmesh')
 
-# Source checks (meson test --suite headers). Windows-only like the unit tests above.
-if get_option('dev_release') and host_machine.system() == 'windows'
+# tools/plist2json5 converts property lists to JSON5 and checks the result. Plain C++, every platform.
+subdir('tools/plist2json5')
+
+# Source checks (meson test --suite headers).
+if get_option('dev_release')
     # Debug-monitor code is guarded by OO_DEBUG_MONITOR_ENABLED, not NDEBUG: the deployment flavour
     # defines both, and no test flavour notices a guard left on NDEBUG.
     test('debug_monitor_guards', find_program('python3'),

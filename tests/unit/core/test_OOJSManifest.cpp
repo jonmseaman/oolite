@@ -19,11 +19,13 @@
    native's exception. Run: tests/run.sh unit
 */
 
-#include "OOCommodities.h"
-#include "OOCommodityMarket.h"
-#include "OOStringExpander.h"
+#include <gtest/gtest.h>
+
+#include "Commodities.h"
+#include "CommodityMarket.h"
+#include "StringExpander.h"
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
 
@@ -44,15 +46,15 @@ class PlayerEntity
 {
 public:
 	oo::PList cargoListForScripting();
-	OOCargoQuantity cargoQuantityForType(const std::string &type);
-	OOCargoQuantity setCargoQuantityForType(const std::string &type, OOCargoQuantity amount);
+	oo::CargoQuantity cargoQuantityForType(const std::string &type);
+	oo::CargoQuantity setCargoQuantityForType(const std::string &type, oo::CargoQuantity amount);
 	std::optional<std::string> getSpecialCargo();
-	::OOCommodityMarket * getShipCommodityData();
+	::oo::CommodityMarket * getShipCommodityData();
 	::OOScript * commodityScriptNamed(const std::optional<std::string> &scriptName);
 
-	std::map<std::string, OOCargoQuantity> _cargo;
+	std::map<std::string, oo::CargoQuantity> _cargo;
 	std::optional<std::string> _specialCargo;
-	std::shared_ptr<OOCommodityMarket> _shipCommodityData;
+	std::shared_ptr<oo::CommodityMarket> _shipCommodityData;
 	int _sets = {};
 	bool _throwCxx = {};
 };
@@ -62,17 +64,17 @@ public:
 class Universe
 {
 public:
-	std::shared_ptr<OOCommodities> _commodities;
-	std::shared_ptr<OOCommodityMarket> _market;
+	std::shared_ptr<oo::Commodities> _commodities;
+	std::shared_ptr<oo::CommodityMarket> _market;
 
-	::OOCommodities *getCommodities();
-	::OOCommodityMarket *getCommodityMarket();
-	OOSystemID currentSystemID();
+	::oo::Commodities *getCommodities();
+	::oo::CommodityMarket *getCommodityMarket();
+	oo::SystemID currentSystemID();
 };
 
-::OOCommodities *Universe::getCommodities()	{ return _commodities.get(); }
-::OOCommodityMarket *Universe::getCommodityMarket()	{ return _market.get(); }
-OOSystemID Universe::currentSystemID()	{ return 7; }
+::oo::Commodities *Universe::getCommodities()	{ return _commodities.get(); }
+::oo::CommodityMarket *Universe::getCommodityMarket()	{ return _market.get(); }
+oo::SystemID Universe::currentSystemID()	{ return 7; }
 
 #include "ResourceManager.h"
 
@@ -84,7 +86,7 @@ class StationEntity
 public:
 	oo::PList getMarketDefinition();
 	std::optional<std::string> getMarketScriptName();
-	OOCargoQuantity getMarketCapacity();
+	oo::CargoQuantity getMarketCapacity();
 	bool getMarketMonitored();
 };
 
@@ -92,7 +94,6 @@ public:
 #include "OOJSManifest.h"
 #include "OOJSEngineCore.h"
 
-#include "oo_test.hpp"
 
 #include <cmath>
 #include <cstdarg>
@@ -135,20 +136,20 @@ oo::PList PlayerEntity::cargoListForScripting()
 	}
 	return oo::PList(std::move(list));
 }
-OOCargoQuantity PlayerEntity::cargoQuantityForType(const std::string &type)
+oo::CargoQuantity PlayerEntity::cargoQuantityForType(const std::string &type)
 {
-	if (type == "furs")  OORaiseException(OOInvalidArgumentException, "cargo %s", "boom");
+	if (type == "furs")  oo::RaiseException(oo::InvalidArgumentException, "cargo %s", "boom");
 	if (type == "gems" && _throwCxx)  throw std::runtime_error("cxx boom");
 	return _cargo[type];
 }
-OOCargoQuantity PlayerEntity::setCargoQuantityForType(const std::string &type, OOCargoQuantity amount)
+oo::CargoQuantity PlayerEntity::setCargoQuantityForType(const std::string &type, oo::CargoQuantity amount)
 {
 	_sets++;
 	_cargo[type] = amount;
 	return amount;
 }
 std::optional<std::string> PlayerEntity::getSpecialCargo()  { return _specialCargo; }
-::OOCommodityMarket * PlayerEntity::getShipCommodityData()  { return _shipCommodityData.get(); }
+::oo::CommodityMarket * PlayerEntity::getShipCommodityData()  { return _shipCommodityData.get(); }
 ::OOScript * PlayerEntity::commodityScriptNamed(const std::optional<std::string> &script)  { (void)script; return nullptr; }
 
 
@@ -156,7 +157,7 @@ std::optional<std::string> PlayerEntity::getSpecialCargo()  { return _specialCar
 
 // ResourceManager: C++ definitions of the statics the code under test calls,
 // with the Objective-C stand-in's answers.
-oo::PList ResourceManager::dictionaryFromFilesNamed(const std::string &fileName, const std::optional<std::string> &folderName, OOResourceMergeMode mergeMode, bool useCache)
+oo::PList ResourceManager::dictionaryFromFilesNamed(const std::string &fileName, const std::optional<std::string> &folderName, oo::ResourceMergeMode mergeMode, bool useCache)
 {
 	(void)fileName; (void)folderName; (void)mergeMode; (void)useCache;
 	return TradeGoods();
@@ -166,21 +167,26 @@ oo::PList ResourceManager::dictionaryFromFilesNamed(const std::string &fileName,
 
 oo::PList StationEntity::getMarketDefinition()					{ std::abort(); }
 std::optional<std::string> StationEntity::getMarketScriptName()	{ std::abort(); }
-OOCargoQuantity StationEntity::getMarketCapacity()				{ std::abort(); }
+oo::CargoQuantity StationEntity::getMarketCapacity()				{ std::abort(); }
 bool StationEntity::getMarketMonitored()						{ std::abort(); }
 
 
 
 // The expander: "<string>".
-std::optional<std::string> OOExpandDescriptionString(Random_Seed, const std::string &string, const oo::PList &, const oo::PList &, const std::optional<std::string> &, OOExpandOptions)
+namespace oo {
+
+std::optional<std::string> ExpandDescriptionString(Random_Seed, const std::string &string, const oo::PList &, const oo::PList &, const std::optional<std::string> &, ExpandOptions)
 {
 	return "<" + string + ">";
 }
 
-Random_Seed OOStringExpanderDefaultRandomSeed(void)
+Random_Seed StringExpanderDefaultRandomSeed(void)
 {
 	return Random_Seed{};
 }
+
+}  // namespace oo
+
 
 
 // MARK: What the rest of the engine provides ------------------------------------------------------
@@ -419,7 +425,7 @@ void SetUpContext()
 	gSharedUniverse = sUniverse;
 	sPlayer = new PlayerEntity;
 	gOOPlayer = sPlayer;
-	sUniverse->_commodities = oo::makeShared<OOCommodities>();
+	sUniverse->_commodities = oo::makeShared<oo::Commodities>();
 	sUniverse->_market = sUniverse->_commodities->generateBlankMarket();
 	sPlayer->_shipCommodityData = sUniverse->_commodities->generateManifestForPlayer();
 	sPlayer->_cargo["food"] = 3;
@@ -455,14 +461,14 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSManifest, registration)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("typeof Manifest", "function");
@@ -475,7 +481,7 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(quantities)
+TEST(OOJSManifest, quantities)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("JSON.stringify(manifest.list)", "[{\"commodity\":\"food\",\"quantity\":3},{\"commodity\":\"gems\",\"quantity\":12}]");
@@ -490,20 +496,20 @@ OO_TEST(quantities)
 	// (upstream #768 throws where the error was reported and the assignment ignored).
 	OO_CHECK_EVAL("(function () { manifest.food = 'x'; return 'set'; })()", "threw: Cannot set property food of instance of Manifest to invalid value x.");
 	OO_CHECK_EVAL("manifest.food", "5");
-	OO_CHECK_EQ(sPlayer->_sets, 3);
+	EXPECT_EQ(sPlayer->_sets, 3);
 	OO_CHECK_EVAL("(function () { manifest.food = 9; delete manifest.food; return 'deleted'; })()", "threw: Cannot set property food of instance of Manifest to invalid value undefined.");
 	OO_CHECK_EVAL("manifest.food", "9");
-	OO_CHECK_EQ(sPlayer->_sets, 4);
+	EXPECT_EQ(sPlayer->_sets, 4);
 	// Any other name is set on the player as it is, commodity or not, and kept on the object.
 	OO_CHECK_EVAL("(function () { manifest.unobtainium = 3; return manifest.unobtainium; })()", "3");
-	OO_CHECK_EQ(sPlayer->_sets, 5);
-	OO_CHECK_EQ(sPlayer->_cargo["unobtainium"], 3u);
+	EXPECT_EQ(sPlayer->_sets, 5);
+	EXPECT_EQ(sPlayer->_cargo["unobtainium"], 3u);
 	sPlayer->_cargo.erase("unobtainium");
 	sPlayer->_cargo["food"] = 3;
 }
 
 
-OO_TEST(specialCargo)
+TEST(OOJSManifest, specialCargo)
 {
 	SetUpContext();
 	sPlayer->_specialCargo = std::string("a sealed crate");
@@ -511,16 +517,16 @@ OO_TEST(specialCargo)
 	sPlayer->_sets = 0;
 	// Tonnage cannot change with special cargo; grams and kilograms can.
 	OO_CHECK_EVAL("(function () { manifest.food = 10; return manifest.food; })()", "3");
-	OO_CHECK_EQ(sLastWarning, std::string("PlayerShip.manifest['foo'] - cannot modify cargo tonnage when Special Cargo is in use."));
-	OO_CHECK_EQ(sPlayer->_sets, 0);
+	EXPECT_EQ(sLastWarning, std::string("PlayerShip.manifest['foo'] - cannot modify cargo tonnage when Special Cargo is in use."));
+	EXPECT_EQ(sPlayer->_sets, 0);
 	OO_CHECK_EVAL("(function () { manifest.gems = 20; return manifest.gems; })()", "20");
-	OO_CHECK_EQ(sPlayer->_sets, 1);
+	EXPECT_EQ(sPlayer->_sets, 1);
 	sPlayer->_specialCargo = std::nullopt;
 	sPlayer->_cargo["gems"] = 12;
 }
 
 
-OO_TEST(comments)
+TEST(OOJSManifest, comments)
 {
 	SetUpContext();
 	// The market expands its comments (the expander here gives "<text>").
@@ -532,7 +538,7 @@ OO_TEST(comments)
 	OO_CHECK_EVAL("manifest.shortComment('food')", "<[oolite-commodity-no-short-comment]>");
 	OO_CHECK_EVAL("manifest.setComment('unobtainium', 'x')", "false");
 	OO_CHECK_EVAL("manifest.comment('unobtainium')", "<[oolite-unknown-commodity-name]>");
-	OO_CHECK(sPlayer->_shipCommodityData->commentForGood("food") == std::optional<std::string>("<Edible>"));
+	EXPECT_TRUE(sPlayer->_shipCommodityData->commentForGood("food") == std::optional<std::string>("<Edible>"));
 	OO_CHECK_EVAL("manifest.comment()", "threw: bad arguments: Manifest.comment(0) - / good");
 	OO_CHECK_EVAL("manifest.shortComment(null)", "threw: bad arguments: Manifest.shortComment(1) - / good");
 	OO_CHECK_EVAL("manifest.setComment('food')", "threw: bad arguments: Manifest.setComment(1) - / good and information text");
@@ -540,7 +546,7 @@ OO_TEST(comments)
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSManifest, nativeExceptions)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("manifest.furs", "threw: Native exception: cargo boom");
@@ -548,9 +554,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("manifest.gems", "threw: Native exception: cxx boom");
 	sPlayer->_throwCxx = false;
 	OO_CHECK_EVAL("manifest.gems", "12");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

@@ -23,17 +23,20 @@ MA 02110-1301, USA.
 
 #include "OOJSWaypoint.h"
 
+#include <optional>
+#include <string>
+
 #include "OOJSEntity.h"
 #include "OOJSQuaternion.h"
 #include "OOJavaScriptEngine.h"
-#include "OOWaypointEntity.h"
+#include "WaypointEntity.h"
 
 /*
         The class is a static JSClassDef registered with OOJSRegisterClass(),
         its properties a JSCFunctionListEntry table whose magic is the property
         ID, as in #768.
 
-        OOJS_NATIVE_ENTER/EXIT and OOJS_PROFILE_ENTER/EXIT are C++ try/catch and
+        OOJS_NATIVE_ENTER/EXIT and OOJS_PROFILE_SCOPE() are C++ try/catch and
         scope guards (OOJSEngineNativeWrappers.h). The category on
         OOWaypointEntity is free functions; the natives call the C++
         OOWaypointEntity's members.
@@ -43,15 +46,15 @@ static JSClassID sWaypointClassID;
 
 static bool JSWaypointGetWaypointEntity(JSContext* context,
                                         JSValueConst waypointObj,
-                                        OOWaypointEntity** outEntity);
+                                        oo::WaypointEntity** outEntity);
 
 static JSValue WaypointGetProperty(OOJS_GETTER_ARGS);
 static JSValue WaypointSetProperty(OOJS_SETTER_ARGS);
 
 static JSClassDef sWaypointClass = {
     .class_name = "Waypoint",
-    .finalizer =
-        OOJSCxxObjectWrapperFinalize,  // the slot holds an OOJSEntityHolder
+    // the slot holds an OOJSEntityHolder
+    .finalizer = OOJSCxxObjectWrapperFinalize,
 };
 
 namespace {
@@ -99,8 +102,8 @@ JSClassID JSWaypointClassID() { return sWaypointClassID; }
 
 static bool JSWaypointGetWaypointEntity(JSContext* context,
                                         JSValueConst waypointObj,
-                                        OOWaypointEntity** outEntity) {
-  OOJS_PROFILE_ENTER
+                                        oo::WaypointEntity** outEntity) {
+  OOJS_PROFILE_SCOPE();
 
   bool result;
   Entity* entity = nullptr;  // the slot holds the C++ entity
@@ -113,13 +116,11 @@ static bool JSWaypointGetWaypointEntity(JSContext* context,
 
   // A waypoint is the C++ OOWaypointEntity (a nil or other entity is not). The
   // natives call its members.
-  OOWaypointEntity* waypoint = dynamic_cast<OOWaypointEntity*>(entity);
+  oo::WaypointEntity* waypoint = dynamic_cast<oo::WaypointEntity*>(entity);
   if (waypoint == nullptr) return false;
 
   *outEntity = waypoint;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // The bodies of OOWaypointEntity (OOJavaScriptExtensions), which the C++
@@ -133,7 +134,7 @@ bool OOJSWaypointIsVisibleToScripts() { return true; }
 static JSValue WaypointGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOWaypointEntity* waypoint = nullptr;
+  oo::WaypointEntity* waypoint = nullptr;
   oo::PList result;  // null: nil
   std::optional<std::string> text;
   Quaternion q = kIdentityQuaternion;
@@ -179,7 +180,7 @@ static JSValue WaypointGetProperty(OOJS_GETTER_ARGS) {
 static JSValue WaypointSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOWaypointEntity* waypoint = nullptr;
+  oo::WaypointEntity* waypoint = nullptr;
   double fValue;
   std::optional<std::string> sValue;
   Quaternion qValue;
@@ -195,20 +196,19 @@ static JSValue WaypointSetProperty(OOJS_SETTER_ARGS) {
         if (waypoint->isBeacon()) {
           if (UNIVERSE != nullptr) UNIVERSE->clearBeacon(waypoint);
           if ((PLAYER != nullptr ? PLAYER->nextBeaconEntity() : nullptr) ==
-              waypoint)  // not virtual, so the binding test stands in for it
-          {
+              waypoint) {
+            // not virtual, so the binding test stands in for it
             if (PLAYER != nullptr)
-              PLAYER->PlayerEntity::setCompassMode(
-                  OOCompassMode::kPlanet);  // qualified: the final overrider,
-                                            // so the binding test stands in for
-                                            // it
+              // qualified: the final overrider, so the binding test stands in
+              // for it
+              PLAYER->PlayerEntity::setCompassMode(oo::CompassMode::kPlanet);
           }
         }
       } else {
         if (waypoint->isBeacon()) {
           waypoint->setBeaconCode(sValue);
-        } else  // Universe needs to update beacon lists in this case only
-        {
+        } else {
+          // Universe needs to update beacon lists in this case only
           waypoint->setBeaconCode(sValue);
           if (UNIVERSE != nullptr) UNIVERSE->setNextBeacon(waypoint);
         }
@@ -225,11 +225,13 @@ static JSValue WaypointSetProperty(OOJS_SETTER_ARGS) {
       break;
 
     case kOrientation:
-      if (JSValueToQuaternion(context, value, &qValue)) {
-        waypoint->Entity::setNormalOrientation(
-            qValue);  // what the object's selector called; qualified: the final
-                      // overrider for a waypoint (no override, no subclass), so
-                      // the binding test stands in for it
+      if (const std::optional<Quaternion> converted =
+              JSValueToQuaternion(context, value)) {
+        qValue = *converted;
+        // what the object's selector called; qualified: the final overrider for
+        // a waypoint (no override, no subclass), so the binding test stands in
+        // for it
+        waypoint->Entity::setNormalOrientation(qValue);
         return JS_UNDEFINED;
       }
       break;
@@ -237,7 +239,7 @@ static JSValue WaypointSetProperty(OOJS_SETTER_ARGS) {
     case kSize:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
         if (fValue > 0.0) {
-          waypoint->setSize(fValue);
+          waypoint->setSize(static_cast<oo::Scalar>(fValue));
           return JS_UNDEFINED;
         }
       }

@@ -19,17 +19,19 @@
 	with the members the binding calls and the same answers. Run: bash tests/run.sh unit
 */
 
-#include "OOFoundation.h"
-#include "OOColor.h"
-#include "OOMaths.h"  // IWYU pragma: keep
-#include "OOTypes.h"  // IWYU pragma: keep
+#include <gtest/gtest.h>
+
+#include "Foundation.h"
+#include "Color.h"
+#include "Maths.h"  // IWYU pragma: keep
+#include "Types.h"  // IWYU pragma: keep
 #include <quickjs.h>
-#include "OODescription.h"
-#include "OOEntityHold.h"	// the sub-entity lists
+#include "Description.h"
+#include "EntityHold.h"	// the sub-entity lists
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include <algorithm>  // IWYU pragma: keep
 #include <chrono>  // IWYU pragma: keep
 #include <condition_variable>  // IWYU pragma: keep
@@ -96,10 +98,12 @@ public:
 // with. The members of OOMesh (OOMesh.h) the binding calls, with their
 // signatures.
 
-class OOMesh : public oo::Object
+namespace oo {
+
+class Mesh : public oo::Object
 {
 public:
-	static std::shared_ptr<OOMesh> meshWithName(const std::string &name,
+	static std::shared_ptr<Mesh> meshWithName(const std::string &name,
 										const std::optional<std::string> &cacheKey,
 										const oo::PList &materialDict,
 										const oo::PList &shadersDict,
@@ -113,6 +117,9 @@ public:
 	oo::PList _shaders;
 };
 
+}  // namespace oo
+
+
 #include "ResourceManager.h"
 
 /*	An effect whose hull heat level is 99 raises from hullHeatLevel(), one
@@ -124,7 +131,9 @@ public:
 typedef TestEntityObject OOVisualEffectSubEntity;	// the object conforming to OOSubEntity
 typedef TestEntityObject OOVisualEffectBeaconEntity;	// the object conforming to OOBeaconEntity
 
-class OOVisualEffectEntity : public Entity
+namespace oo {
+
+class VisualEffectEntity : public Entity
 {
 public:
 	std::optional<std::string> effectKey();
@@ -139,10 +148,10 @@ public:
 	void setScaleY(GLfloat factor);
 	GLfloat scaleZ();
 	void setScaleZ(GLfloat factor);
-	OOColor *scannerDisplayColor1();
-	OOColor *scannerDisplayColor2();
-	void setScannerDisplayColor1(OOColor *color);
-	void setScannerDisplayColor2(OOColor *color);
+	oo::Color *scannerDisplayColor1();
+	oo::Color *scannerDisplayColor2();
+	void setScannerDisplayColor1(oo::Color *color);
+	void setScannerDisplayColor2(oo::Color *color);
 	GLfloat hullHeatLevel();
 	void setHullHeatLevel(GLfloat value);
 	GLfloat shaderFloat1();
@@ -161,8 +170,8 @@ public:
 	::OOScript *script();
 	oo::PList scriptInfo();
 	oo::PList effectInfoDictionary();
-	::OOMesh *mesh();
-	void setMesh(::OOMesh *mesh);
+	::oo::Mesh *mesh();
+	void setMesh(::oo::Mesh *mesh);
 	void removeSubEntity(OOVisualEffectSubEntity *sub);
 	void removeSubEntity(Entity *sub);	// the binding's
 	void remove();
@@ -181,8 +190,8 @@ public:
 	std::optional<std::string> _effectKey;
 	bool _isBreakPattern = false;
 	float _scaleX = 0, _scaleY = 0, _scaleZ = 0;
-	std::shared_ptr<OOColor> _color1;
-	std::shared_ptr<OOColor> _color2;
+	std::shared_ptr<oo::Color> _color1;
+	std::shared_ptr<oo::Color> _color2;
 	float _hullHeatLevel = 0;
 	float _shaderFloat1 = 0, _shaderFloat2 = 0;
 	int _shaderInt1 = 0, _shaderInt2 = 0;
@@ -192,12 +201,15 @@ public:
 	OOScript *_script = nullptr;	// a C++ script (retained)
 	oo::PList _scriptInfo;
 	oo::PList _effectInfo;
-	std::shared_ptr<OOMesh> _mesh;
+	std::shared_ptr<oo::Mesh> _mesh;
 	::TestEntityObject *_removedSub = nullptr;
 	int _removed = 0;
 	std::optional<std::string> _beaconCode;
 	std::optional<std::string> _beaconLabel;
 };
+
+}  // namespace oo
+
 
 // The universe's beacon list and the player's compass: what the binding tells them.
 #include "UniverseStandIn.h"
@@ -222,9 +234,9 @@ public:
 
 	// The C++ entity (the effect's object holds this part).
 	void setNextBeacon(Entity *beacon) override  { _added++; (void)beacon; }
-	void clearBeacon(Entity *beacon) override  { _cleared++; static_cast<OOVisualEffectEntity *>(beacon)->_beaconCode = std::nullopt; }
+	void clearBeacon(Entity *beacon) override  { _cleared++; static_cast<oo::VisualEffectEntity *>(beacon)->_beaconCode = std::nullopt; }
 	TestEntityObject *nextBeacon()  { return _nextBeacon; }
-	void setCompassMode(OOCompassMode mode)  { _compassMode = static_cast<int>(mode); }
+	void setCompassMode(oo::CompassMode mode)  { _compassMode = static_cast<int>(mode); }
 };
 
 // PLAYER: the compass members the binding calls (declared as the game headers
@@ -240,7 +252,7 @@ public:
 class PlayerEntity : public ShipEntity
 {
 public:
-	void setCompassMode(OOCompassMode value);
+	void setCompassMode(oo::CompassMode value);
 
 	FakeGame *_game = nullptr;
 };
@@ -251,11 +263,10 @@ void InitOOJSVisualEffect(JSContext* context, JSValueConst global);
 JSClassID JSVisualEffectClassID(void);
 std::optional<std::string> OOJSVisualEffectJSClassName(void);
 bool OOJSVisualEffectIsVisibleToScripts(void);
-std::vector<oo::EntityHold> OOJSVisualEffectSubEntitiesForScript(OOVisualEffectEntity *effect);	// what -subEntitiesForScript answered
+std::vector<oo::EntityHold> OOJSVisualEffectSubEntitiesForScript(oo::VisualEffectEntity *effect);	// what -subEntitiesForScript answered
 #include "OOJSEngineCore.h"
 
 
-#include "oo_test.hpp"
 
 #include <cmath>
 
@@ -310,7 +321,7 @@ namespace {
 TestEntityObject *NewEffectObject()
 {
 	TestEntityObject *object = oo::autorelease(oo::makeShared<TestEntityObject>());
-	object->_cxxEntity = oo::makeShared<OOVisualEffectEntity>();
+	object->_cxxEntity = oo::makeShared<oo::VisualEffectEntity>();
 	object->_cxxEntity->_object = object;
 	return object;
 }
@@ -329,7 +340,7 @@ bool sMeshSmooth = false;
 int sMeshesMade = 0;
 }  // namespace
 
-std::shared_ptr<OOMesh> OOMesh::meshWithName(const std::string &name,
+std::shared_ptr<oo::Mesh> oo::Mesh::meshWithName(const std::string &name,
 									 const std::optional<std::string> &cacheKey,
 									 const oo::PList &materialDict,
 									 const oo::PList &shadersDict,
@@ -346,14 +357,14 @@ std::shared_ptr<OOMesh> OOMesh::meshWithName(const std::string &name,
 	sMeshTarget = TestObjectOf(object);	// its object
 	sMeshesMade++;
 	if (name == "nomesh.dat")  return nullptr;
-	std::shared_ptr<OOMesh> mesh = oo::makeShared<OOMesh>();
+	std::shared_ptr<oo::Mesh> mesh = oo::makeShared<oo::Mesh>();
 	mesh->_materials = materialDict;
 	mesh->_shaders = shadersDict;
 	return mesh;
 }
 
-oo::PList OOMesh::getMaterials()  { return _materials; }
-oo::PList OOMesh::shaders()  { return _shaders; }
+oo::PList oo::Mesh::getMaterials()  { return _materials; }
+oo::PList oo::Mesh::shaders()  { return _shaders; }
 
 
 // ResourceManager: C++ definitions of the statics the code under test calls,
@@ -369,63 +380,63 @@ oo::PList ResourceManager::materialDefaults()
 
 
 
-std::optional<std::string> OOVisualEffectEntity::effectKey()  { return _effectKey; }
-bool OOVisualEffectEntity::isBreakPattern()  { return _isBreakPattern; }
-void OOVisualEffectEntity::setIsBreakPattern(bool bp)  { _isBreakPattern = bp; }
-Vector OOVisualEffectEntity::forwardVector()  { return make_vector(0, 0, 1); }
-Vector OOVisualEffectEntity::rightVector()  { return make_vector(1, 0, 0); }
-Vector OOVisualEffectEntity::upVector()  { return make_vector(0, 1, 0); }
-GLfloat OOVisualEffectEntity::scaleX()  { return _scaleX; }
-void OOVisualEffectEntity::setScaleX(GLfloat factor)  { _scaleX = factor; }
-GLfloat OOVisualEffectEntity::scaleY()  { return _scaleY; }
-void OOVisualEffectEntity::setScaleY(GLfloat factor)  { _scaleY = factor; }
-GLfloat OOVisualEffectEntity::scaleZ()  { return _scaleZ; }
-void OOVisualEffectEntity::setScaleZ(GLfloat factor)  { _scaleZ = factor; }
-OOColor *OOVisualEffectEntity::scannerDisplayColor1()  { return _color1.get(); }
-OOColor *OOVisualEffectEntity::scannerDisplayColor2()  { return _color2.get(); }
-void OOVisualEffectEntity::setScannerDisplayColor1(OOColor *color)  { _color1 = oo::share(color); }
-void OOVisualEffectEntity::setScannerDisplayColor2(OOColor *color)  { _color2 = oo::share(color); }
-void OOVisualEffectEntity::setHullHeatLevel(GLfloat value)  { _hullHeatLevel = value; }
-GLfloat OOVisualEffectEntity::shaderFloat1()  { return _shaderFloat1; }
-void OOVisualEffectEntity::setShaderFloat1(GLfloat value)  { _shaderFloat1 = value; }
-GLfloat OOVisualEffectEntity::shaderFloat2()  { return _shaderFloat2; }
-void OOVisualEffectEntity::setShaderFloat2(GLfloat value)  { _shaderFloat2 = value; }
-int OOVisualEffectEntity::shaderInt1()  { return _shaderInt1; }
-void OOVisualEffectEntity::setShaderInt1(int value)  { _shaderInt1 = value; }
-int OOVisualEffectEntity::shaderInt2()  { return _shaderInt2; }
-void OOVisualEffectEntity::setShaderInt2(int value)  { _shaderInt2 = value; }
-Vector OOVisualEffectEntity::shaderVector1()  { return _shaderVector1; }
-void OOVisualEffectEntity::setShaderVector1(Vector value)  { _shaderVector1 = value; }
-Vector OOVisualEffectEntity::shaderVector2()  { return _shaderVector2; }
-void OOVisualEffectEntity::setShaderVector2(Vector value)  { _shaderVector2 = value; }
-std::optional<std::vector<oo::EntityHold>> OOVisualEffectEntity::visualEffectSubEntityEnumerator()  { return _subs; }
-::OOScript *OOVisualEffectEntity::script()  { return _script; }
-oo::PList OOVisualEffectEntity::scriptInfo()  { return _scriptInfo; }
-oo::PList OOVisualEffectEntity::effectInfoDictionary()  { return _effectInfo; }
-::OOMesh *OOVisualEffectEntity::mesh()  { return _mesh.get(); }
-void OOVisualEffectEntity::setMesh(::OOMesh *mesh)  { _mesh = oo::share(mesh); }
-void OOVisualEffectEntity::removeSubEntity(OOVisualEffectSubEntity *sub)  { _removedSub = sub; }
-void OOVisualEffectEntity::removeSubEntity(Entity *sub)  { _removedSub = TestObjectOf(sub); }	// its object, as the binding passed it
-void OOVisualEffectEntity::remove()  { _removed++; }
-std::optional<std::string> OOVisualEffectEntity::beaconCode()  { return _beaconCode; }
-void OOVisualEffectEntity::setBeaconCode(const std::optional<std::string> &bcode)  { _beaconCode = bcode; }
-std::optional<std::string> OOVisualEffectEntity::beaconLabel()  { return _beaconLabel; }
-void OOVisualEffectEntity::setBeaconLabel(const std::optional<std::string> &blabel)  { _beaconLabel = blabel; }
-bool OOVisualEffectEntity::isBeacon()  { return _beaconCode.has_value() && !_beaconCode->empty(); }
+std::optional<std::string> oo::VisualEffectEntity::effectKey()  { return _effectKey; }
+bool oo::VisualEffectEntity::isBreakPattern()  { return _isBreakPattern; }
+void oo::VisualEffectEntity::setIsBreakPattern(bool bp)  { _isBreakPattern = bp; }
+Vector oo::VisualEffectEntity::forwardVector()  { return make_vector(0, 0, 1); }
+Vector oo::VisualEffectEntity::rightVector()  { return make_vector(1, 0, 0); }
+Vector oo::VisualEffectEntity::upVector()  { return make_vector(0, 1, 0); }
+GLfloat oo::VisualEffectEntity::scaleX()  { return _scaleX; }
+void oo::VisualEffectEntity::setScaleX(GLfloat factor)  { _scaleX = factor; }
+GLfloat oo::VisualEffectEntity::scaleY()  { return _scaleY; }
+void oo::VisualEffectEntity::setScaleY(GLfloat factor)  { _scaleY = factor; }
+GLfloat oo::VisualEffectEntity::scaleZ()  { return _scaleZ; }
+void oo::VisualEffectEntity::setScaleZ(GLfloat factor)  { _scaleZ = factor; }
+oo::Color *oo::VisualEffectEntity::scannerDisplayColor1()  { return _color1.get(); }
+oo::Color *oo::VisualEffectEntity::scannerDisplayColor2()  { return _color2.get(); }
+void oo::VisualEffectEntity::setScannerDisplayColor1(oo::Color *color)  { _color1 = oo::share(color); }
+void oo::VisualEffectEntity::setScannerDisplayColor2(oo::Color *color)  { _color2 = oo::share(color); }
+void oo::VisualEffectEntity::setHullHeatLevel(GLfloat value)  { _hullHeatLevel = value; }
+GLfloat oo::VisualEffectEntity::shaderFloat1()  { return _shaderFloat1; }
+void oo::VisualEffectEntity::setShaderFloat1(GLfloat value)  { _shaderFloat1 = value; }
+GLfloat oo::VisualEffectEntity::shaderFloat2()  { return _shaderFloat2; }
+void oo::VisualEffectEntity::setShaderFloat2(GLfloat value)  { _shaderFloat2 = value; }
+int oo::VisualEffectEntity::shaderInt1()  { return _shaderInt1; }
+void oo::VisualEffectEntity::setShaderInt1(int value)  { _shaderInt1 = value; }
+int oo::VisualEffectEntity::shaderInt2()  { return _shaderInt2; }
+void oo::VisualEffectEntity::setShaderInt2(int value)  { _shaderInt2 = value; }
+Vector oo::VisualEffectEntity::shaderVector1()  { return _shaderVector1; }
+void oo::VisualEffectEntity::setShaderVector1(Vector value)  { _shaderVector1 = value; }
+Vector oo::VisualEffectEntity::shaderVector2()  { return _shaderVector2; }
+void oo::VisualEffectEntity::setShaderVector2(Vector value)  { _shaderVector2 = value; }
+std::optional<std::vector<oo::EntityHold>> oo::VisualEffectEntity::visualEffectSubEntityEnumerator()  { return _subs; }
+::OOScript *oo::VisualEffectEntity::script()  { return _script; }
+oo::PList oo::VisualEffectEntity::scriptInfo()  { return _scriptInfo; }
+oo::PList oo::VisualEffectEntity::effectInfoDictionary()  { return _effectInfo; }
+::oo::Mesh *oo::VisualEffectEntity::mesh()  { return _mesh.get(); }
+void oo::VisualEffectEntity::setMesh(::oo::Mesh *mesh)  { _mesh = oo::share(mesh); }
+void oo::VisualEffectEntity::removeSubEntity(OOVisualEffectSubEntity *sub)  { _removedSub = sub; }
+void oo::VisualEffectEntity::removeSubEntity(Entity *sub)  { _removedSub = TestObjectOf(sub); }	// its object, as the binding passed it
+void oo::VisualEffectEntity::remove()  { _removed++; }
+std::optional<std::string> oo::VisualEffectEntity::beaconCode()  { return _beaconCode; }
+void oo::VisualEffectEntity::setBeaconCode(const std::optional<std::string> &bcode)  { _beaconCode = bcode; }
+std::optional<std::string> oo::VisualEffectEntity::beaconLabel()  { return _beaconLabel; }
+void oo::VisualEffectEntity::setBeaconLabel(const std::optional<std::string> &blabel)  { _beaconLabel = blabel; }
+bool oo::VisualEffectEntity::isBeacon()  { return _beaconCode.has_value() && !_beaconCode->empty(); }
 
-GLfloat OOVisualEffectEntity::hullHeatLevel()
+GLfloat oo::VisualEffectEntity::hullHeatLevel()
 {
-	if (_hullHeatLevel == 99)  OORaiseException(OOInvalidArgumentException, "heat %s", "boom");
+	if (_hullHeatLevel == 99)  oo::RaiseException(oo::InvalidArgumentException, "heat %s", "boom");
 	if (_hullHeatLevel == 98)  throw std::runtime_error("cxx boom");
 	return _hullHeatLevel;
 }
 
-void OOVisualEffectEntity::clearSubEntities()
+void oo::VisualEffectEntity::clearSubEntities()
 {
 	_subs = std::nullopt;
 }
 
-bool OOVisualEffectEntity::setUpSubEntities()
+bool oo::VisualEffectEntity::setUpSubEntities()
 {
 	std::vector<oo::EntityHold> subs;
 	for (int i = 0; i < _subsAfterSetUp; i++)  subs.emplace_back(oo::Hold(NewEffectObject()->_cxxEntity.get()));
@@ -436,15 +447,15 @@ bool OOVisualEffectEntity::setUpSubEntities()
 
 // The JS questions the engine asks the object, which the effect's C++ class's
 // overrides answer.
-JSClassID OOVisualEffectEntity::jsClassID()  { return ::JSVisualEffectClassID(); }
-std::optional<std::string> OOVisualEffectEntity::jsClassName()  { return ::OOJSVisualEffectJSClassName(); }
-bool OOVisualEffectEntity::isVisibleToScripts()  { return ::OOJSVisualEffectIsVisibleToScripts(); }
+JSClassID oo::VisualEffectEntity::jsClassID()  { return ::JSVisualEffectClassID(); }
+std::optional<std::string> oo::VisualEffectEntity::jsClassName()  { return ::OOJSVisualEffectJSClassName(); }
+bool oo::VisualEffectEntity::isVisibleToScripts()  { return ::OOJSVisualEffectIsVisibleToScripts(); }
 
 
 
 ::TestEntityObject *ShipEntity::nextBeacon()  { return static_cast<PlayerEntity *>(this)->_game->nextBeacon(); }
 Entity *ShipEntity::nextBeaconEntity()  { ::TestEntityObject *object = nextBeacon(); return object != nullptr ? object->_cxxEntity.get() : nullptr; }	// as the game's (oo::ToCxx of it)
-void PlayerEntity::setCompassMode(OOCompassMode value)  { static_cast<PlayerEntity *>(this)->_game->setCompassMode(value); }
+void PlayerEntity::setCompassMode(oo::CompassMode value)  { static_cast<PlayerEntity *>(this)->_game->setCompassMode(value); }
 
 
 // MARK: What the rest of the engine provides ------------------------------------------------------
@@ -565,7 +576,7 @@ JSValue OOJSValueFromPList(JSContext *context, const oo::PList &plist)
     // oo::EntityClassName() names it.
 		if (object->_cxxEntity != nullptr)
 		{
-			if (dynamic_cast<OOVisualEffectEntity *>(object->_cxxEntity.get()) != nullptr)  name = "[OOVisualEffectEntity]";
+			if (dynamic_cast<oo::VisualEffectEntity *>(object->_cxxEntity.get()) != nullptr)  name = "[OOVisualEffectEntity]";
 		}
 		return JS_NewStringLen(context, name.data(), name.size());
 	}
@@ -652,19 +663,18 @@ bool VectorToJSValue(JSContext *context, Vector vector, JSValue *outValue)
 }
 
 
-bool JSValueToVector(JSContext *context, JSValueConst value, Vector *outVector)
+std::optional<Vector> JSValueToVector(JSContext *context, JSValueConst value)
 {
 	double v[3] = {};
-	if (!JS_IsArray(value))  return false;
+	if (!JS_IsArray(value))  return std::nullopt;
 	for (std::uint32_t i = 0; i < 3; i++)
 	{
 		JSValue element = JS_GetPropertyUint32(context, value, i);
 		const bool ok = !JS_IsException(element) && JS_ToFloat64(context, &v[i], element) == 0;
 		JS_FreeValue(context, element);
-		if (!ok)  return false;
+		if (!ok)  return std::nullopt;
 	}
-	*outVector = make_vector(v[0], v[1], v[2]);
-	return true;
+	return make_vector(v[0], v[1], v[2]);
 }
 
 
@@ -749,9 +759,9 @@ JSRuntime *sRuntime = nullptr;
 JSContext *sContext = nullptr;
 JSValue sGlobal = JS_UNDEFINED;	// held for the life of the test
 TestEntityObject *sEffect = nullptr;	// an effect's object and its C++ part
-OOVisualEffectEntity *sEffectPart = nullptr;
+oo::VisualEffectEntity *sEffectPart = nullptr;
 TestEntityObject *sSub = nullptr;
-OOVisualEffectEntity *sSubPart = nullptr;
+oo::VisualEffectEntity *sSubPart = nullptr;
 FakeGame *sGame = nullptr;
 
 
@@ -801,13 +811,13 @@ void SetUpContext()
 	gOOPlayer->_game = sGame;
 	sEffect = NewEffectObject();
 	oo::test::Retain(sEffect);
-	sEffectPart = static_cast<OOVisualEffectEntity *>(sEffect->_cxxEntity.get());
+	sEffectPart = static_cast<oo::VisualEffectEntity *>(sEffect->_cxxEntity.get());
 	sEffectPart->_beaconLabel = "Label";
 	sEffectPart->_effectKey = "test-effect";
 	sEffectPart->_scaleX = 1;
 	sEffectPart->_scaleY = 2;
 	sEffectPart->_scaleZ = 4;
-	sEffectPart->_color1 = OOColor::colorWithRed(1, 0.5f, 0.25f, 1);
+	sEffectPart->_color1 = oo::Color::colorWithRed(1, 0.5f, 0.25f, 1);
 	sEffectPart->_hullHeatLevel = 0.5f;
 	sEffectPart->_shaderFloat1 = 1.5f;
 	sEffectPart->_shaderInt2 = -3;
@@ -821,7 +831,7 @@ void SetUpContext()
 	sEffectPart->_effectInfo = oo::PList(std::move(effectInfo));
 	sSub = NewEffectObject();
 	oo::test::Retain(sSub);
-	sSubPart = static_cast<OOVisualEffectEntity *>(sSub->_cxxEntity.get());
+	sSubPart = static_cast<oo::VisualEffectEntity *>(sSub->_cxxEntity.get());
 	sSubPart->_isSubEntity = true;
 	sSubPart->_owner = sEffect;
 	Define("effect", JSValueForEntity(sEffect));
@@ -854,25 +864,25 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSVisualEffect, registration)
 {
 	SetUpContext();
 	JSClassID effectClass = sEffect->oo_jsClassID();
-	OO_CHECK(effectClass != 0 && OOJSClassName(effectClass) != nullptr && std::strcmp(OOJSClassName(effectClass), "VisualEffect") == 0);
+	EXPECT_TRUE(effectClass != 0 && OOJSClassName(effectClass) != nullptr && std::strcmp(OOJSClassName(effectClass), "VisualEffect") == 0);
 	JSValue prototype = JS_GetClassProto(sContext, effectClass);
-	OO_CHECK(JS_IsObject(prototype));
+	EXPECT_TRUE(JS_IsObject(prototype));
 	JS_FreeValue(sContext, prototype);
-	OO_CHECK(OOJSIsSubclass(effectClass, sFakeEntityClassID));
-	OO_CHECK_EQ(sConverters[effectClass], 1);
-	OO_CHECK(sEffect->oo_jsClassName() == std::optional<std::string>("VisualEffect"));
-	OO_CHECK(sEffect->isVisibleToScripts());
+	EXPECT_TRUE(OOJSIsSubclass(effectClass, sFakeEntityClassID));
+	EXPECT_EQ(sConverters[effectClass], 1);
+	EXPECT_TRUE(sEffect->oo_jsClassName() == std::optional<std::string>("VisualEffect"));
+	EXPECT_TRUE(sEffect->isVisibleToScripts());
 	OO_CHECK_EVAL("typeof VisualEffect", "function");
 	OO_CHECK_EVAL("new VisualEffect()", "threw: unconstructable");
 	OO_CHECK_EVAL("Object.getPrototypeOf(VisualEffect.prototype) === Entity.prototype", "true");
@@ -880,23 +890,23 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(subEntitiesForScript)
+TEST(OOJSVisualEffect, subEntitiesForScript)
 {
 	SetUpContext();
 	// None before the first subentity, then the visual-effect subentities, in
   // order.
-	OO_CHECK(OOJSVisualEffectSubEntitiesForScript(sEffectPart).empty());
+	EXPECT_TRUE(OOJSVisualEffectSubEntitiesForScript(sEffectPart).empty());
 	sEffectPart->_subs = std::vector<oo::EntityHold>{ oo::Hold(sSub->_cxxEntity.get()) };
 	std::vector<oo::EntityHold> subs = OOJSVisualEffectSubEntitiesForScript(sEffectPart);
-	OO_CHECK_EQ(subs.size(), 1u);
-	OO_CHECK(subs.size() == 1 && subs[0].get() == sSub->_cxxEntity.get());
+	EXPECT_EQ(subs.size(), 1u);
+	EXPECT_TRUE(subs.size() == 1 && subs[0].get() == sSub->_cxxEntity.get());
 	OO_CHECK_EVAL("effect.subEntities", "[OOVisualEffectEntity]");
 	sEffectPart->_subs = std::nullopt;
 	OO_CHECK_EVAL("effect.subEntities", "null");
 }
 
 
-OO_TEST(properties)
+TEST(OOJSVisualEffect, properties)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("effect.beaconCode", "null");
@@ -923,7 +933,7 @@ OO_TEST(properties)
 }
 
 
-OO_TEST(setters)
+TEST(OOJSVisualEffect, setters)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("(function () { effect.beaconLabel = 'Other'; return effect.beaconLabel; })()", "Other");
@@ -947,40 +957,40 @@ OO_TEST(setters)
 }
 
 
-OO_TEST(beacons)
+TEST(OOJSVisualEffect, beacons)
 {
 	SetUpContext();
 	sGame->_added = sGame->_cleared = 0;
 	// Setting a code on a non-beacon registers it with the universe.
 	OO_CHECK_EVAL("(function () { effect.beaconCode = 'B'; return effect.beaconCode; })()", "B");
-	OO_CHECK_EQ(sGame->_added, 1);
+	EXPECT_EQ(sGame->_added, 1);
 	// Changing the code of a beacon does not.
 	OO_CHECK_EVAL("(function () { effect.beaconCode = 'C'; return effect.beaconCode; })()", "C");
-	OO_CHECK_EQ(sGame->_added, 1);
+	EXPECT_EQ(sGame->_added, 1);
 	// Clearing it clears the beacon, and resets the compass if the player was aiming at it.
 	sGame->_nextBeacon = sEffect;
 	sGame->_compassMode = -1;
 	OO_CHECK_EVAL("(function () { effect.beaconCode = ''; return effect.beaconCode; })()", "null");
-	OO_CHECK_EQ(sGame->_cleared, 1);
-	OO_CHECK_EQ(sGame->_compassMode, static_cast<int>(OOCompassMode::kPlanet));
+	EXPECT_EQ(sGame->_cleared, 1);
+	EXPECT_EQ(sGame->_compassMode, static_cast<int>(oo::CompassMode::kPlanet));
 	// Clearing a non-beacon does nothing.
 	sGame->_compassMode = -1;
 	OO_CHECK_EVAL("(function () { effect.beaconCode = null; return effect.beaconCode; })()", "null");
-	OO_CHECK_EQ(sGame->_cleared, 1);
-	OO_CHECK_EQ(sGame->_compassMode, -1);
+	EXPECT_EQ(sGame->_cleared, 1);
+	EXPECT_EQ(sGame->_compassMode, -1);
 	sGame->_nextBeacon = nullptr;
 }
 
 
-OO_TEST(methods)
+TEST(OOJSVisualEffect, methods)
 {
 	SetUpContext();
 	// remove(): a subentity leaves its owner, anything else leaves the universe.
 	OO_CHECK_EVAL("sub.remove()", "undefined");
-	OO_CHECK(sEffectPart->_removedSub == sSub);
-	OO_CHECK_EQ(sEffectPart->_removed, 0);
+	EXPECT_TRUE(sEffectPart->_removedSub == sSub);
+	EXPECT_EQ(sEffectPart->_removed, 0);
 	OO_CHECK_EVAL("effect.remove()", "undefined");
-	OO_CHECK_EQ(sEffectPart->_removed, 1);
+	EXPECT_EQ(sEffectPart->_removed, 1);
 	// scale(): all three scales; a missing or non-positive factor is an error.
 	// It answers undefined (#768's native returns it; SpiderMonkey's left the callee in the result
 	// slot).
@@ -995,11 +1005,11 @@ OO_TEST(methods)
 	OO_CHECK_EVAL("effect.restoreSubEntities()", "false");
 	sEffectPart->_subsAfterSetUp = 0;
 	sEffectPart->_subs = std::nullopt;
-	OO_CHECK_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
 }
 
 
-OO_TEST(materials)
+TEST(OOJSVisualEffect, materials)
 {
 	SetUpContext();
 	// No mesh: empty dictionaries.
@@ -1007,12 +1017,12 @@ OO_TEST(materials)
 	// setMaterials() makes a mesh from the effect's model with the new materials and the old shaders.
 	sMeshesMade = 0;
 	OO_CHECK_EVAL("effect.setMaterials({key: 'm'})", "true");
-	OO_CHECK_EQ(sMeshesMade, 1);
-	OO_CHECK_EQ(sMeshName, std::string("effect.dat"));
-	OO_CHECK(!sMeshCacheKey.has_value());
-	OO_CHECK(sMeshSmooth);
-	OO_CHECK(sMeshTarget == sEffect);
-	OO_CHECK_EQ(oo::DescriptionOf(sMeshMacros), oo::DescriptionOf(oo::PList(oo::PList::Dict{ { "OO_TEST", oo::PList(1.0) } })));
+	EXPECT_EQ(sMeshesMade, 1);
+	EXPECT_EQ(sMeshName, std::string("effect.dat"));
+	EXPECT_TRUE(!sMeshCacheKey.has_value());
+	EXPECT_TRUE(sMeshSmooth);
+	EXPECT_TRUE(sMeshTarget == sEffect);
+	EXPECT_EQ(oo::DescriptionOf(sMeshMacros), oo::DescriptionOf(oo::PList(oo::PList::Dict{ { "OO_TEST", oo::PList(1.0) } })));
 	OO_CHECK_EVAL("JSON.stringify(effect.getMaterials())", "{\"key\":\"m\"}");
 	OO_CHECK_EVAL("JSON.stringify(effect.getShaders())", "{}");
 	// setShaders() keeps the materials.
@@ -1024,26 +1034,26 @@ OO_TEST(materials)
 	// A second argument that is not an object is ignored, with a warning.
 	sLastWarning.clear();
 	OO_CHECK_EVAL("effect.setMaterials({key: 'm3'}, 5)", "true");
-	OO_CHECK_EQ(sLastWarning, std::string("VisualEffect.setMaterials: expected object as second parameter instead of '5'."));
+	EXPECT_EQ(sLastWarning, std::string("VisualEffect.setMaterials: expected object as second parameter instead of '5'."));
 	OO_CHECK_EVAL("JSON.stringify(effect.getShaders())", "{\"key\":\"s2\"}");
 	// Bad first arguments.
 	OO_CHECK_EVAL("effect.setMaterials(null)", "false");
-	OO_CHECK_EQ(sLastWarning, std::string("VisualEffect.setMaterials: expected object instead of 'null'."));
+	EXPECT_EQ(sLastWarning, std::string("VisualEffect.setMaterials: expected object instead of 'null'."));
 	OO_CHECK_EVAL("effect.setShaders('x')", "false");
-	OO_CHECK_EQ(sLastWarning, std::string("VisualEffect.setShaders: expected object instead of 'x'."));
+	EXPECT_EQ(sLastWarning, std::string("VisualEffect.setShaders: expected object instead of 'x'."));
 	OO_CHECK_EVAL("effect.setMaterials()", "threw: bad arguments: VisualEffect.setMaterials(0) - / parameter object");
 	// A mesh that cannot be made leaves the old one.
 	oo::PList::Dict effectInfo;
 	effectInfo["model"] = oo::PList(std::string("nomesh.dat"));
 	sEffectPart->_effectInfo = oo::PList(std::move(effectInfo));
 	OO_CHECK_EVAL("effect.setMaterials({key: 'm4'})", "false");
-	OO_CHECK(!sMeshSmooth);
+	EXPECT_TRUE(!sMeshSmooth);
 	OO_CHECK_EVAL("JSON.stringify(effect.getMaterials())", "{\"key\":\"m3\"}");
-	OO_CHECK_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
 }
 
 
-OO_TEST(otherObjects)
+TEST(OOJSVisualEffect, otherObjects)
 {
 	SetUpContext();
 	// A non-effect entity is refused without a JS error; a non-entity is an error.
@@ -1055,13 +1065,13 @@ OO_TEST(otherObjects)
 	gOOJSPlayerIfStale = sEffectPart;	// its C++ part
 	sEffectPart->_removed = 0;
 	OO_CHECK_EVAL("effect.remove()", "undefined");
-	OO_CHECK_EQ(sEffectPart->_removed, 0);
+	EXPECT_EQ(sEffectPart->_removed, 0);
 	OO_CHECK_EVAL("effect.getMaterials()", "undefined");
 	gOOJSPlayerIfStale = nullptr;
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSVisualEffect, nativeExceptions)
 {
 	SetUpContext();
 	// The property getter is a native (OOJS_NATIVE_ENTER): a raise from the entity is a JS error,
@@ -1072,9 +1082,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("effect.hullHeatLevel", "threw: Native exception: cxx boom");
 	sEffectPart->_hullHeatLevel = 0.5f;
 	OO_CHECK_EVAL("effect.hullHeatLevel", "0.5");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

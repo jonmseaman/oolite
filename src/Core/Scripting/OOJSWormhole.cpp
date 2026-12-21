@@ -23,12 +23,14 @@ MA 02110-1301, USA.
 
 #include "OOJSWormhole.h"
 
+#include <string>
+
 #include "OOJSEntity.h"
 #include "OOJavaScriptEngine.h"
 #include "WormholeEntity.h"
 
 /*
-        OOJS_NATIVE_ENTER/EXIT and OOJS_PROFILE_ENTER/EXIT are C++ try/catch and
+        OOJS_NATIVE_ENTER/EXIT and OOJS_PROFILE_SCOPE() are C++ try/catch and
         scope guards (OOJSEngineNativeWrappers.h). The category on
         WormholeEntity is two free functions (OOJSWormhole.h).
 */
@@ -43,8 +45,8 @@ static JSValue WormholeGetProperty(OOJS_GETTER_ARGS);
 
 static JSClassDef sWormholeClass = {
     .class_name = "Wormhole",
-    .finalizer =
-        OOJSCxxObjectWrapperFinalize,  // the slot holds an OOJSEntityHolder
+    // the slot holds an OOJSEntityHolder
+    .finalizer = OOJSCxxObjectWrapperFinalize,
 };
 
 namespace {
@@ -55,7 +57,6 @@ enum class WormholeProperty : std::int16_t {
   kDestination,
   kExpiryTime,
   kOrigin
-
 };
 
 }  // namespace
@@ -97,7 +98,7 @@ JSClassID JSWormholeClassID() { return sWormholeClassID; }
 static bool JSWormholeGetWormholeEntity(JSContext* context,
                                         JSValueConst wormholeObj,
                                         WormholeEntity** outEntity) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   bool result;
   Entity* entity = nullptr;  // the slot holds the C++ entity
@@ -111,8 +112,6 @@ static bool JSWormholeGetWormholeEntity(JSContext* context,
   // The wormhole is a WormholeEntity.
   *outEntity = dynamic_cast<WormholeEntity*>(entity);
   return *outEntity != nullptr;
-
-  OOJS_PROFILE_EXIT
 }
 
 // The bodies of WormholeEntity's JS members.
@@ -158,8 +157,8 @@ static JSValue WormholeGetProperty(OOJS_GETTER_ARGS) {
       return OOJSNativeFailure(context);
   }
 
-  return JS_NULL;  // what OOJSValueFromNativeObject() gave
-                   // case returns)
+  // what OOJSValueFromNativeObject() gave case returns)
+  return JS_NULL;
 
   OOJS_NATIVE_EXIT
 }

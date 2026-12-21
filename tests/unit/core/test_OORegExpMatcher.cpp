@@ -20,10 +20,11 @@
 
 #include <string>
 
+#include <gtest/gtest.h>
+
 #include "OOJSEngineCore.h"  // OOJSValue
 #include "OOJSFunction.h"
-#include "OORegExpMatcher.h"
-#include "oo_test.hpp"
+#include "RegExpMatcher.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/PList.hpp"
 
@@ -153,105 +154,103 @@ void OOJSReportPendingException(JSContext* context) {
 namespace {
 
 bool Matches(const std::string& string, const std::string& regExp,
-             OORegExpFlags flags = {}) {
-  std::shared_ptr<OORegExpMatcher> matcher = OORegExpMatcher::regExpMatcher();
+             oo::RegExpFlags flags = {}) {
+  std::shared_ptr<oo::RegExpMatcher> matcher = oo::RegExpMatcher::regExpMatcher();
   return matcher != nullptr && matcher->string(string, regExp, flags);
 }
 
 }  // namespace
 
-OO_TEST(matches) {
+TEST(OORegExpMatcher, matches) {
   {
     oo::AutoreleaseScope pool;
-    OO_CHECK(Matches("GeForce GTX 1080", "GeForce"));
-    OO_CHECK(Matches("GeForce GTX 1080", "^GeForce GTX [0-9]+$"));
-    OO_CHECK(!Matches("GeForce GTX 1080", "^GTX"));
-    OO_CHECK(!Matches("geforce", "GeForce"));
-    OO_CHECK(Matches("geforce", "GeForce", OORegExpFlags::kCaseInsensitive));
-    OO_CHECK(!Matches("one\ntwo", "^two"));
-    OO_CHECK(Matches("one\ntwo", "^two", OORegExpFlags::kMultiLine));
-    OO_CHECK(Matches("", "^$"));
-    OO_CHECK(Matches("caf\xC3\xA9",
+    EXPECT_TRUE(Matches("GeForce GTX 1080", "GeForce"));
+    EXPECT_TRUE(Matches("GeForce GTX 1080", "^GeForce GTX [0-9]+$"));
+    EXPECT_TRUE(!Matches("GeForce GTX 1080", "^GTX"));
+    EXPECT_TRUE(!Matches("geforce", "GeForce"));
+    EXPECT_TRUE(Matches("geforce", "GeForce", oo::RegExpFlags::kCaseInsensitive));
+    EXPECT_TRUE(!Matches("one\ntwo", "^two"));
+    EXPECT_TRUE(Matches("one\ntwo", "^two", oo::RegExpFlags::kMultiLine));
+    EXPECT_TRUE(Matches("", "^$"));
+    EXPECT_TRUE(Matches("caf\xC3\xA9",
                      "\xC3\xA9$"));  // UTF-8 in, and UTF-8 to the engine
-    OO_CHECK(OORegExpMatcher::regExpMatcher()->string("abc", "b"));  // flags 0
+    EXPECT_TRUE(oo::RegExpMatcher::regExpMatcher()->string("abc", "b"));  // flags 0
   }
 }
 
-OO_TEST(emptyPatternMatchesNothing) {
+TEST(OORegExpMatcher, emptyPatternMatchesNothing) {
   unsigned evaluations = sEvaluations;
-  OO_CHECK(!Matches("abc", ""));
-  OO_CHECK(!Matches("", ""));
-  OO_CHECK(sEvaluations == evaluations);  // returned before running anything
+  EXPECT_TRUE(!Matches("abc", ""));
+  EXPECT_TRUE(!Matches("", ""));
+  EXPECT_TRUE(sEvaluations == evaluations);  // returned before running anything
 }
 
-OO_TEST(regExpIsCachedByPatternAndFlags) {
-  std::shared_ptr<OORegExpMatcher> matcher = OORegExpMatcher::regExpMatcher();
+TEST(OORegExpMatcher, regExpIsCachedByPatternAndFlags) {
+  std::shared_ptr<oo::RegExpMatcher> matcher = oo::RegExpMatcher::regExpMatcher();
   unsigned made = sRegExpsMade;
-  OO_CHECK(matcher->string("abc", "c$", OORegExpFlags::kNone));
-  OO_CHECK(sRegExpsMade == made + 1);
-  OO_CHECK(!matcher->string("abd", "c$", OORegExpFlags::kNone));
-  OO_CHECK(sRegExpsMade == made + 1);  // same pattern and flags: cached
-  OO_CHECK(matcher->string("ABC", "c$", OORegExpFlags::kCaseInsensitive));
-  OO_CHECK(sRegExpsMade == made + 2);  // new flags
-  OO_CHECK(matcher->string("ABD", "d$", OORegExpFlags::kCaseInsensitive));
-  OO_CHECK(sRegExpsMade == made + 3);  // new pattern
-  OO_CHECK(matcher->string("abd", "d$", OORegExpFlags::kNone));
-  OO_CHECK(sRegExpsMade == made + 4);
+  EXPECT_TRUE(matcher->string("abc", "c$", oo::RegExpFlags::kNone));
+  EXPECT_TRUE(sRegExpsMade == made + 1);
+  EXPECT_TRUE(!matcher->string("abd", "c$", oo::RegExpFlags::kNone));
+  EXPECT_TRUE(sRegExpsMade == made + 1);  // same pattern and flags: cached
+  EXPECT_TRUE(matcher->string("ABC", "c$", oo::RegExpFlags::kCaseInsensitive));
+  EXPECT_TRUE(sRegExpsMade == made + 2);  // new flags
+  EXPECT_TRUE(matcher->string("ABD", "d$", oo::RegExpFlags::kCaseInsensitive));
+  EXPECT_TRUE(sRegExpsMade == made + 3);  // new pattern
+  EXPECT_TRUE(matcher->string("abd", "d$", oo::RegExpFlags::kNone));
+  EXPECT_TRUE(sRegExpsMade == made + 4);
 }
 
-OO_TEST(matchersHeldAcrossMatches) {
+TEST(OORegExpMatcher, matchersHeldAcrossMatches) {
   unsigned made = sFunctionsMade;
   unsigned engineCalls = sEngineCalls;
   {
-    std::shared_ptr<OORegExpMatcher> first = OORegExpMatcher::regExpMatcher();
-    OO_CHECK(first != nullptr);
-    OO_CHECK(OORegExpMatcher::regExpMatcher() == first);
-    OO_CHECK(Matches("x", "x"));
-    OO_CHECK(sFunctionsMade ==
+    std::shared_ptr<oo::RegExpMatcher> first = oo::RegExpMatcher::regExpMatcher();
+    EXPECT_TRUE(first != nullptr);
+    EXPECT_TRUE(oo::RegExpMatcher::regExpMatcher() == first);
+    EXPECT_TRUE(Matches("x", "x"));
+    EXPECT_TRUE(sFunctionsMade ==
              made + 1);  // one tester compiled for the held matcher
-    OO_CHECK(sEngineCalls ==
+    EXPECT_TRUE(sEngineCalls ==
              engineCalls + 1);  // the engine summoned once, by init()
   }
   {
-    OO_CHECK(OORegExpMatcher::regExpMatcher() != nullptr);
-    OO_CHECK(sFunctionsMade ==
+    EXPECT_TRUE(oo::RegExpMatcher::regExpMatcher() != nullptr);
+    EXPECT_TRUE(sFunctionsMade ==
              made + 2);  // the first matcher went with its last Ref
   }
 }
 
-OO_TEST(failedInitGivesNilAndRetries) {
+TEST(OORegExpMatcher, failedInitGivesNilAndRetries) {
   sFailCompile = true;
-  OO_CHECK(OORegExpMatcher::regExpMatcher() == nullptr);
+  EXPECT_TRUE(oo::RegExpMatcher::regExpMatcher() == nullptr);
   sFailCompile = false;
-  OO_CHECK(OORegExpMatcher::regExpMatcher() !=
+  EXPECT_TRUE(oo::RegExpMatcher::regExpMatcher() !=
            nullptr);  // nothing was kept: asked again
-  OO_CHECK(Matches("abc", "b"));
+  EXPECT_TRUE(Matches("abc", "b"));
 }
 
-OO_TEST(cxxMatches) {
-  std::shared_ptr<OORegExpMatcher> matcher = OORegExpMatcher::regExpMatcher();
-  OO_CHECK(matcher != nullptr);
-  OO_CHECK(matcher->string("GeForce GTX 1080", "^GeForce GTX [0-9]+$"));
-  OO_CHECK(!matcher->string("geforce", "GeForce"));
-  OO_CHECK(matcher->string("geforce", "GeForce", OORegExpFlags::kCaseInsensitive));
-  OO_CHECK(matcher->string("one\ntwo", "^two", OORegExpFlags::kMultiLine));
-  OO_CHECK(!matcher->string("abc", ""));
+TEST(OORegExpMatcher, cxxMatches) {
+  std::shared_ptr<oo::RegExpMatcher> matcher = oo::RegExpMatcher::regExpMatcher();
+  EXPECT_TRUE(matcher != nullptr);
+  EXPECT_TRUE(matcher->string("GeForce GTX 1080", "^GeForce GTX [0-9]+$"));
+  EXPECT_TRUE(!matcher->string("geforce", "GeForce"));
+  EXPECT_TRUE(matcher->string("geforce", "GeForce", oo::RegExpFlags::kCaseInsensitive));
+  EXPECT_TRUE(matcher->string("one\ntwo", "^two", oo::RegExpFlags::kMultiLine));
+  EXPECT_TRUE(!matcher->string("abc", ""));
 }
 
-OO_TEST(cxxOneMatcherWhileHeld) {
+TEST(OORegExpMatcher, cxxOneMatcherWhileHeld) {
   unsigned made = sFunctionsMade;
   {
-    std::shared_ptr<OORegExpMatcher> first = OORegExpMatcher::regExpMatcher();
-    OO_CHECK(OORegExpMatcher::regExpMatcher() == first);
-    OO_CHECK(sFunctionsMade == made + 1);
+    std::shared_ptr<oo::RegExpMatcher> first = oo::RegExpMatcher::regExpMatcher();
+    EXPECT_TRUE(oo::RegExpMatcher::regExpMatcher() == first);
+    EXPECT_TRUE(sFunctionsMade == made + 1);
   }
-  OO_CHECK(OORegExpMatcher::regExpMatcher() !=
+  EXPECT_TRUE(oo::RegExpMatcher::regExpMatcher() !=
            nullptr);  // the first was freed with its last Ref
-  OO_CHECK(sFunctionsMade == made + 2);
+  EXPECT_TRUE(sFunctionsMade == made + 2);
 
   sFailCompile = true;
-  OO_CHECK(OORegExpMatcher::regExpMatcher() == nullptr);
+  EXPECT_TRUE(oo::RegExpMatcher::regExpMatcher() == nullptr);
   sFailCompile = false;
 }
-
-OO_TEST_MAIN()

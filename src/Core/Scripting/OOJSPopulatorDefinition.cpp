@@ -25,10 +25,14 @@ MA 02110-1301, USA.
 
 #include "OOJSPopulatorDefinition.h"
 
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "Maths.h"
 #include "OOJSScript.h"
 #include "OOJSVector.h"
 #include "OOJavaScriptEngine.h"
-#include "OOMaths.h"
 #include "oofnd/Notification.hpp"
 
 // namespace
@@ -129,10 +133,13 @@ class PopulatorDefinitionForeign final : public oo::PListForeign {
   explicit PopulatorDefinitionForeign(
       std::shared_ptr<OOJSPopulatorDefinition> definition)
       : definition_(std::move(definition)) {}
+
   OOJSPopulatorDefinition* definition() const noexcept {
     return definition_.get();
   }
+
   std::string className() const override { return "OOJSPopulatorDefinition"; }
+
   std::string description() const override {
     return "<OOJSPopulatorDefinition>";
   }

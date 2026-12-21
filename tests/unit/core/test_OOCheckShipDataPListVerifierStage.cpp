@@ -20,29 +20,35 @@
 #include <filesystem>
 #include <fstream>
 
-#include "OOAIStateMachineVerifierStage.h"
-#include "OOCheckShipDataPListVerifierStage.h"
-#include "OOOXPVerifierStage.h"
-#include "OOPListSchemaVerifier.h"
-#include "OOPixMap.h"
-#include "OOTextureLoader.h"
-#include "oo_test.hpp"
+#include <gtest/gtest.h>
+
+#include "AIStateMachineVerifierStage.h"
+#include "CheckShipDataPListVerifierStage.h"
+#include "OXPVerifierStage.h"
+#include "PListSchemaVerifier.h"
+#include "PixMap.h"
+#include "TextureLoader.h"
 #include "oofnd/Log.hpp"
 #include "oofnd/PListParsing.hpp"
 
 /*	The game's OOLogging.mm reaches the resource manager, so it is not
    linked; the base calls this one function of it (a subclass responsibility).
 */
-void OOLogGenericSubclassResponsibilityForFunction(const char* inFunction) {
+namespace oo {
+
+void LogGenericSubclassResponsibilityForFunction(const char* inFunction) {
   (void)inFunction;
 }
 
 // OOPListParsing.mm reaches the universe; the AI stage reads AIs with this one
 // function of it.
-oo::PList OOPropertyListFromFile(const std::string& path) {
+oo::PList PropertyListFromFile(const std::string& path) {
   (void)path;
   return oo::PList();
 }
+
+}  // namespace oo
+
 
 /*	The verifier and the resource manager are not linked either (they reach
    the whole game). The stages talk to the verifier through its interface only,
@@ -75,11 +81,16 @@ oo::PList ResourceManager::whitelistDictionary() { return oo::PList(); }
 
 // The texture stage (linked for the intermediate class) loads through these; no
 // ship here names a texture.
-void OOFreePixMap(OOPixMap* ioPixMap) { *ioPixMap = OOPixMap{}; }
+namespace oo {
+
+void FreePixMap(PixMap* ioPixMap) { *ioPixMap = PixMap{}; }
+
+}  // namespace oo
+
 
 // The loader factory, as the stand-in answers it (nil).
-std::shared_ptr<OOTextureLoader> OOTextureLoader::loaderWithPath(
-    const std::optional<std::string>& /*path*/, OOTextureFlags /*options*/) {
+std::shared_ptr<oo::TextureLoader> oo::TextureLoader::loaderWithPath(
+    const std::optional<std::string>& /*path*/, oo::TextureFlags /*options*/) {
   return nullptr;
 }
 
@@ -97,32 +108,32 @@ int gSchemaVerifiers = 0;
 
 }  // namespace
 
-std::shared_ptr<OOPListSchemaVerifier> OOPListSchemaVerifier::verifierWithSchema(
+std::shared_ptr<oo::PListSchemaVerifier> oo::PListSchemaVerifier::verifierWithSchema(
     const oo::PList& schema) {
   if (schema.isNull()) return nullptr;
-  return std::shared_ptr<OOPListSchemaVerifier>(new OOPListSchemaVerifier(schema), oo::Dispose{});
+  return std::shared_ptr<oo::PListSchemaVerifier>(new oo::PListSchemaVerifier(schema), oo::Dispose{});
 }
 
-OOPListSchemaVerifier::OOPListSchemaVerifier(const oo::PList& schema) {
+oo::PListSchemaVerifier::PListSchemaVerifier(const oo::PList& schema) {
   _schema = schema;
   gSchemaVerifiers++;
 }
 
-void OOPListSchemaVerifier::setDelegate(
-    OOPListSchemaVerifierDelegate* delegate) {
+void oo::PListSchemaVerifier::setDelegate(
+    oo::PListSchemaVerifierDelegate* delegate) {
   _delegate = delegate;
 }  // Not retained, as the real verifier's.
-OOPListSchemaVerifierDelegate* OOPListSchemaVerifier::delegate() {
+oo::PListSchemaVerifierDelegate* oo::PListSchemaVerifier::delegate() {
   return _delegate;
 }
 
-bool OOPListSchemaVerifier::verifyPropertyList(const oo::PList& plist,
+bool oo::PListSchemaVerifier::verifyPropertyList(const oo::PList& plist,
                                                const std::string& name) {
   for (const auto& [key, value] : *plist.getIf<oo::PList::Dict>()) {
     const oo::PList keyPath = *oo::parsePropertyListData("(\"" + key + "\")");
     if (value.getIf<std::string>() != nullptr &&
         *value.getIf<std::string>() == "BAD") {
-      OOPListSchemaVerifierError error;
+      oo::PListSchemaVerifierError error;
       error.failureReason = "a test failure";
       error.userInfo =
           *oo::parsePropertyListData("{ keyPath = (\"" + key + "\"); }");
@@ -132,7 +143,7 @@ bool OOPListSchemaVerifier::verifyPropertyList(const oo::PList& plist,
     }
     if (value.getIf<std::string>() != nullptr &&
         *value.getIf<std::string>() == "DELEGATED") {
-      std::optional<OOPListSchemaVerifierError> error;
+      std::optional<oo::PListSchemaVerifierError> error;
       if (_delegate != nullptr)
         _delegate->verifierTestProperty(this, plist, name, value, keyPath,
                                         oo::PList(std::string("aTestType")),
@@ -142,7 +153,7 @@ bool OOPListSchemaVerifier::verifyPropertyList(const oo::PList& plist,
   return true;
 }
 
-std::optional<std::string> OOPListSchemaVerifier::descriptionForKeyPath(
+std::optional<std::string> oo::PListSchemaVerifier::descriptionForKeyPath(
     const oo::PList& keyPath) {
   std::string result;
   for (const oo::PList& component : *keyPath.getIf<oo::PList::Array>()) {
@@ -193,9 +204,9 @@ void WriteFile(const std::filesystem::path& path, const char* contents) {
 
 // The scanner, registered with the verifier and run over its OXP, as the
 // verifier runs it first.
-void RunScanner(OOOXPVerifier* verifier) {
-  OOFileScannerVerifierStage::nameForDependencyForVerifier(verifier);
-  verifier->stageWithName(OOFileScannerVerifierStage::kName)->run();
+void RunScanner(oo::OXPVerifier* verifier) {
+  oo::FileScannerVerifierStage::nameForDependencyForVerifier(verifier);
+  verifier->stageWithName(oo::FileScannerVerifierStage::kName)->run();
 }
 
 const std::vector<std::string> kScannerName = {"Scanning files"};
@@ -207,12 +218,12 @@ const std::filesystem::path kBase =
 
 // An OXP with the given files (path, contents), and its verifier with the
 // scanner run over it.
-OOOXPVerifier* MakeVerifier(
+oo::OXPVerifier* MakeVerifier(
     std::initializer_list<std::pair<const char*, const char*>> files) {
   std::filesystem::remove_all(kBase);
   std::filesystem::create_directories(kBase);
   for (const auto& [name, contents] : files) WriteFile(kBase / name, contents);
-  OOOXPVerifier* verifier =
+  oo::OXPVerifier* verifier =
       OOOXPVerifierTestAccess::Make(kBase.generic_string(), kConfiguration);
   RunScanner(verifier);
   StartLog();
@@ -239,41 +250,41 @@ std::vector<std::string> LinesForShip(const std::string& ship) {
 
 }  // namespace
 
-OO_TEST(nameAndNeighbours) {
+TEST(OOCheckShipDataPListVerifierStage, nameAndNeighbours) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({});
-    const std::shared_ptr<OOCheckShipDataPListVerifierStage> stage =
-        oo::makeShared<OOCheckShipDataPListVerifierStage>();
+    oo::OXPVerifier* verifier = MakeVerifier({});
+    const std::shared_ptr<oo::CheckShipDataPListVerifierStage> stage =
+        oo::makeShared<oo::CheckShipDataPListVerifierStage>();
     stage->setVerifier(verifier);
-    OO_CHECK(stage->name() ==
+    EXPECT_TRUE(stage->name() ==
              std::optional<std::string>("Checking shipdata.plist"));
-    OO_CHECK(stage->dependencies() == kScannerName);
-    OO_CHECK(verifier->stageWithName("Testing models") == nullptr);
-    OO_CHECK(stage->dependents() ==
+    EXPECT_TRUE(stage->dependencies() == kScannerName);
+    EXPECT_TRUE(verifier->stageWithName("Testing models") == nullptr);
+    EXPECT_TRUE(stage->dependents() ==
              (std::vector<std::string>{"Checking for unused files",
                                        "Testing textures and images",
                                        "Testing models", "Validating AIs"}));
-    OO_CHECK(verifier->stageWithName("Testing models") !=
+    EXPECT_TRUE(verifier->stageWithName("Testing models") !=
              nullptr);  // asking registers the model stage
-    OO_CHECK(verifier->stageWithName("Validating AIs") ==
+    EXPECT_TRUE(verifier->stageWithName("Validating AIs") ==
              nullptr);  // but not the AI stage
-    OO_CHECK(!stage->shouldRun());
+    EXPECT_TRUE(!stage->shouldRun());
     stage->run();
-    OO_CHECK(gLog.empty());
+    EXPECT_TRUE(gLog.empty());
 
     stage->setVerifier(MakeVerifier({{"Config/shipdata.plist", "( a )"}}));
-    OO_CHECK(stage->shouldRun());
+    EXPECT_TRUE(stage->shouldRun());
     stage->run();
-    OO_CHECK(gLog.size() == 1 &&
+    EXPECT_TRUE(gLog.size() == 1 &&
              LogLinesContaining(
                  "***** ERROR: shipdata.plist is not a dictionary.") == 1);
   }
   std::filesystem::remove_all(kBase);
 }
 
-OO_TEST(checksEachShip) {
+TEST(OOCheckShipDataPListVerifierStage, checksEachShip) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({
+    oo::OXPVerifier* verifier = MakeVerifier({
         {"Models/ship.dat", "model"},
         {"AIs/shipAI.plist", "{}"},
         {"Config/shipdata.plist",
@@ -296,82 +307,80 @@ OO_TEST(checksEachShip) {
          "	notDict = 7;"
          "}"},
     });
-    const std::shared_ptr<OOAIStateMachineVerifierStage> aiStage =
-        oo::makeShared<OOAIStateMachineVerifierStage>();
+    const std::shared_ptr<oo::AIStateMachineVerifierStage> aiStage =
+        oo::makeShared<oo::AIStateMachineVerifierStage>();
     verifier->registerStage(aiStage.get());
-    const std::shared_ptr<OOCheckShipDataPListVerifierStage> stage =
-        oo::makeShared<OOCheckShipDataPListVerifierStage>();
+    const std::shared_ptr<oo::CheckShipDataPListVerifierStage> stage =
+        oo::makeShared<oo::CheckShipDataPListVerifierStage>();
     stage->setVerifier(verifier);
     stage->dependents();  // registers the model stage, as the verifier's
                           // dependency pass does
     gLog.clear();
     stage->run();
 
-    OO_CHECK(gSchemaVerifiers >= 1);
-    OO_CHECK(LinesForShip("good").empty());
-    OO_CHECK(LogLinesContaining("- ship \"good\" OK.") == 1);
-    OO_CHECK(
+    EXPECT_TRUE(gSchemaVerifiers >= 1);
+    EXPECT_TRUE(LinesForShip("good").empty());
+    EXPECT_TRUE(LogLinesContaining("- ship \"good\" OK.") == 1);
+    EXPECT_TRUE(
         LinesForShip("keys") ==
         (std::vector<std::string>{"----- WARNING: key \"max_cargo\" does not "
                                   "apply to this category of ship.",
                                   "----- WARNING: key \"port_radius\" does not "
                                   "apply to this category of ship.",
                                   "----- WARNING: unknown key \"wibble\"."}));
-    OO_CHECK(
+    EXPECT_TRUE(
         LinesForShip("both") ==
         (std::vector<std::string>{"***** ERROR: ship is both a player ship and "
                                   "a station. Treating as non-station."}));
-    OO_CHECK(LinesForShip("station").empty() &&
+    EXPECT_TRUE(LinesForShip("station").empty() &&
              LogLinesContaining("- ship \"station\" OK.") == 1);
-    OO_CHECK(LinesForShip("template")
+    EXPECT_TRUE(LinesForShip("template")
                  .empty());  // another category's key is allowed in a template
-    OO_CHECK(LinesForShip("nomodel") ==
+    EXPECT_TRUE(LinesForShip("nomodel") ==
              (std::vector<std::string>{
                  "***** ERROR: ship does not specify model or like_ship."}));
-    OO_CHECK(
+    EXPECT_TRUE(
         LinesForShip("lost") ==
         (std::vector<std::string>{"----- WARNING: model \"lost.dat\" could not "
                                   "be found in Test.oxp or in Oolite."}));
-    OO_CHECK(
+    EXPECT_TRUE(
         LinesForShip("schema") ==
         (std::vector<std::string>{
             "***** ERROR: verification of ship \"schema\" failed at "
             "\"bounty\": a test failure",
             "- Skipping verification for type aTestType at schema.notes."}));
-    OO_CHECK(LogLinesContaining("***** ERROR: shipdata.plist entry for "
+    EXPECT_TRUE(LogLinesContaining("***** ERROR: shipdata.plist entry for "
                                 "\"notDict\" is not a dictionary.") == 1);
 
     // Ships in case-insensitive order of their keys.
-    OO_CHECK(gLog.front().find("\"both\"") != std::string::npos);
+    EXPECT_TRUE(gLog.front().find("\"both\"") != std::string::npos);
 
     // The models found went to the model stage; the AI (not the JavaScript one)
     // to the AI stage.
-    OO_CHECK(verifier->stageWithName("Testing models")->shouldRun());
-    OO_CHECK(aiStage->shouldRun());
+    EXPECT_TRUE(verifier->stageWithName("Testing models")->shouldRun());
+    EXPECT_TRUE(aiStage->shouldRun());
   }
   std::filesystem::remove_all(kBase);
 }
 
 // The stage is global: the verifier registers it and finds it by name, and it
 // describes itself with its class's name.
-OO_TEST(facade) {
+TEST(OOCheckShipDataPListVerifierStage, facade) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({});
-    const std::shared_ptr<OOCheckShipDataPListVerifierStage> stage =
-        oo::makeShared<OOCheckShipDataPListVerifierStage>();
-    OO_CHECK(stage->description().starts_with(
+    oo::OXPVerifier* verifier = MakeVerifier({});
+    const std::shared_ptr<oo::CheckShipDataPListVerifierStage> stage =
+        oo::makeShared<oo::CheckShipDataPListVerifierStage>();
+    EXPECT_TRUE(stage->description().starts_with(
         "<OOCheckShipDataPListVerifierStage 0x"));
 
     verifier->registerStage(stage.get());
-    OO_CHECK(verifier->stageWithName("Checking shipdata.plist") == stage.get());
-    OO_CHECK(stage->name() ==
+    EXPECT_TRUE(verifier->stageWithName("Checking shipdata.plist") == stage.get());
+    EXPECT_TRUE(stage->name() ==
              std::optional<std::string>("Checking shipdata.plist"));
-    OO_CHECK(stage->dependencies() == kScannerName);
-    OO_CHECK(stage->dependents() ==
+    EXPECT_TRUE(stage->dependencies() == kScannerName);
+    EXPECT_TRUE(stage->dependents() ==
              (std::vector<std::string>{"Checking for unused files",
                                        "Testing textures and images",
                                        "Testing models", "Validating AIs"}));
   }
 }
-
-OO_TEST_MAIN()

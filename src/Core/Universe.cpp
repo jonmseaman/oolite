@@ -25,11 +25,15 @@ MA 02110-1301, USA.
 #include "Universe.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
+#include <numbers>
 #include <optional>
 #include <set>
 #include <string>
@@ -38,103 +42,117 @@ MA 02110-1301, USA.
 #include <vector>
 
 #include "AI.h"
+#include "AsyncWorkManager.h"
+#include "BreakPatternEntity.h"
+#include "CPUInfo.h"
+#include "CacheManager.h"
+#include "Character.h"
 #include "CollisionRegion.h"
+#include "Color.h"
+#include "ConstToString.h"
+#include "DebugStandards.h"
+#include "DebugSupport.h"
+#include "Description.h"
 #include "DockEntity.h"
 #include "DustEntity.h"
+#include "EntityFilterPredicate.h"
+#include "EquipmentType.h"
+#include "ExplosionCloudEntity.h"
+#include "FlashEffectEntity.h"
 #include "GameController.h"
+#include "GraphicsResetManager.h"
 #include "GuiDisplayGen.h"
 #include "HeadUpDisplay.h"
+#include "JoystickManager.h"
+#include "LightParticleEntity.h"
+#include "LogIndentScope.h"
+#include "LoggingExtended.h"
+#include "Material.h"
+#include "MusicController.h"
 #include "MyOpenGLView.h"
-#include "OOAsyncWorkManager.h"
-#include "OOBreakPatternEntity.h"
-#include "OOCPUInfo.h"
-#include "OOCacheManager.h"
-#include "OOCharacter.h"
-#include "OOColor.h"
 #include "OOConstToJSString.h"
-#include "OOConstToString.h"
-#include "OODebugStandards.h"
-#include "OODebugSupport.h"
-#include "OODescription.h"
-#include "OOEntityFilterPredicate.h"
-#include "OOEquipmentType.h"
-#include "OOExplosionCloudEntity.h"
-#include "OOFlashEffectEntity.h"
-#include "OOGraphicsResetManager.h"
 #include "OOJSEngineTimeManagement.h"
 #include "OOJSPopulatorDefinition.h"
-#include "OOJoystickManager.h"
-#include "OOLightParticleEntity.h"
-#include "OOLoggingExtended.h"
-#include "OOMaterial.h"
-#include "OOMusicController.h"
-#include "OOOpenGL.h"
-#include "OOOpenGLExtensionManager.h"
-#include "OOOpenGLMatrixManager.h"
-#include "OOPListGameTypes.h"  // used by every build, not only OO_LOCALIZATION_TOOLS ones
-#include "OOPlanetEntity.h"
-#include "OOProbabilitySet.h"
-#include "OORingEffectEntity.h"
-#include "OOShaderProgram.h"
-#include "OOShipGroup.h"
-#include "OOShipLibraryDescriptions.h"
-#include "OOShipRegistry.h"
-#include "OOStringExpander.h"
-#include "OOStringParsing.h"  // IWYU pragma: keep: used only by code some build options compile
-#include "OOSunEntity.h"
-#include "OOSystemDescriptionManager.h"
-#include "OOTexture.h"
 #include "OOVersion.h"  // IWYU pragma: keep; OO_VERSION_FULL in DEV_RELEASE builds
-#include "OOVisualEffectEntity.h"
-#include "OOWaypointEntity.h"
+#include "OpenGL.h"
+#include "OpenGLExtensionManager.h"
+#include "OpenGLMatrixManager.h"
+#include "PListGameTypes.h"  // used by every build, not only OO_LOCALIZATION_TOOLS ones
+#include "PlanetEntity.h"
 #include "PlayerEntity.h"
+#include "ProbabilitySet.h"
 #include "ProxyPlayerEntity.h"
 #include "ResourceManager.h"
+#include "RingEffectEntity.h"
+#include "ShaderProgram.h"
 #include "ShipEntityAI.h"
+#include "ShipGroup.h"
+#include "ShipLibraryDescriptions.h"
+#include "ShipRegistry.h"
 #include "SkyEntity.h"
+#include "SpeechSynthesizer.h"
 #include "StationEntity.h"
+#include "StringExpander.h"
+#include "StringParsing.h"  // IWYU pragma: keep: used only by code some build options compile
+#include "SunEntity.h"
+#include "SystemDescriptionManager.h"
+#include "Texture.h"
+#include "VisualEffectEntity.h"
+#include "WaypointEntity.h"
 #include "WormholeEntity.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/Date.hpp"
 #include "oofnd/Defaults.hpp"
+#include "oofnd/Exception.hpp"
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/Log.hpp"
 #include "oofnd/PList.hpp"
-#include "oofnd/PListParsing.hpp"
+#include "oofnd/PListFile.hpp"
 #include "oofnd/Process.hpp"  // IWYU pragma: keep: used only with OO_LOCALIZATION_TOOLS
 #include "oofnd/Scanner.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOAssert.h"
-#include "oofnd/objc/OOException.h"
+#include "oofnd/objc/Assert.h"
 
 #if OO_LOCALIZATION_TOOLS
 #include <cstring>
 
-#include "OOConvertSystemDescriptions.h"
+#include "ConvertSystemDescriptions.h"
 #endif
 
-constexpr int DEMO_FLY_IN = 101;
-constexpr int DEMO_SHOW_THING = DEMO_FLY_IN + 1;
-constexpr int DEMO_FLY_OUT = DEMO_SHOW_THING + 1;
+constexpr double DEMO2_VANISHING_DISTANCE = 650.0;
+constexpr double DEMO2_FLY_IN_STAGE_TIME = 0.4;
 
-#define DEMO2_VANISHING_DISTANCE 650.0
-#define DEMO2_FLY_IN_STAGE_TIME 0.4
-
-#define MAX_NUMBER_OF_ENTITIES 200
-#define STANDARD_STATION_ROLL 0.4
+constexpr int MAX_NUMBER_OF_ENTITIES = 200;
+constexpr double STANDARD_STATION_ROLL = 0.4;
 // currently twice scanner radius
-#define LANE_WIDTH 51200.0
+constexpr double LANE_WIDTH = 51200.0;
 
-constexpr std::string_view kOOLogUniversePopulateError =
+namespace oo {
+
+constexpr std::string_view kLogUniversePopulateError =
     "universe.populate.error";
-constexpr std::string_view kOOLogUniversePopulateWitchspace =
+constexpr std::string_view kLogUniversePopulateWitchspace =
     "universe.populate.witchspace";
-#ifndef NDEBUG  // read only by the #ifndef NDEBUG list checks below (unused,
-                // and so a warning, in deployment builds)
-constexpr std::string_view kOOLogEntityVerificationError =
+
+}  // namespace oo
+
+// read only by the #ifndef NDEBUG list checks below (unused, and so a warning,
+// in deployment builds)
+#ifndef NDEBUG
+namespace oo {
+
+constexpr std::string_view kLogEntityVerificationError =
     "entity.linkedList.verify.error";
-constexpr std::string_view kOOLogEntityVerificationRebuild =
+
+}  // namespace oo
+
+namespace oo {
+
+constexpr std::string_view kLogEntityVerificationRebuild =
     "entity.linkedList.verify.rebuild";
+
+}  // namespace oo
+
 #endif
 
 const GLfloat framebufferQuadVertices[] = {
@@ -155,8 +173,9 @@ extern Entity* gOOJSPlayerIfStale;
 Entity* gOOJSPlayerIfStale = nullptr;  // the player's C++ entity
 
 static bool MaintainLinkedLists(Universe* uni);
+
 namespace {
-OOINLINE bool EntityInRange(HPVector p1, Entity* e2, float range);
+bool EntityInRange(HPVector p1, Entity* e2, float range);
 }  // namespace
 
 /* TODO: route calculation is really slow - find a way to safely enable this */
@@ -171,11 +190,11 @@ namespace {
 // a negative one as a large unsigned number, and the setter clamped anything
 // >= kOOGraphicsDetailMaximum to it. Clamping as an integer means the enum only
 // ever holds one of its own values (the same idiom as OOSystemLayerFromNumber).
-OOGraphicsDetail OOGraphicsDetailFromNumber(unsigned int number) {
-  return (number >
-          static_cast<unsigned int>(oo::ToUnderlying(kOOGraphicsDetailMaximum)))
-             ? kOOGraphicsDetailMaximum
-             : static_cast<OOGraphicsDetail>(number);
+oo::GraphicsDetail GraphicsDetailFromNumber(unsigned int number) {
+  return (number > static_cast<unsigned int>(
+                       oo::ToUnderlying(oo::kGraphicsDetailMaximum)))
+             ? oo::kGraphicsDetailMaximum
+             : static_cast<oo::GraphicsDetail>(number);
 }
 
 // Defined with the configuration readers and the shipyard helpers below.
@@ -229,8 +248,8 @@ int ScriptValueInt(const oo::PList& value) {
 // exception.
 void RemoveFirstWormhole(std::vector<oo::EntityHold>& wormholes) {
   if (wormholes.empty()) {
-    OORaiseException(OORangeException,
-                     "Index 0 is out of range 0 (in 'removeObjectAtIndex:')");
+    oo::RaiseException(oo::RangeException,
+                       "Index 0 is out of range 0 (in 'removeObjectAtIndex:')");
   }
   wormholes.erase(wormholes.begin());
 }
@@ -263,7 +282,7 @@ Universe::Universe() {}
 Universe::~Universe() { dealloc(); }
 
 std::unique_ptr<Universe> Universe::newUniverse(
-    ::MyOpenGLView* inGameView, const OOHeadlessOptions& options) {
+    ::MyOpenGLView* inGameView, const oo::HeadlessOptions& options) {
   /*	The universe first: one refused below is destroyed at once, and its
      teardown runs the whole body.
   */
@@ -271,9 +290,9 @@ std::unique_ptr<Universe> Universe::newUniverse(
 
   if (gSharedUniverse != nullptr) {
     universe.reset();
-    OORaiseException(OOInternalInconsistencyException,
-                     "%s: expected only one Universe to exist at a time.",
-                     "-[Universe(OOObjCBridge) initWithGameView:]");
+    oo::RaiseException(oo::InternalInconsistencyException,
+                       "%s: expected only one Universe to exist at a time.",
+                       "-[Universe(OOObjCBridge) initWithGameView:]");
   }
 
   OO_DEBUG_PROGRESS("Universe initWithGameView:");
@@ -286,23 +305,24 @@ std::unique_ptr<Universe> Universe::newUniverse(
    and checked that it is the only one. The body is the method's.
 */
 void Universe::initWithGameView(::MyOpenGLView* inGameView,
-                                const OOHeadlessOptions& options) {
+                                const oo::HeadlessOptions& options) {
   _doingStartUp = true;
   _options = options;
 
   if (options.seed.has_value()) {
     // One seed for both generators, so a seeded game repeats.
     ranrot_srand(*options.seed);
-    OOInitReallyRandom(*options.seed);
+    oo::InitReallyRandom(*options.seed);
   } else {
-    OOInitReallyRandom(oo::date::timeIntervalSinceReferenceDate() * 1e9);
+    oo::InitReallyRandom(static_cast<uint64_t>(
+        oo::date::timeIntervalSinceReferenceDate() * 1e9));
   }
 
   oo::Defaults& prefs = oo::Defaults::standard();
 
   // prefs value no longer used - per save game but startup needs to
   // be non-strict (a game made with no add-ons stays strict)
-  useAddOns = std::string(options.addOns == OOHeadlessOptions::AddOns::kNone
+  useAddOns = std::string(options.addOns == oo::HeadlessOptions::AddOns::kNone
                               ? SCENARIO_OXP_DEFINITION_NONE
                               : SCENARIO_OXP_DEFINITION_ALL);
 
@@ -312,26 +332,26 @@ void Universe::initWithGameView(::MyOpenGLView* inGameView,
   allPlanets.clear();
   allStations.clear();
 
-  OOCPUInfoInit();
-  OOJoystickManager::sharedStickHandler();
+  oo::CPUInfoInit();
+  oo::JoystickManager::sharedStickHandler();
 
   // init OpenGL extension manager (must be done before any other threads might
   // use it)
-  OOOpenGLExtensionManager::sharedManager();
-  setDetailLevelDirectly(OOGraphicsDetailFromNumber(
+  oo::OpenGLExtensionManager::sharedManager();
+  setDetailLevelDirectly(GraphicsDetailFromNumber(
       prefs.object("detailLevel").isNull()
           ? static_cast<unsigned int>(
-                oo::ToUnderlying(OOOpenGLExtensionManager::sharedManager()
+                oo::ToUnderlying(oo::OpenGLExtensionManager::sharedManager()
                                      ->defaultDetailLevel()))
           : static_cast<unsigned int>(prefs.integerForKey("detailLevel"))));
 
   initTargetFramebufferWithViewSize(
       (gameView != nullptr ? gameView->backingViewSize() : NSSize{}));
 
-  ::OOMaterial::setUp();
+  ::oo::Material::setUp();
 
   // Preload cache
-  OOCacheManager::sharedCache();
+  oo::CacheManager::sharedCache();
 
 #if OOLITE_SPEECH_SYNTH
   OO_LOG("speech.synthesis", "Spoken messages are {}.",
@@ -359,10 +379,10 @@ void Universe::initWithGameView(::MyOpenGLView* inGameView,
   OO_LOG("MSAA.setup", "Multisample anti-aliasing {}requested.",
          (inGameView != nullptr ? inGameView->msaa() : false) ? "" : "not ");
   if (inGameView != nullptr)
-    inGameView->setFov(OOClamp_0_max_f(prefs.object("fov-value").isNull()
-                                           ? 57.2f
-                                           : prefs.floatForKey("fov-value"),
-                                       MAX_FOV_DEG),
+    inGameView->setFov(oo::Clamp_0_max_f(prefs.object("fov-value").isNull()
+                                             ? 57.2f
+                                             : prefs.floatForKey("fov-value"),
+                                         MAX_FOV_DEG),
                        false);
   if ((inGameView != nullptr ? inGameView->fov(false) : 0.0f) < MIN_FOV_DEG) {
     if (inGameView != nullptr) inGameView->setFov(MIN_FOV_DEG, false);
@@ -374,21 +394,14 @@ void Universe::initWithGameView(::MyOpenGLView* inGameView,
 
   // Set up speech synthesizer.
 #if OOLITE_SPEECH_SYNTH
-#if OOLITE_ESPEAK
-  int volume = ::OOSound::masterVolume() * 100;
-  espeak_SetParameter(espeakPUNCTUATION, espeakPUNCT_NONE, 0);
-  espeak_SetParameter(espeakVOLUME, volume, 0);
-  espeak_voices = espeak_ListVoices(nullptr);
-  for (espeak_voice_count = 0; espeak_voices[espeak_voice_count];
-       ++espeak_voice_count)
-    /**/;
-#endif
+  oo::SpeechSynthesizer::shared().loadVoices(
+      static_cast<int>(::oo::Sound::masterVolume() * 100));
 #endif
 
   ::GameController::sharedController()->logProgress(OO_DESC("loading-ships"));
   // Load ship data
 
-  OOShipRegistry::sharedRegistry();
+  oo::ShipRegistry::sharedRegistry();
 
   entities.reserve(MAX_NUMBER_OF_ENTITIES);
 
@@ -411,8 +424,8 @@ void Universe::initWithGameView(::MyOpenGLView* inGameView,
   // [self preloadSounds];	// Must be after setUpSettings.
 
   // Preload particle effect textures:
-  ::OOLightParticleEntity::setUpTexture();
-  ::OOFlashEffectEntity::setUpTexture();
+  ::oo::LightParticleEntity::setUpTexture();
+  ::oo::FlashEffectEntity::setUpTexture();
 
   // set up cargopod templates
   setUpCargoPods();
@@ -421,7 +434,7 @@ void Universe::initWithGameView(::MyOpenGLView* inGameView,
   player->deferredInit();
   addEntity(player);
 
-  if (player != nullptr) player->setStatus(OOEntityStatus::kStartGame);
+  if (player != nullptr) player->setStatus(oo::EntityStatus::kStartGame);
   if (player != nullptr) player->setShowDemoShips(true);
 
   setUpInitialUniverse();
@@ -500,13 +513,11 @@ void Universe::dealloc() {
 
   entitiesDeadThisUpdate.clear();
 
-  OOCacheManager::sharedCache()->flush();
+  oo::CacheManager::sharedCache()->flush();
 
 #if OOLITE_SPEECH_SYNTH
   speechArray = oo::PList();
-#if OOLITE_ESPEAK
-  espeak_Cancel();
-#endif
+  oo::SpeechSynthesizer::shared().stop();
 #endif
 
   deleteOpenGLObjects();
@@ -521,8 +532,9 @@ static bool demo_light_on = false;
 static GLfloat sun_off[4] = {0.0, 0.0, 0.0, 1.0};
 static GLfloat demo_light_position[4] = {DEMO_LIGHT_POSITION, 1.0};
 
-#define DOCKED_AMBIENT_LEVEL 0.2f  // Was 0.05, 'temporarily' set to 0.2.
-#define DOCKED_ILLUM_LEVEL 0.7f
+// Was 0.05, 'temporarily' set to 0.2.
+constexpr float DOCKED_AMBIENT_LEVEL = 0.2f;
+constexpr float DOCKED_ILLUM_LEVEL = 0.7f;
 static GLfloat docked_light_ambient[4] = {
     DOCKED_AMBIENT_LEVEL, DOCKED_AMBIENT_LEVEL, DOCKED_AMBIENT_LEVEL, 1.0f};
 static GLfloat docked_light_diffuse[4] = {
@@ -535,9 +547,9 @@ static GLfloat docked_light_specular[4] = {
 // used for ambient, 0.0 means only sky colour is used.
 // TODO: considering the size of the sun and the number of background stars
 // might be worthwhile. -- Ahruman 20080322
-#define SUN_AMBIENT_INFLUENCE 0.75
+constexpr double SUN_AMBIENT_INFLUENCE = 0.75;
 // How dark the default ambient level of 1.0 will be
-#define SKY_AMBIENT_ADJUSTMENT 0.0625
+constexpr double SKY_AMBIENT_ADJUSTMENT = 0.0625;
 
 namespace {
 
@@ -566,7 +578,8 @@ std::size_t DemoClassCount(const oo::PList& demoShips, std::size_t index) {
 // The class of the first ship of the demo class at <index>; "" where it was nil
 // (oo::StdString(nil)).
 std::string DemoClassAt(const oo::PList& demoShips, std::size_t index) {
-  return OptionalStringIn(DemoShipEntry(demoShips, index, 0), kOODemoShipClass)
+  return OptionalStringIn(DemoShipEntry(demoShips, index, 0),
+                          oo::kDemoShipClass)
       .value_or(std::string());
 }
 
@@ -592,7 +605,7 @@ std::string CustomLibraryText(std::string_view descKey,
                               const std::string& override) {
   const std::optional<std::string> expanded = ExpandText(override);
   return oo::str::formatRuntime(
-      OOLookUpDescriptionPRIV(std::string(descKey)),
+      oo::LookUpDescriptionPRIV(std::string(descKey)),
       {expanded.has_value() ? oo::str::FormatArg(*expanded)
                             : oo::str::FormatArg::null()});
 }
@@ -610,15 +623,14 @@ std::vector<std::string> FieldsUpToNil(
 }
 
 bool IsCandidateMainStationPredicate(Entity* entity, void* /*parameter*/) {
-  return entity->getIsStation() &&
-         !entity->isExplicitlyNotMainStation;  // [entity isStation]
+  // [entity isStation]
+  return entity->getIsStation() && !entity->isExplicitlyNotMainStation;
 }
 
 bool IsFriendlyStationPredicate(Entity* entity, void* parameter) {
+  // the C++ entity // [entity isStation], -isHostileTo:
   return entity->getIsStation() &&
-         !oo::ToShip(entity)->isHostileTo(static_cast<Entity*>(
-             parameter));  // the C++ entity //
-                           // [entity isStation], -isHostileTo:
+         !oo::ToShip(entity)->isHostileTo(static_cast<Entity*>(parameter));
 }
 
 }  // namespace
@@ -626,22 +638,22 @@ bool IsFriendlyStationPredicate(Entity* entity, void* parameter) {
 #define PROFILE_SHIP_SELECTION 0
 
 // global rotation matrix definitions
-static const OOMatrix fwd_matrix = {{{1.0f, 0.0f, 0.0f, 0.0f},
-                                     {0.0f, 1.0f, 0.0f, 0.0f},
-                                     {0.0f, 0.0f, 1.0f, 0.0f},
-                                     {0.0f, 0.0f, 0.0f, 1.0f}}};
-static const OOMatrix aft_matrix = {{{-1.0f, 0.0f, 0.0f, 0.0f},
-                                     {0.0f, 1.0f, 0.0f, 0.0f},
-                                     {0.0f, 0.0f, -1.0f, 0.0f},
-                                     {0.0f, 0.0f, 0.0f, 1.0f}}};
-static const OOMatrix port_matrix = {{{0.0f, 0.0f, -1.0f, 0.0f},
-                                      {0.0f, 1.0f, 0.0f, 0.0f},
-                                      {1.0f, 0.0f, 0.0f, 0.0f},
-                                      {0.0f, 0.0f, 0.0f, 1.0f}}};
-static const OOMatrix starboard_matrix = {{{0.0f, 0.0f, 1.0f, 0.0f},
-                                           {0.0f, 1.0f, 0.0f, 0.0f},
-                                           {-1.0f, 0.0f, 0.0f, 0.0f},
-                                           {0.0f, 0.0f, 0.0f, 1.0f}}};
+static const oo::Matrix fwd_matrix = {{{1.0f, 0.0f, 0.0f, 0.0f},
+                                       {0.0f, 1.0f, 0.0f, 0.0f},
+                                       {0.0f, 0.0f, 1.0f, 0.0f},
+                                       {0.0f, 0.0f, 0.0f, 1.0f}}};
+static const oo::Matrix aft_matrix = {{{-1.0f, 0.0f, 0.0f, 0.0f},
+                                       {0.0f, 1.0f, 0.0f, 0.0f},
+                                       {0.0f, 0.0f, -1.0f, 0.0f},
+                                       {0.0f, 0.0f, 0.0f, 1.0f}}};
+static const oo::Matrix port_matrix = {{{0.0f, 0.0f, -1.0f, 0.0f},
+                                        {0.0f, 1.0f, 0.0f, 0.0f},
+                                        {1.0f, 0.0f, 0.0f, 0.0f},
+                                        {0.0f, 0.0f, 0.0f, 1.0f}}};
+static const oo::Matrix starboard_matrix = {{{0.0f, 0.0f, 1.0f, 0.0f},
+                                             {0.0f, 1.0f, 0.0f, 0.0f},
+                                             {-1.0f, 0.0f, 0.0f, 0.0f},
+                                             {0.0f, 0.0f, 0.0f, 1.0f}}};
 
 static bool MaintainLinkedLists(Universe* uni) {
   OOCParameterAssert(uni != nullptr);
@@ -654,7 +666,7 @@ static bool MaintainLinkedLists(Universe* uni) {
 
     last = nullptr;
 
-    n = uni->n_entities;
+    n = static_cast<int>(uni->n_entities);
     checkEnt = uni->x_list_start;
     while ((n--) && (checkEnt)) {
       last = checkEnt;
@@ -662,24 +674,24 @@ static bool MaintainLinkedLists(Universe* uni) {
     }
     if ((checkEnt) || (n > 0)) {
 #ifndef NDEBUG
-      OO_LOG(kOOLogEntityVerificationError, "Broken x_next {} list ({}) ***",
+      OO_LOG(oo::kLogEntityVerificationError, "Broken x_next {} list ({}) ***",
              oo::EntityDescription(uni->x_list_start), n);
 #endif
       result = false;
     }
 
-    n = uni->n_entities;
+    n = static_cast<int>(uni->n_entities);
     checkEnt = last;
     while ((n--) && (checkEnt)) checkEnt = checkEnt->x_previous;
     if ((checkEnt) || (n > 0)) {
 #ifndef NDEBUG
-      OO_LOG(kOOLogEntityVerificationError,
+      OO_LOG(oo::kLogEntityVerificationError,
              "Broken x_previous {} list ({}) ***",
              oo::EntityDescription(uni->x_list_start), n);
 #endif
       if (result) {
 #ifndef NDEBUG
-        OO_LOG(kOOLogEntityVerificationRebuild, "{}",
+        OO_LOG(oo::kLogEntityVerificationRebuild, "{}",
                "REBUILDING x_previous list from x_next list");
 #endif
         checkEnt = uni->x_list_start;
@@ -692,7 +704,7 @@ static bool MaintainLinkedLists(Universe* uni) {
       }
     }
 
-    n = uni->n_entities;
+    n = static_cast<int>(uni->n_entities);
     checkEnt = uni->y_list_start;
     while ((n--) && (checkEnt)) {
       last = checkEnt;
@@ -700,25 +712,25 @@ static bool MaintainLinkedLists(Universe* uni) {
     }
     if ((checkEnt) || (n > 0)) {
 #ifndef NDEBUG
-      OO_LOG(kOOLogEntityVerificationError,
+      OO_LOG(oo::kLogEntityVerificationError,
              "Broken *** broken y_next {} list ({}) ***",
              oo::EntityDescription(uni->y_list_start), n);
 #endif
       result = false;
     }
 
-    n = uni->n_entities;
+    n = static_cast<int>(uni->n_entities);
     checkEnt = last;
     while ((n--) && (checkEnt)) checkEnt = checkEnt->y_previous;
     if ((checkEnt) || (n > 0)) {
 #ifndef NDEBUG
-      OO_LOG(kOOLogEntityVerificationError,
+      OO_LOG(oo::kLogEntityVerificationError,
              "Broken y_previous {} list ({}) ***",
              oo::EntityDescription(uni->y_list_start), n);
 #endif
       if (result) {
 #ifndef NDEBUG
-        OO_LOG(kOOLogEntityVerificationRebuild, "{}",
+        OO_LOG(oo::kLogEntityVerificationRebuild, "{}",
                "REBUILDING y_previous list from y_next list");
 #endif
         checkEnt = uni->y_list_start;
@@ -731,7 +743,7 @@ static bool MaintainLinkedLists(Universe* uni) {
       }
     }
 
-    n = uni->n_entities;
+    n = static_cast<int>(uni->n_entities);
     checkEnt = uni->z_list_start;
     while ((n--) && (checkEnt)) {
       last = checkEnt;
@@ -739,31 +751,30 @@ static bool MaintainLinkedLists(Universe* uni) {
     }
     if ((checkEnt) || (n > 0)) {
 #ifndef NDEBUG
-      OO_LOG(kOOLogEntityVerificationError, "Broken z_next {} list ({}) ***",
+      OO_LOG(oo::kLogEntityVerificationError, "Broken z_next {} list ({}) ***",
              oo::EntityDescription(uni->z_list_start), n);
 #endif
       result = false;
     }
 
-    n = uni->n_entities;
+    n = static_cast<int>(uni->n_entities);
     checkEnt = last;
     while ((n--) && (checkEnt)) checkEnt = checkEnt->z_previous;
     if ((checkEnt) || (n > 0)) {
 #ifndef NDEBUG
-      OO_LOG(kOOLogEntityVerificationError,
+      OO_LOG(oo::kLogEntityVerificationError,
              "Broken z_previous {} list ({}) ***",
              oo::EntityDescription(uni->z_list_start), n);
 #endif
       if (result) {
 #ifndef NDEBUG
-        OO_LOG(kOOLogEntityVerificationRebuild, "{}",
+        OO_LOG(oo::kLogEntityVerificationRebuild, "{}",
                "REBUILDING z_previous list from z_next list");
 #endif
         checkEnt = uni->z_list_start;
         OOCAssert(checkEnt != nullptr,
-                  "Expected z-list to be non-empty.");  // Previously an
-                                                        // implicit assumption.
-                                                        // -- Ahruman 2011-01-25
+                  // Previously an implicit assumption. -- Ahruman 2011-01-25
+                  "Expected z-list to be non-empty.");
         checkEnt->z_previous = nullptr;
         while (checkEnt->z_next) {
           last = checkEnt;
@@ -776,11 +787,11 @@ static bool MaintainLinkedLists(Universe* uni) {
 
   if (!result) {
 #ifndef NDEBUG
-    OO_LOG(kOOLogEntityVerificationRebuild, "{}",
+    OO_LOG(oo::kLogEntityVerificationRebuild, "{}",
            "Rebuilding all linked lists from scratch");
 #endif
-    const std::vector<oo::EntityHold> allEntities =
-        uni->entities;  // a snapshot, as the enumeration was
+    // a snapshot, as the enumeration was
+    const std::vector<oo::EntityHold> allEntities = uni->entities;
     uni->x_list_start = nullptr;
     uni->y_list_start = nullptr;
     uni->z_list_start = nullptr;
@@ -802,7 +813,7 @@ static bool MaintainLinkedLists(Universe* uni) {
 }
 
 namespace {
-OOINLINE bool EntityInRange(HPVector p1, Entity* e2, float range) {
+bool EntityInRange(HPVector p1, Entity* e2, float range) {
   if (range < 0) return true;
   float cr = range + e2->collision_radius;
   return HPdistance2(e2->position, p1) < cr * cr;
@@ -816,8 +827,8 @@ std::optional<std::string> OptionalStringAt(
     std::size_t index);  // defined with the configuration readers below
 std::optional<std::string> OptionalStringIn(const oo::PList& dict,
                                             std::string_view key);
-std::string ExpandKey(
-    const std::string& key);  // defined with the shipyard helpers below
+// defined with the shipyard helpers below
+std::string ExpandKey(const std::string& key);
 
 // Both present and equal.
 bool SameMessage(const std::optional<std::string>& current,
@@ -837,9 +848,12 @@ unsigned sDescriptionsGeneration = 0;
 // list if it is a dictionary, else (missing, unreadable, unparsable, another
 // kind) a null PList. As ResourceManager.cpp.
 oo::PList DictionaryWithContentsOfFile(const std::string& path) {
-  const auto data = oo::fs::readFile(oo::fs::pathFromUTF8(path));
-  if (!data) return oo::PList();
-  auto plist = oo::parsePropertyListData(data->stringView());
+  auto plist = oo::parsePListFile(
+      path, [](const std::string& p) -> std::optional<oo::Data> {
+        auto data = oo::fs::readFile(oo::fs::pathFromUTF8(p));
+        if (!data) return std::nullopt;
+        return std::move(*data);
+      });
   if (!plist || !plist->isDict()) return oo::PList();
   return std::move(*plist);
 }
@@ -880,13 +894,13 @@ oo::PList PListForKeyIn(const oo::PList& dict, std::string_view key) {
 // value; the zero vector for a null configuration (messaging nil).
 Vector VectorIn(const oo::PList& dict, std::string_view key, Vector fallback) {
   if (dict.isNull()) return kZeroVector;
-  return OOVectorFromPList(dict.find(key), fallback);
+  return oo::VectorFromPList(dict.find(key), fallback);
 }
 
 HPVector HPVectorIn(const oo::PList& dict, std::string_view key,
                     HPVector fallback) {
   if (dict.isNull()) return kZeroHPVector;
-  return OOHPVectorFromPList(dict.find(key), fallback);
+  return oo::HPVectorFromPList(dict.find(key), fallback);
 }
 
 // What %@ printed for a string that may be nil.
@@ -901,26 +915,26 @@ const oo::PList* EquipmentExtraInfo(const oo::PList& item) {
 }
 
 // A missing dictionary gives 0, not the fallback.
-unsigned long long ExtraInfoValue(const oo::PList* extra, std::string_view key,
-                                  unsigned long long fallback) {
-  return (extra != nullptr) ? extra->get<unsigned long long>(key, fallback) : 0;
+std::uint64_t ExtraInfoValue(const oo::PList* extra, std::string_view key,
+                             std::uint64_t fallback) {
+  return (extra != nullptr) ? extra->get<std::uint64_t>(key, fallback) : 0;
 }
 
 // equipment.plist order: explicit sort_order, then tech level, then price (ties
 // keep file order).
 bool equipmentSort(const oo::PList& one, const oo::PList& two) {
-  unsigned long long comp1 =
+  std::uint64_t comp1 =
       ExtraInfoValue(EquipmentExtraInfo(one), "sort_order", 1000);
-  unsigned long long comp2 =
+  std::uint64_t comp2 =
       ExtraInfoValue(EquipmentExtraInfo(two), "sort_order", 1000);
   if (comp1 != comp2) return comp1 < comp2;
 
-  comp1 = one.at<unsigned long long>(EQUIPMENT_TECH_LEVEL_INDEX);
-  comp2 = two.at<unsigned long long>(EQUIPMENT_TECH_LEVEL_INDEX);
+  comp1 = one.at<std::uint64_t>(EQUIPMENT_TECH_LEVEL_INDEX);
+  comp2 = two.at<std::uint64_t>(EQUIPMENT_TECH_LEVEL_INDEX);
   if (comp1 != comp2) return comp1 < comp2;
 
-  comp1 = one.at<unsigned long long>(EQUIPMENT_PRICE_INDEX);
-  comp2 = two.at<unsigned long long>(EQUIPMENT_PRICE_INDEX);
+  comp1 = one.at<std::uint64_t>(EQUIPMENT_PRICE_INDEX);
+  comp2 = two.at<std::uint64_t>(EQUIPMENT_PRICE_INDEX);
   return comp1 < comp2;
 }
 
@@ -928,20 +942,20 @@ bool equipmentSort(const oo::PList& one, const oo::PList& two) {
 bool equipmentSortOutfitting(const oo::PList& one, const oo::PList& two) {
   const oo::PList* extra1 = EquipmentExtraInfo(one);
   const oo::PList* extra2 = EquipmentExtraInfo(two);
-  unsigned long long comp1 =
+  std::uint64_t comp1 =
       ExtraInfoValue(extra1, "purchase_sort_order",
                      ExtraInfoValue(extra1, "sort_order", 1000));
-  unsigned long long comp2 =
+  std::uint64_t comp2 =
       ExtraInfoValue(extra2, "purchase_sort_order",
                      ExtraInfoValue(extra2, "sort_order", 1000));
   if (comp1 != comp2) return comp1 < comp2;
 
-  comp1 = one.at<unsigned long long>(EQUIPMENT_TECH_LEVEL_INDEX);
-  comp2 = two.at<unsigned long long>(EQUIPMENT_TECH_LEVEL_INDEX);
+  comp1 = one.at<std::uint64_t>(EQUIPMENT_TECH_LEVEL_INDEX);
+  comp2 = two.at<std::uint64_t>(EQUIPMENT_TECH_LEVEL_INDEX);
   if (comp1 != comp2) return comp1 < comp2;
 
-  comp1 = one.at<unsigned long long>(EQUIPMENT_PRICE_INDEX);
-  comp2 = two.at<unsigned long long>(EQUIPMENT_PRICE_INDEX);
+  comp1 = one.at<std::uint64_t>(EQUIPMENT_PRICE_INDEX);
+  comp2 = two.at<std::uint64_t>(EQUIPMENT_PRICE_INDEX);
   return comp1 < comp2;
 }
 
@@ -970,7 +984,7 @@ bool FuzzyBooleanIn(const oo::PList& dict, std::string_view key,
                     float fallback) {
   if (dict.isNull()) return false;
   const oo::PList* value = dict.find(key);
-  return OOFuzzyBooleanFromPList(value, fallback);
+  return oo::FuzzyBooleanFromPList(value, fallback);
 }
 
 /*	A system property the old code handed on as a string object (a system
@@ -1032,11 +1046,10 @@ namespace {
 */
 void RemoveKeyAt(std::vector<std::string>& keys, unsigned index) {
   if (index >= keys.size()) {
-    OORaiseException(
-        OORangeException,
-        "Index %lu is out of range %lu (in 'removeObjectAtIndex:')",
-        static_cast<unsigned long>(index),
-        static_cast<unsigned long>(keys.size()));
+    oo::RaiseException(
+        oo::RangeException,
+        "Index %zu is out of range %zu (in 'removeObjectAtIndex:')",
+        static_cast<std::size_t>(index), static_cast<std::size_t>(keys.size()));
   }
   keys.erase(keys.begin() + index);
 }
@@ -1066,10 +1079,10 @@ void SetInDict(oo::PList& dict, std::string_view key,
 */
 std::string ExpandKeyWith(const std::string& key, std::string_view name,
                           const oo::PList& value) {
-  return OOExpandDescriptionString(
-             OOStringExpanderDefaultRandomSeed(), key,
-             OOExpandArgumentDictionary({{std::string(name), value}}),
-             oo::PList(), std::nullopt, OOExpandOptions::kKey)
+  return oo::ExpandDescriptionString(
+             oo::StringExpanderDefaultRandomSeed(), key,
+             oo::ExpandArgumentDictionary({{std::string(name), value}}),
+             oo::PList(), std::nullopt, oo::ExpandOptions::kKey)
       .value_or(std::string());
 }
 
@@ -1081,10 +1094,8 @@ std::string ExpandKey(const std::string& key) {
 
 // -compare: of the two offers' price numbers (unsigned long long).
 int comparePrice(const oo::PList& offer1, const oo::PList& offer2) {
-  const unsigned long long price1 =
-      offer1.get<unsigned long long>(std::string(SHIPYARD_KEY_PRICE));
-  const unsigned long long price2 =
-      offer2.get<unsigned long long>(std::string(SHIPYARD_KEY_PRICE));
+  const std::uint64_t price1 = offer1.get<std::uint64_t>(SHIPYARD_KEY_PRICE);
+  const std::uint64_t price2 = offer2.get<std::uint64_t>(SHIPYARD_KEY_PRICE);
   return (price1 < price2) ? -1 : (price1 > price2) ? 1 : 0;
 }
 
@@ -1093,16 +1104,12 @@ int comparePrice(const oo::PList& offer1, const oo::PList& offer2) {
    always carry one.
 */
 int compareName(const oo::PList& offer1, const oo::PList& offer2) {
-  const oo::PList* ship1 =
-      offer1.get<oo::PList::Dict>(std::string(SHIPYARD_KEY_SHIP));
-  const oo::PList* ship2 =
-      offer2.get<oo::PList::Dict>(std::string(SHIPYARD_KEY_SHIP));
+  const oo::PList* ship1 = offer1.get<oo::PList::Dict>(SHIPYARD_KEY_SHIP);
+  const oo::PList* ship2 = offer2.get<oo::PList::Dict>(SHIPYARD_KEY_SHIP);
   const std::optional<std::string> name1 =
-      (ship1 != nullptr) ? OptionalStringIn(*ship1, std::string(KEY_NAME))
-                         : std::nullopt;
+      (ship1 != nullptr) ? OptionalStringIn(*ship1, KEY_NAME) : std::nullopt;
   const std::optional<std::string> name2 =
-      (ship2 != nullptr) ? OptionalStringIn(*ship2, std::string(KEY_NAME))
-                         : std::nullopt;
+      (ship2 != nullptr) ? OptionalStringIn(*ship2, KEY_NAME) : std::nullopt;
 
   const int result = (name1.has_value() && name2.has_value())
                          ? oo::str::compare(oo::str::lowercase(*name1),
@@ -1136,7 +1143,7 @@ std::string StringifiedLabel(const std::optional<std::string>& line,
                              const oo::PList& keyMap) {
   if (!line.has_value()) return "(null)";
   return EscapedGraphVizString(
-      OOStringifySystemDescriptionLine(*line, keyMap, false));
+      oo::StringifySystemDescriptionLine(*line, keyMap, false));
 }
 
 }  // namespace
@@ -1150,7 +1157,7 @@ namespace {
 std::vector<std::string> CachedConditionScripts(const std::string& key) {
   std::vector<std::string> scripts;
   const oo::PList names =
-      OOCacheManager::sharedCache()->pListForKey(key, "condition scripts");
+      oo::CacheManager::sharedCache()->pListForKey(key, "condition scripts");
   if (const oo::PList::Array* entries = names.getIf<oo::PList::Array>()) {
     for (const oo::PList& entry : *entries) {
       if (const std::string* name = entry.getIf<std::string>())
@@ -1168,38 +1175,40 @@ std::vector<std::string> CachedConditionScripts(const std::string& key) {
 
 // The sound for a customsounds.plist key, borrowed (the resource manager's
 // cache keeps it); null for none.
-::OOSound* OOSoundWithCustomSoundKey(const std::string& key) {
+namespace oo {
+
+::oo::Sound* SoundWithCustomSoundKey(const std::string& key) {
   const std::optional<std::string> fileName =
-      OOUniverseSoundNameForCustomSoundKey(key);
+      UniverseSoundNameForCustomSoundKey(key);
   if (!fileName.has_value()) return nullptr;
   return ResourceManager::ooSoundNamed(*fileName, std::string("Sounds"));
 }
 
 // Plays the sound for a customsounds.plist key on the source.
-void OOSoundSourcePlayCustomSoundWithKey(::OOSoundSource* source,
-                                         const std::string& key) {
+void SoundSourcePlayCustomSoundWithKey(::oo::SoundSource* source,
+                                       const std::string& key) {
   if (source == nullptr) return;  // a message to nil
-  ::OOSound* theSound = OOSoundWithCustomSoundKey(key);
+  ::oo::Sound* theSound = SoundWithCustomSoundKey(key);
   if (theSound != nullptr) source->playOOSound(theSound);
 }
 
-std::string OOLookUpDescriptionPRIV(const std::string& key) {
-  std::optional<std::string> result = OOUniverseDescriptionForKey(key);
+std::string LookUpDescriptionPRIV(const std::string& key) {
+  std::optional<std::string> result = UniverseDescriptionForKey(key);
   if (!result.has_value()) result = key;
   return *result;
 }
 
 // There's a hint of gettext about this...
-std::string OOLookUpPluralDescriptionPRIV(const std::string& key,
-                                          std::ptrdiff_t count) {
-  const oo::PList* descriptions = OOUniverseDescriptions();
+std::string LookUpPluralDescriptionPRIV(const std::string& key,
+                                        std::ptrdiff_t count) {
+  const oo::PList* descriptions = UniverseDescriptions();
   const oo::PList* conditions =
       (descriptions != nullptr)
           ? descriptions->get<oo::PList::Array>("plural-rules")
           : nullptr;
 
   // are we using an older descriptions.plist (1.72.x) ?
-  std::optional<std::string> tmp = OOUniverseDescriptionForKey(key);
+  std::optional<std::string> tmp = UniverseDescriptionForKey(key);
   if (tmp.has_value()) {
     static std::set<std::string> warned;
 
@@ -1213,15 +1222,15 @@ std::string OOLookUpPluralDescriptionPRIV(const std::string& key,
   }
 
   if (conditions == nullptr) {
-    if (!tmp.has_value())  // this should mean that descriptions.plist is
-                           // from 1.73 or above.
-      return OOLookUpDescriptionPRIV(
+    // this should mean that descriptions.plist is from 1.73 or above.
+    if (!tmp.has_value())
+      return LookUpDescriptionPRIV(
           std::format("{}%{}", key, static_cast<int>(count != 1)));
     // still using an older descriptions.plist
     return *tmp;
   }
   int unsigned i;
-  long int index;
+  std::int64_t index;
 
   for (index = i = 0; i < conditions->count(); ++index, ++i) {
     const std::optional<std::string> condition =
@@ -1229,7 +1238,7 @@ std::string OOLookUpPluralDescriptionPRIV(const std::string& key,
     if (!condition.has_value()) break;
     const char* cond = condition->c_str();
 
-    long int input = count;
+    std::int64_t input = count;
     bool flag = false;  // we XOR test results with this
 
     while (isspace(*cond)) ++cond;
@@ -1241,14 +1250,15 @@ std::string OOLookUpPluralDescriptionPRIV(const std::string& key,
 
       switch (command) {
         case 0:
-          goto passed;  // end of string
+          // end of string: passed
+          return LookUpDescriptionPRIV(std::format("{}%{}", key, index));
 
         case '~':
           flag = !flag;
           continue;
       }
 
-      long int param = strtol(cond, const_cast<char**>(&cond), 10);
+      auto param = strtol(cond, const_cast<char**>(&cond), 10);
 
       switch (command) {
         case '#':
@@ -1279,9 +1289,10 @@ std::string OOLookUpPluralDescriptionPRIV(const std::string& key,
     }
   }
 
-passed:
-  return OOLookUpDescriptionPRIV(std::format("{}%{}", key, index));
+  return LookUpDescriptionPRIV(std::format("{}%{}", key, index));
 }
+
+}  // namespace oo
 
 // Pause and quit, carrying the player on, set-up from station / witchspace /
 // misjump, witchspace and planet set-up.
@@ -1295,12 +1306,11 @@ void Universe::pauseGame() {
       (PLAYER != nullptr ? PLAYER->keyBindingDescription2("key_pausebutton")
                          : std::optional<std::string>());
 
-  if ((player != nullptr ? player->status() : OOEntityStatus{}) ==
-      OOEntityStatus::kDocked) {
+  if ((player != nullptr ? player->status() : oo::EntityStatus{}) ==
+      oo::EntityStatus::kDocked) {
     if (gui != nullptr &&
-        gui->setForegroundTextureKey(
-            "paused_docked_overlay"))  // a nil GUI answered NO
-    {
+        gui->setForegroundTextureKey("paused_docked_overlay")) {
+      // a nil GUI answered NO
       gui->drawGUI(1.0, false);
     } else {
       setPauseMessageVisible(true);
@@ -1310,8 +1320,8 @@ void Universe::pauseGame() {
                  1.0);
     }
   } else {
-    if ((player != nullptr ? player->guiScreen() : OOGUIScreenID{}) !=
-            OOGUIScreenID::kMain &&
+    if ((player != nullptr ? player->guiScreen() : oo::GUIScreenID{}) !=
+            oo::GUIScreenID::kMain &&
         gui != nullptr && gui->setForegroundTextureKey("paused_overlay")) {
       gui->drawGUI(1.0, false);
     } else {
@@ -1335,7 +1345,7 @@ void Universe::quitGame() {
 void Universe::carryPlayerOn(::StationEntity* /*carrier */,
                              ::WormholeEntity* wormhole) {
   ::PlayerEntity* player = PLAYER;
-  OOSystemID dest = (wormhole != nullptr ? wormhole->getDestination() : 0);
+  oo::SystemID dest = (wormhole != nullptr ? wormhole->getDestination() : 0);
 
   if (player != nullptr) player->setWormhole(wormhole);
   if (player != nullptr) player->addScannedWormhole(wormhole);
@@ -1356,8 +1366,8 @@ void Universe::carryPlayerOn(::StationEntity* /*carrier */,
                         "PLAYER WITCHSPACE");
 
   if (player != nullptr)
-    player->setRandom_factor(
-        (ranrot_rand() & 255));  // random factor for market values is reset
+    // random factor for market values is reset
+    player->setRandom_factor((ranrot_rand() & 255));
 
   // misjump on wormhole sets correct travel time if needed
   if (player != nullptr)
@@ -1377,8 +1387,9 @@ void Universe::carryPlayerOn(::StationEntity* /*carrier */,
     populateNormalSpace();
     if (player != nullptr)
       player->setBounty(
-          ((player != nullptr ? player->getLegalStatus() : int{}) / 2),
-          OOLegalStatusReason::kNewSystem);
+          (static_cast<oo::CreditsQuantity>(
+              (player != nullptr ? player->getLegalStatus() : int{}) / 2)),
+          oo::LegalStatusReason::kNewSystem);
     if ((player != nullptr ? player->random_factor() : int{}) < 8) {
       if (player != nullptr) player->erodeReputation();
     }  // every 32 systems or so, dro
@@ -1430,14 +1441,15 @@ void Universe::setUpUniverseFromStation() {
     NSPoint coords =
         (player != nullptr ? player->getGalaxy_coordinates() : NSPoint{});
     // check the nearest system
-    OOSystemID sys = findSystemNumberAtCoords(
-        coords, (player != nullptr ? player->galaxyNumber() : OOGalaxyID{}),
+    oo::SystemID sys = findSystemNumberAtCoords(
+        coords, (player != nullptr ? player->galaxyNumber() : oo::GalaxyID{}),
         true);
-    bool interstel = (dockedStation != nullptr
-                          ? dockedStation->getInterstellarUndockingAllowed()
-                          : false);  // && (s_seed.d != coords.x || s_seed.b !=
-                                     // coords.y); - Nikos 20110623: Do we
-                                     // really need the commented out check?
+    bool interstel =
+        (dockedStation != nullptr
+             ? dockedStation->getInterstellarUndockingAllowed()
+             // && (s_seed.d != coords.x || s_seed.b != coords.y); - Nikos
+             // 20110623: Do we really need the commented out check?
+             : false);
     if (player != nullptr)
       player->setPreviousSystemID(
           (player != nullptr ? player->currentSystemID() : 0));
@@ -1449,7 +1461,7 @@ void Universe::setUpUniverseFromStation() {
       setSystemTo(sys);
       int index = 0;
       while (entities.size() > 2) {
-        Entity* ent = entities[index].get();
+        Entity* ent = entities[static_cast<std::size_t>(index)].get();
         if ((ent != player) && (ent != dockedStation)) {
           if (ent->isStation)  // clear out queues
             if (oo::ToStation(ent) != nullptr) oo::ToStation(ent)->clear();
@@ -1460,19 +1472,19 @@ void Universe::setUpUniverseFromStation() {
       }
     } else {
       if (dockedStation == nullptr)
-        removeAllEntitiesExceptPlayer();  // get rid of witchspace sky etc. if
-                                          // still extant
+        // get rid of witchspace sky etc. if still extant
+        removeAllEntitiesExceptPlayer();
     }
 
     if (!dockedStation || !interstel) {
-      setUpSpace();  // launching from station that jumped from interstellar
-                     // space to normal space.
+      // launching from station that jumped from interstellar space to normal
+      // space.
+      setUpSpace();
       populateNormalSpace();
       if (dockedStation) {
         if ((dockedStation != nullptr ? dockedStation->getMaxFlightSpeed()
-                                      : 0.0f) >
-            0)  // we are a carrier: exit near the WitchspaceExitPosition
-        {
+                                      : 0.0f) > 0) {
+          // we are a carrier: exit near the WitchspaceExitPosition
           float d1 = randomDistanceWithinScanner();
           HPVector pos =
               (UNIVERSE != nullptr ? UNIVERSE->getWitchspaceExitPosition()
@@ -1482,8 +1494,9 @@ void Universe::setUpUniverseFromStation() {
           quaternion_set_random(&q1);
           if (abs(static_cast<int>(d1)) < 2750) {
             d1 += ((d1 > 0.0) ? 2750.0f
-                              : -2750.0f);  // no closer than 2750m. Carriers
-                                            // are bigger than player ships.
+                              // no closer than 2750m. Carriers are bigger than
+                              // player ships.
+                              : -2750.0f);
           }
           Vector v1 = vector_forward_from_quaternion(q1);
           pos.x += v1.x * d1;  // randomise exit position
@@ -1510,7 +1523,7 @@ void Universe::setUpUniverseFromStation() {
     }
   }
 
-  if (!autoSaveNow) setViewDirection(OOViewID::kForward);
+  if (!autoSaveNow) setViewDirection(oo::ViewID::kForward);
   displayGUI = false;
 
   // reset atmospherics in case we ejected while we were in the atmophere
@@ -1527,8 +1540,9 @@ void Universe::setUpUniverseFromWitchspace() {
   // check the player is still around!
   //
   if (entities.empty()) {
+    // alloc retains!
     /*- the player ship -*/
-    playerObject = ::PlayerEntity::newPlayerObject();  // alloc retains!
+    playerObject = ::PlayerEntity::newPlayerObject();
 
     addEntity(playerObject.get());
 
@@ -1544,7 +1558,7 @@ void Universe::setUpUniverseFromWitchspace() {
   if (player != nullptr) player->leaveWitchspace();
   playerObject.reset();  // released here
 
-  setViewDirection(OOViewID::kForward);
+  setViewDirection(oo::ViewID::kForward);
 
   // the printed lines go to the player's comm log
   std::vector<std::string> printedLines;
@@ -1553,8 +1567,8 @@ void Universe::setUpUniverseFromWitchspace() {
         std::format(
             "{} {}", TextOrNull(getSystemName(systemID)),
             player != nullptr ? player->dial_clock_adjusted() : std::string()),
-        OOGUIAlignment::kCenter, OOColor::whiteColor().get(), 0, std::nullopt,
-        &printedLines);
+        oo::GUIAlignment::kCenter, oo::Color::whiteColor().get(), 0,
+        std::nullopt, &printedLines);
   std::vector<std::string>* commLog =
       (player != nullptr ? player->getCommLog()
                          : static_cast<std::vector<std::string>*>(nullptr));
@@ -1572,8 +1586,9 @@ void Universe::setUpUniverseFromMisjump() {
   // check the player is still around!
   //
   if (entities.empty()) {
+    // alloc retains!
     /*- the player ship -*/
-    playerObject = ::PlayerEntity::newPlayerObject();  // alloc retains!
+    playerObject = ::PlayerEntity::newPlayerObject();
 
     addEntity(playerObject.get());
 
@@ -1591,7 +1606,7 @@ void Universe::setUpUniverseFromMisjump() {
   if (player != nullptr) player->leaveWitchspace();
   playerObject.reset();  // released here
 
-  setViewDirection(OOViewID::kForward);
+  setViewDirection(oo::ViewID::kForward);
 
   displayGUI = false;
 }
@@ -1602,7 +1617,7 @@ void Universe::setUpWitchspace() {
       (PLAYER != nullptr ? PLAYER->nextHopTargetSystemID() : 0));
 }
 
-void Universe::setUpWitchspaceBetweenSystem(OOSystemID s1, OOSystemID s2) {
+void Universe::setUpWitchspaceBetweenSystem(oo::SystemID s1, oo::SystemID s2) {
   // new system is hyper-centric : witchspace exit point is origin
 
   Entity* thing;  // borrowed from thingHold where it holds a new entity
@@ -1619,14 +1634,14 @@ void Universe::setUpWitchspaceBetweenSystem(OOSystemID s1, OOSystemID s2) {
            : oo::PList());
 
   if (universeRegion != nullptr)
-    universeRegion->clearSubregions();  // none yet while the initial universe
-                                        // is set up (a nil message did nothing)
+    // none yet while the initial universe is set up (a nil message did nothing)
+    universeRegion->clearSubregions();
 
   // fixed entities (part of the graphics system really) come first...
 
   /*- the sky backdrop -*/
-  std::shared_ptr<OOColor> col1 = OOColor::colorWithRed(0.0, 1.0, 0.5, 1.0);
-  std::shared_ptr<OOColor> col2 = OOColor::colorWithRed(0.0, 1.0, 0.0, 1.0);
+  std::shared_ptr<oo::Color> col1 = oo::Color::colorWithRed(0.0, 1.0, 0.5, 1.0);
+  std::shared_ptr<oo::Color> col2 = oo::Color::colorWithRed(0.0, 1.0, 0.0, 1.0);
   {
     // The sky is C++: its object first, retained as +alloc's was, then the
     // body.
@@ -1635,7 +1650,7 @@ void Universe::setUpWitchspaceBetweenSystem(OOSystemID s1, OOSystemID s2) {
     thing = thingHold.get();
     skyRef->initWithColors(col1.get(), col2.get(), systeminfo);
   }
-  thing->setScanClass(OOScanClass::kNoDraw);
+  thing->setScanClass(oo::ScanClass::kNoDraw);
   quaternion_set_random(&randomQ);
   thing->setOrientation(randomQ);
   addEntity(thing);
@@ -1644,15 +1659,15 @@ void Universe::setUpWitchspaceBetweenSystem(OOSystemID s1, OOSystemID s2) {
   /*- the dust particle system -*/
   std::shared_ptr<DustEntity> dust = oo::makeShared<DustEntity>();
   dust->init();
-  dust->setScanClass(OOScanClass::kNoDraw);
+  dust->setScanClass(oo::ScanClass::kNoDraw);
   thing = oo::MadeEntity(dust);
   addEntity(thing);
 
   ambientLightLevel = systeminfo.get<float>("ambient_level", 1.0);
   setLighting();  // also sets initial lights positions.
 
-  OO_LOG(kOOLogUniversePopulateWitchspace, "{}", "Populating witchspace ...");
-  oo::log::indentIf(kOOLogUniversePopulateWitchspace);
+  OO_LOG(oo::kLogUniversePopulateWitchspace, "{}", "Populating witchspace ...");
+  oo::log::indentIf(oo::kLogUniversePopulateWitchspace);
 
   clearSystemPopulator();
   const std::string populator =
@@ -1671,10 +1686,10 @@ void Universe::setUpWitchspaceBetweenSystem(OOSystemID s1, OOSystemID s2) {
   const oo::PList* script_actions =
       systeminfo.get<oo::PList::Array>("script_actions");
   if (script_actions != nullptr) {
-    OOStandardsDeprecated(
+    oo::StandardsDeprecated(
         std::format("The script_actions system info key is deprecated for {}.",
                     override_key));
-    if (!OOEnforceStandards()) {
+    if (!oo::EnforceStandards()) {
       if (player != nullptr)
         player->runUnsanitizedScriptActions(
             *script_actions, false, "<witchspace script_actions>", nullptr);
@@ -1683,10 +1698,10 @@ void Universe::setUpWitchspaceBetweenSystem(OOSystemID s1, OOSystemID s2) {
 
   next_repopulation = randf() * SYSTEM_REPOPULATION_INTERVAL;
 
-  oo::log::outdentIf(kOOLogUniversePopulateWitchspace);
+  oo::log::outdentIf(oo::kLogUniversePopulateWitchspace);
 }
 
-::OOPlanetEntity* Universe::setUpPlanet() {
+::oo::PlanetEntity* Universe::setUpPlanet() {
   // set the system seed for random number generation
   Random_Seed systemSeed =
       (systemManager != nullptr ? systemManager->getRandomSeedForCurrentSystem()
@@ -1701,12 +1716,12 @@ void Universe::setUpWitchspaceBetweenSystem(OOSystemID s1, OOSystemID s2) {
   if (!planetDict.isDict()) planetDict = oo::PList(oo::PList::Dict{});
   (*planetDict.getIf<oo::PList::Dict>())["mainForLocalSystem"] =
       oo::PList(true);
-  ::OOPlanetEntity* a_planet = nullptr;
+  ::oo::PlanetEntity* a_planet = nullptr;
   std::shared_ptr<Entity> planetHold;  // where +alloc's +1 was
   {
     // A new planet, held.
-    std::shared_ptr<::OOPlanetEntity> planetRef =
-        oo::makeShared<::OOPlanetEntity>();
+    std::shared_ptr<::oo::PlanetEntity> planetRef =
+        oo::makeShared<::oo::PlanetEntity>();
     planetHold = oo::Hold(oo::MadeEntity(planetRef));
     planetRef->initFromDictionary(planetDict,
                                   planetDict.get<bool>("has_atmosphere", true),
@@ -1720,13 +1735,12 @@ void Universe::setUpWitchspaceBetweenSystem(OOSystemID s1, OOSystemID s2) {
 #ifdef OO_DUMP_PLANETINFO
   OO_LOG("planetinfo.record", "planet zpos = {:f}", planet_zpos);
 #endif
-  if (a_planet != nullptr) a_planet->setPosition((HPVector){0, 0, planet_zpos});
+  if (a_planet != nullptr) a_planet->setPosition(HPVector{0, 0, planet_zpos});
   if (a_planet != nullptr) a_planet->setEnergy(1000000.0);
 
-  if (allPlanets.size() >
-      0)  // F7 sets [UNIVERSE planet], which can lead to some trouble! TODO:
-          // track down where exactly that happens!
-  {
+  if (allPlanets.size() > 0) {
+    // F7 sets [UNIVERSE planet], which can lead to some trouble! TODO:
+    // track down where exactly that happens!
     Entity* tmp = allPlanets[0].get();
     addEntity(a_planet);
     oo::EraseHold(allPlanets, a_planet);
@@ -1752,9 +1766,9 @@ void Universe::setUpSpace() {
   std::shared_ptr<::ShipEntity>
       stationObject;  // the station's object, retained
   ::StationEntity* a_station;
-  ::OOSunEntity* a_sun;
+  ::oo::SunEntity* a_sun;
   std::shared_ptr<Entity> sunHold;  // where +alloc's +1 was
-  ::OOPlanetEntity* a_planet;
+  ::oo::PlanetEntity* a_planet;
 
   HPVector stationPos;
 
@@ -1764,11 +1778,11 @@ void Universe::setUpSpace() {
   const oo::PList systeminfo =
       (systemManager != nullptr ? systemManager->getPropertiesForCurrentSystem()
                                 : oo::PList());
-  unsigned techlevel = systeminfo.get<unsigned int>(std::string(KEY_TECHLEVEL));
+  unsigned techlevel = systeminfo.get<unsigned int>(KEY_TECHLEVEL);
   std::optional<std::string> stationDesc,
       defaultStationDesc;  // the default is never set: nullopt, as nil
-  std::shared_ptr<OOColor> bgcolor;
-  std::shared_ptr<OOColor> pale_bgcolor;
+  std::shared_ptr<oo::Color> bgcolor;
+  std::shared_ptr<oo::Color> pale_bgcolor;
   bool sunGoneNova;
 
   Random_Seed systemSeed =
@@ -1782,8 +1796,8 @@ void Universe::setUpSpace() {
 
   OO_DEBUG_PUSH_PROGRESS("setUpSpace - clearSubRegions, sky, dust");
   if (universeRegion != nullptr)
-    universeRegion->clearSubregions();  // none yet while the initial universe
-                                        // is set up (a nil message did nothing)
+    // none yet while the initial universe is set up (a nil message did nothing)
+    universeRegion->clearSubregions();
 
   // fixed entities (part of the graphics system really) come first...
   setSkyColorRed(0.0f, 0.0f, 0.0f, 0.0f);
@@ -1819,15 +1833,17 @@ void Universe::setUpSpace() {
   /*- the sky backdrop -*/
   // colors...
   float h1 = randf();
-  float h2 = h1 + 1.0 / (1.0 + (Ranrot() % 5));
-  while (h2 > 1.0) h2 -= 1.0;
-  float s1 = randf();  // one draw per local, in the order Clang evaluates the
-                       // arguments
+  float h2 = static_cast<float>(h1 + 1.0 / (1.0 + (Ranrot() % 5)));
+  while (h2 > 1.0) h2 -= static_cast<float>(1.0);
+  // one draw per local, in the order Clang evaluates the arguments
+  float s1 = randf();
   double b1 = 0.5 + randf() / 2.0;
-  std::shared_ptr<OOColor> col1 = OOColor::colorWithHue(h1, s1, b1, 1.0);
+  std::shared_ptr<oo::Color> col1 =
+      oo::Color::colorWithHue(h1, s1, static_cast<float>(b1), 1.0);
   double s2 = 0.5 + randf() / 2.0;
   double b2 = 0.5 + randf() / 2.0;
-  std::shared_ptr<OOColor> col2 = OOColor::colorWithHue(h2, s2, b2, 1.0);
+  std::shared_ptr<oo::Color> col2 = oo::Color::colorWithHue(
+      h2, static_cast<float>(s2), static_cast<float>(b2), 1.0);
 
   {
     // The sky is C++: its object first, retained as +alloc's was, then the
@@ -1837,13 +1853,13 @@ void Universe::setUpSpace() {
     thing = thingHold.get();
     skyRef->initWithColors(col1.get(), col2.get(), systeminfo);
   }
-  thing->setScanClass(OOScanClass::kNoDraw);
+  thing->setScanClass(oo::ScanClass::kNoDraw);
   addEntity(thing);
   //	bgcolor = [(SkyEntity *)thing skyColor];
   //
-  h1 = randf() / 3.0;
+  h1 = static_cast<float>(randf() / 3.0);
   if (h1 > 0.17) {
-    h1 += 0.33;
+    h1 += static_cast<float>(0.33);
   }
 
   ambientLightLevel = systeminfo.get<float>("ambient_level", 1.0);
@@ -1852,16 +1868,17 @@ void Universe::setUpSpace() {
 
   dict_object = PListForKeyIn(systeminfo, "sun_color");
   if (!dict_object.isNull()) {
-    bgcolor = OOColor::colorWithDescription(dict_object);
+    bgcolor = oo::Color::colorWithDescription(dict_object);
   } else {
-    double saturation = 0.75 * randf();  // one draw per local, in the order
-                                         // Clang evaluates the arguments
+    // one draw per local, in the order Clang evaluates the arguments
+    double saturation = 0.75 * randf();
     double brightness = 0.65 + randf() / 5.0;
-    bgcolor = OOColor::colorWithHue(h1, saturation, brightness, 1.0);
+    bgcolor = oo::Color::colorWithHue(h1, static_cast<float>(saturation),
+                                      static_cast<float>(brightness), 1.0);
   }
 
   pale_bgcolor = (bgcolor != nullptr) ? bgcolor->blendedColorWithFraction(
-                                            0.5, OOColor::whiteColor().get())
+                                            0.5, oo::Color::whiteColor().get())
                                       : nullptr;  // nil stayed nil
   thingHold.reset();
   /*--*/
@@ -1869,14 +1886,14 @@ void Universe::setUpSpace() {
   /*- the dust particle system -*/
   std::shared_ptr<DustEntity> dust = oo::makeShared<DustEntity>();
   dust->init();
-  dust->setScanClass(OOScanClass::kNoDraw);
+  dust->setScanClass(oo::ScanClass::kNoDraw);
   thing = oo::MadeEntity(dust);
   addEntity(thing);
   dust->setDustColor(pale_bgcolor.get());
   /*--*/
 
-  float defaultSunFlare = randf() * 0.1;
-  float defaultSunHues = 0.5 + randf() * 0.5;
+  float defaultSunFlare = static_cast<float>(randf() * 0.1);
+  float defaultSunHues = static_cast<float>(0.5 + randf() * 0.5);
   OO_DEBUG_POP_PROGRESS();
 
   // actual entities next...
@@ -1899,8 +1916,8 @@ void Universe::setUpSpace() {
 
   sunDistanceModifier =
       systeminfo.get<oo::NonNegative<double>>("sun_distance_modifier", 0.0);
-  if (sunDistanceModifier < 6.0)  // <6 isn't valid
-  {
+  if (sunDistanceModifier < 6.0) {
+    // <6 isn't valid
     sun_distance = systeminfo.get<oo::NonNegative<double>>(
         "sun_distance", (planet_radius * 20));
     // note, old property was _modifier, new property is _multiplier
@@ -1966,7 +1983,7 @@ void Universe::setUpSpace() {
   } else {
     sunSettings["corona_flare"] = oo::PList::singleReal(defaultSunFlare);
   }
-  if (const oo::PList* value = systeminfo.find(std::string(KEY_SUNNAME))) {
+  if (const oo::PList* value = systeminfo.find(KEY_SUNNAME)) {
     sunSettings[std::string(KEY_SUNNAME)] = *value;
   }
   const oo::PList sun_dict(std::move(sunSettings));
@@ -1981,19 +1998,21 @@ void Universe::setUpSpace() {
 #endif
   {
     // A new sun, held.
-    std::shared_ptr<OOSunEntity> sunRef = oo::makeShared<OOSunEntity>();
+    std::shared_ptr<oo::SunEntity> sunRef = oo::makeShared<oo::SunEntity>();
     sunHold = oo::Hold(oo::MadeEntity(sunRef));  // alloc retains!
     sunRef->initSunWithColor(bgcolor.get(), sun_dict);
     a_sun = sunRef.get();
   }
 
-  if (a_sun != nullptr) a_sun->setStatus(OOEntityStatus::kActive);
+  if (a_sun != nullptr) a_sun->setStatus(oo::EntityStatus::kActive);
   if (a_sun != nullptr) a_sun->setPosition(sunPos);  // sets also light origin
   if (a_sun != nullptr) a_sun->setEnergy(1000000.0);
   addEntity(a_sun);
 
   if (sunGoneNova) {
-    if (a_sun != nullptr) a_sun->setRadius(sun_radius, 0.3);
+    if (a_sun != nullptr)
+      a_sun->setRadius(static_cast<GLfloat>(sun_radius),
+                       static_cast<GLfloat>(0.3));
     if (a_sun != nullptr) a_sun->setThrowSparks(true);
     if (a_sun != nullptr) a_sun->setVelocity(kZeroVector);
   }
@@ -2012,8 +2031,8 @@ void Universe::setUpSpace() {
          vf.y, vf.z);
 #endif
   stationPos = HPvector_subtract(
-      stationPos,
-      vectorToHPVector(vector_multiply_scalar(vf, 2.0 * planet_radius)));
+      stationPos, vectorToHPVector(vector_multiply_scalar(
+                      vf, static_cast<oo::Scalar>(2.0 * planet_radius))));
 
   //// possibly systeminfo has an override for the station
   stationDesc = systeminfo.get<std::string>("station", "coriolis");
@@ -2100,18 +2119,17 @@ void Universe::setUpSpace() {
           quaternion_rotation_between(vf, make_vector(0.0, 0.0, 1.0)));
     if (a_station != nullptr) a_station->setPosition(stationPos);
     if (a_station != nullptr) a_station->setPitch(0.0);
-    if (a_station != nullptr) a_station->setScanClass(OOScanClass::kStation);
+    if (a_station != nullptr) a_station->setScanClass(oo::ScanClass::kStation);
     //[a_station setPlanet:[self planet]];	// done inside addEntity.
     if (a_station != nullptr) a_station->setEquivalentTechLevel(techlevel);
-    addEntity(
-        stationObject.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
+    // OOEntityStatus::kInFlight, AI state GLOBAL
+    addEntity(stationObject.get());
     if (a_station != nullptr)
-      a_station->setStatus(
-          OOEntityStatus::kActive);  // For backward compatibility. Might not be
-                                     // needed.
+      // For backward compatibility. Might not be needed.
+      a_station->setStatus(oo::EntityStatus::kActive);
     if (a_station != nullptr)
-      a_station->setAllowsFastDocking(
-          true);  // Main stations always allow fast docking.
+      // Main stations always allow fast docking.
+      a_station->setAllowsFastDocking(true);
     if (a_station != nullptr)
       a_station->setAllegiance("galcop");  // Main station is galcop controlled
   }
@@ -2146,9 +2164,8 @@ void Universe::populateNormalSpace() {
     double min_safe_dist2 = 6000000.0 * 6000000.0;
     HPVector sunPos =
         (cachedSun != nullptr ? cachedSun->getPosition() : HPVector{});
-    while (HPmagnitude2(cachedSun->position) <
-           min_safe_dist2)  // back off the planetary bodies
-    {
+    while (HPmagnitude2(cachedSun->position) < min_safe_dist2) {
+      // back off the planetary bodies
       v0.z *= 2.0;
 
       sunPos = HPvector_add(sunPos, v0);
@@ -2167,8 +2184,8 @@ void Universe::populateNormalSpace() {
   // a_planet->position andSunPosition: a_sun->position];
   clearSystemPopulator();
 
-  if ((PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{}) !=
-      OOEntityStatus::kStartGame) {
+  if ((PLAYER != nullptr ? PLAYER->status() : oo::EntityStatus{}) !=
+      oo::EntityStatus::kStartGame) {
     const std::string populator = systeminfo.get<std::string>(
         "populator",
         (sunGoneNova) ? "novaSystemWillPopulate" : "systemWillPopulate");
@@ -2191,10 +2208,10 @@ void Universe::populateNormalSpace() {
   const oo::PList* script_actions =
       systeminfo.get<oo::PList::Array>("script_actions");
   if (script_actions != nullptr) {
-    OOStandardsDeprecated(
+    oo::StandardsDeprecated(
         std::format("The script_actions system info key is deprecated for {}.",
                     TextOrNull(getSystemName(systemID))));
-    if (!OOEnforceStandards()) {
+    if (!oo::EnforceStandards()) {
       OO_DEBUG_PUSH_PROGRESS("setUpSpace - legacy script_actions");
       if (PLAYER != nullptr)
         PLAYER->runUnsanitizedScriptActions(*script_actions, false,
@@ -2226,8 +2243,8 @@ void Universe::setPopulatorSetting(const std::string& key,
 
 bool Universe::deterministicPopulation() { return deterministic_population; }
 
-void Universe::populateSystemFromDictionariesWithSun(::OOSunEntity* sun,
-                                                     ::OOPlanetEntity* planet) {
+void Universe::populateSystemFromDictionariesWithSun(
+    ::oo::SunEntity* sun, ::oo::PlanetEntity* planet) {
   Random_Seed systemSeed =
       (systemManager != nullptr ? systemManager->getRandomSeedForCurrentSystem()
                                 : Random_Seed());
@@ -2248,7 +2265,7 @@ void Universe::populateSystemFromDictionariesWithSun(::OOSunEntity* sun,
   OOJSPopulatorDefinition* pdef = nullptr;
   for (const oo::PList& populator : sortedBlocks) {
     deterministic_population = populator.get<bool>("deterministic", false);
-    if (EXPECT_NOT(sun == nullptr || planet == nullptr)) {
+    if (sun == nullptr || planet == nullptr) [[unlikely]] {
       // needs to be a non-nova system, and not interstellar space
       deterministic_population = false;
     }
@@ -2315,12 +2332,12 @@ void Universe::populateSystemFromDictionariesWithSun(::OOSunEntity* sun,
  * Can be called with nil sun or planet, but if so the calling function
  * must make sure the location code is WITCHPOINT.
  */
-HPVector Universe::locationByCode(const std::string& code, ::OOSunEntity* sun,
-                                  ::OOPlanetEntity* planet) {
+HPVector Universe::locationByCode(const std::string& code, ::oo::SunEntity* sun,
+                                  ::oo::PlanetEntity* planet) {
   HPVector result = kZeroHPVector;
   if (code == "WITCHPOINT" || sun == nullptr || planet == nullptr ||
       (sun != nullptr ? sun->goneNova() : false)) {
-    result = OOHPVectorRandomSpatial(SCANNER_MAX_RANGE);
+    result = oo::HPVectorRandomSpatial(SCANNER_MAX_RANGE);
   }
   // past this point, can assume non-nil sun, planet
   else {
@@ -2343,24 +2360,24 @@ HPVector Universe::locationByCode(const std::string& code, ::OOSunEntity* sun,
         return locationByCode("LANE_WS", sun, planet);
       }
     } else if (code == "LANE_WP") {
-      result = OORandomPositionInCylinder(
+      result = oo::RandomPositionInCylinder(
           kZeroHPVector, SCANNER_MAX_RANGE,
           (planet != nullptr ? planet->getPosition() : HPVector{}),
           (planet != nullptr ? planet->radius() : 0.0) * 3, LANE_WIDTH);
     } else if (code == "LANE_WS") {
-      result = OORandomPositionInCylinder(
+      result = oo::RandomPositionInCylinder(
           kZeroHPVector, SCANNER_MAX_RANGE,
           (sun != nullptr ? sun->getPosition() : HPVector{}),
           (sun != nullptr ? sun->radius() : 0.0) * 3, LANE_WIDTH);
     } else if (code == "LANE_PS") {
-      result = OORandomPositionInCylinder(
+      result = oo::RandomPositionInCylinder(
           (planet != nullptr ? planet->getPosition() : HPVector{}),
           (planet != nullptr ? planet->radius() : 0.0) * 3,
           (sun != nullptr ? sun->getPosition() : HPVector{}),
           (sun != nullptr ? sun->radius() : 0.0) * 3, LANE_WIDTH);
     } else if (code == "STATION_AEGIS") {
       do {
-        result = OORandomPositionInShell(
+        result = oo::RandomPositionInShell(
             (station() != nullptr ? station()->getPosition() : HPVector{}),
             (station() != nullptr ? station()->collisionRadius() : 0.0f) * 1.2,
             SCANNER_MAX_RANGE * 2.0);
@@ -2370,32 +2387,32 @@ HPVector Universe::locationByCode(const std::string& code, ::OOSunEntity* sun,
                    (planet != nullptr ? planet->radius() : 0.0) * 1.5);
       // loop to make sure not generated too close to the planet's surface
     } else if (code == "PLANET_ORBIT_LOW") {
-      result = OORandomPositionInShell(
+      result = oo::RandomPositionInShell(
           (planet != nullptr ? planet->getPosition() : HPVector{}),
           (planet != nullptr ? planet->radius() : 0.0) * 1.1,
           (planet != nullptr ? planet->radius() : 0.0) * 2.0);
     } else if (code == "PLANET_ORBIT") {
-      result = OORandomPositionInShell(
+      result = oo::RandomPositionInShell(
           (planet != nullptr ? planet->getPosition() : HPVector{}),
           (planet != nullptr ? planet->radius() : 0.0) * 2.0,
           (planet != nullptr ? planet->radius() : 0.0) * 4.0);
     } else if (code == "PLANET_ORBIT_HIGH") {
-      result = OORandomPositionInShell(
+      result = oo::RandomPositionInShell(
           (planet != nullptr ? planet->getPosition() : HPVector{}),
           (planet != nullptr ? planet->radius() : 0.0) * 4.0,
           (planet != nullptr ? planet->radius() : 0.0) * 8.0);
     } else if (code == "STAR_ORBIT_LOW") {
-      result = OORandomPositionInShell(
+      result = oo::RandomPositionInShell(
           (sun != nullptr ? sun->getPosition() : HPVector{}),
           (sun != nullptr ? sun->radius() : 0.0) * 1.1,
           (sun != nullptr ? sun->radius() : 0.0) * 2.0);
     } else if (code == "STAR_ORBIT") {
-      result = OORandomPositionInShell(
+      result = oo::RandomPositionInShell(
           (sun != nullptr ? sun->getPosition() : HPVector{}),
           (sun != nullptr ? sun->radius() : 0.0) * 2.0,
           (sun != nullptr ? sun->radius() : 0.0) * 4.0);
     } else if (code == "STAR_ORBIT_HIGH") {
-      result = OORandomPositionInShell(
+      result = oo::RandomPositionInShell(
           (sun != nullptr ? sun->getPosition() : HPVector{}),
           (sun != nullptr ? sun->radius() : 0.0) * 4.0,
           (sun != nullptr ? sun->radius() : 0.0) * 8.0);
@@ -2404,8 +2421,8 @@ HPVector Universe::locationByCode(const std::string& code, ::OOSunEntity* sun,
         // pick random point in triangle by algorithm at
         // http://adamswaab.wordpress.com/2009/12/11/random-point-in-a-triangle-barycentric-coordinates/
         // simplified by using the origin as A
-        OOScalar r = randf();
-        OOScalar s = randf();
+        oo::Scalar r = randf();
+        oo::Scalar s = randf();
         if (r + s >= 1) {
           r = 1 - r;
           s = 1 - s;
@@ -2428,19 +2445,19 @@ HPVector Universe::locationByCode(const std::string& code, ::OOSunEntity* sun,
              HPmagnitude2(result) < SCANNER_MAX_RANGE2 * 9.0);
     } else if (code == "INNER_SYSTEM") {
       do {
-        result = OORandomPositionInShell(
+        result = oo::RandomPositionInShell(
             (sun != nullptr ? sun->getPosition() : HPVector{}),
             (sun != nullptr ? sun->radius() : 0.0) * 3.0,
             HPdistance(
                 (sun != nullptr ? sun->getPosition() : HPVector{}),
                 (planet != nullptr ? planet->getPosition() : HPVector{})));
-        result = OOProjectHPVectorToPlane(
+        result = oo::ProjectHPVectorToPlane(
             result, kZeroHPVector,
             HPcross_product(
                 (sun != nullptr ? sun->getPosition() : HPVector{}),
                 (planet != nullptr ? planet->getPosition() : HPVector{})));
         result = HPvector_add(
-            result, OOHPVectorRandomSpatial(
+            result, oo::HPVectorRandomSpatial(
                         (planet != nullptr ? planet->radius() : 0.0)));
         // projection to plane could bring back too close to sun
       } while (HPdistance2(result,
@@ -2448,45 +2465,47 @@ HPVector Universe::locationByCode(const std::string& code, ::OOSunEntity* sun,
                (sun != nullptr ? sun->radius() : 0.0) *
                    (sun != nullptr ? sun->radius() : 0.0) * 9.0);
     } else if (code == "INNER_SYSTEM_OFFPLANE") {
-      result = OORandomPositionInShell(
+      result = oo::RandomPositionInShell(
           (sun != nullptr ? sun->getPosition() : HPVector{}),
           (sun != nullptr ? sun->radius() : 0.0) * 3.0,
           HPdistance((sun != nullptr ? sun->getPosition() : HPVector{}),
                      (planet != nullptr ? planet->getPosition() : HPVector{})));
     } else if (code == "OUTER_SYSTEM") {
-      result = OORandomPositionInShell(
+      result = oo::RandomPositionInShell(
           (sun != nullptr ? sun->getPosition() : HPVector{}),
           HPdistance((sun != nullptr ? sun->getPosition() : HPVector{}),
                      (planet != nullptr ? planet->getPosition() : HPVector{})),
           HPdistance((sun != nullptr ? sun->getPosition() : HPVector{}),
+                     // no more than 10 AU out
                      (planet != nullptr ? planet->getPosition() : HPVector{})) *
-              10.0);  // no more than 10 AU out
-      result = OOProjectHPVectorToPlane(
+              10.0);
+      result = oo::ProjectHPVectorToPlane(
           result, kZeroHPVector,
           HPcross_product(
               (sun != nullptr ? sun->getPosition() : HPVector{}),
               (planet != nullptr ? planet->getPosition() : HPVector{})));
       result = HPvector_add(
           result,
-          OOHPVectorRandomSpatial(
+          oo::HPVectorRandomSpatial(
               0.01 *
               HPdistance(result, (sun != nullptr
                                       ? sun->getPosition()
                                       : HPVector{}))));  // within 1% of plane
     } else if (code == "OUTER_SYSTEM_OFFPLANE") {
-      result = OORandomPositionInShell(
+      result = oo::RandomPositionInShell(
           (sun != nullptr ? sun->getPosition() : HPVector{}),
           HPdistance((sun != nullptr ? sun->getPosition() : HPVector{}),
                      (planet != nullptr ? planet->getPosition() : HPVector{})),
           HPdistance((sun != nullptr ? sun->getPosition() : HPVector{}),
+                     // no more than 10 AU out
                      (planet != nullptr ? planet->getPosition() : HPVector{})) *
-              10.0);  // no more than 10 AU out
+              10.0);
     } else {
-      OO_LOG(kOOLogUniversePopulateError,
+      OO_LOG(oo::kLogUniversePopulateError,
              "Named populator region {} is not implemented, falling back to "
              "WITCHPOINT",
              code);
-      result = OOHPVectorRandomSpatial(SCANNER_MAX_RANGE);
+      result = oo::HPVectorRandomSpatial(SCANNER_MAX_RANGE);
     }
   }
   return result;
@@ -2497,7 +2516,7 @@ void Universe::setAmbientLightLevel(float newValue) {
       UNIVERSE != nullptr,
       "Attempt to set ambient light level with a non yet existent universe.");
 
-  ambientLightLevel = OOClamp_0_max_f(newValue, 10.0f);
+  ambientLightLevel = oo::Clamp_0_max_f(newValue, 10.0f);
   return;
 }
 
@@ -2521,7 +2540,7 @@ void Universe::setLighting() {
 
   */
 
-  ::OOSunEntity* the_sun = sun();
+  ::oo::SunEntity* the_sun = sun();
   ::SkyEntity* the_sky = nullptr;
   GLfloat sun_pos[] = {
       0.0, 0.0, 0.0,
@@ -2530,14 +2549,14 @@ void Universe::setLighting() {
   int i;
 
   // The sky is C++: found by its C++ part.
-  for (i = n_entities - 1; i > 0; i--)
+  for (i = static_cast<int>(n_entities - 1); i > 0; i--)
     if (sortedEntities[i] != nullptr)
       if (::SkyEntity* sky = dynamic_cast<::SkyEntity*>(sortedEntities[i]))
         the_sky = sky;
 
   // Headless: the values below are still worked out, but nothing is told to
   // a GL that is not there.
-  const bool graphics = OOGraphicsAvailable();
+  const bool graphics = oo::GraphicsAvailable();
 
   if (the_sun) {
     if (the_sun != nullptr) the_sun->getDiffuseComponents(sun_diffuse);
@@ -2547,22 +2566,22 @@ void Universe::setLighting() {
       OOGL(glLightfv(GL_LIGHT1, GL_DIFFUSE, sun_diffuse));
       OOGL(glLightfv(GL_LIGHT1, GL_SPECULAR, sun_specular));
     }
-    sun_pos[0] = the_sun->position.x;
-    sun_pos[1] = the_sun->position.y;
-    sun_pos[2] = the_sun->position.z;
+    sun_pos[0] = static_cast<GLfloat>(the_sun->position.x);
+    sun_pos[1] = static_cast<GLfloat>(the_sun->position.y);
+    sun_pos[2] = static_cast<GLfloat>(the_sun->position.z);
   } else {
     // witchspace
-    stars_ambient[0] = 0.05;
-    stars_ambient[1] = 0.20;
-    stars_ambient[2] = 0.05;
+    stars_ambient[0] = static_cast<GLfloat>(0.05);
+    stars_ambient[1] = static_cast<GLfloat>(0.20);
+    stars_ambient[2] = static_cast<GLfloat>(0.05);
     stars_ambient[3] = 1.0;
-    sun_diffuse[0] = 0.85;
+    sun_diffuse[0] = static_cast<GLfloat>(0.85);
     sun_diffuse[1] = 1.0;
-    sun_diffuse[2] = 0.85;
+    sun_diffuse[2] = static_cast<GLfloat>(0.85);
     sun_diffuse[3] = 1.0;
-    sun_specular[0] = 0.95;
+    sun_specular[0] = static_cast<GLfloat>(0.95);
     sun_specular[1] = 1.0;
-    sun_specular[2] = 0.95;
+    sun_specular[2] = static_cast<GLfloat>(0.95);
     sun_specular[3] = 1.0;
     if (graphics) {
       OOGL(glLightfv(GL_LIGHT1, GL_AMBIENT, sun_ambient));
@@ -2576,24 +2595,24 @@ void Universe::setLighting() {
   if (the_sky) {
     // ambient lighting!
     GLfloat r, g, b, a;
-    if (::OOColor* skyColor = the_sky->getSkyColor())
+    if (::oo::Color* skyColor = the_sky->getSkyColor())
       skyColor->getRed(&r, &g, &b, &a);
     else
-      r = g = b = a = 0.0f;  // a nil colour wrote nothing; zero, as a message
-                             // to nil answers
-    r = r * (1.0 - SUN_AMBIENT_INFLUENCE) +
-        sun_diffuse[0] * SUN_AMBIENT_INFLUENCE;
-    g = g * (1.0 - SUN_AMBIENT_INFLUENCE) +
-        sun_diffuse[1] * SUN_AMBIENT_INFLUENCE;
-    b = b * (1.0 - SUN_AMBIENT_INFLUENCE) +
-        sun_diffuse[2] * SUN_AMBIENT_INFLUENCE;
+      // a nil colour wrote nothing; zero, as a message to nil answers
+      r = g = b = a = 0.0f;
+    r = static_cast<GLfloat>(r * (1.0 - SUN_AMBIENT_INFLUENCE) +
+                             sun_diffuse[0] * SUN_AMBIENT_INFLUENCE);
+    g = static_cast<GLfloat>(g * (1.0 - SUN_AMBIENT_INFLUENCE) +
+                             sun_diffuse[1] * SUN_AMBIENT_INFLUENCE);
+    b = static_cast<GLfloat>(b * (1.0 - SUN_AMBIENT_INFLUENCE) +
+                             sun_diffuse[2] * SUN_AMBIENT_INFLUENCE);
     GLfloat ambient_level = getAmbientLightLevel();
-    stars_ambient[0] =
-        ambient_level * SKY_AMBIENT_ADJUSTMENT * (1.0 + r) * (1.0 + r);
-    stars_ambient[1] =
-        ambient_level * SKY_AMBIENT_ADJUSTMENT * (1.0 + g) * (1.0 + g);
-    stars_ambient[2] =
-        ambient_level * SKY_AMBIENT_ADJUSTMENT * (1.0 + b) * (1.0 + b);
+    stars_ambient[0] = static_cast<GLfloat>(
+        ambient_level * SKY_AMBIENT_ADJUSTMENT * (1.0 + r) * (1.0 + r));
+    stars_ambient[1] = static_cast<GLfloat>(
+        ambient_level * SKY_AMBIENT_ADJUSTMENT * (1.0 + g) * (1.0 + g));
+    stars_ambient[2] = static_cast<GLfloat>(
+        ambient_level * SKY_AMBIENT_ADJUSTMENT * (1.0 + b) * (1.0 + b));
     stars_ambient[3] = 1.0;
   }
 
@@ -2626,8 +2645,8 @@ void Universe::setMainLightPosition(Vector sunPos) {
     launchPos.z += 2 * rfactor * (randf() - 0.5);
   }
 
-  std::shared_ptr<::ShipEntity> ship =
-      newShipWithRole(desc);  // retain count = 1
+  // retain count = 1
+  std::shared_ptr<::ShipEntity> ship = newShipWithRole(desc);
 
   if (ship) {
     if (ship != nullptr)
@@ -2640,16 +2659,16 @@ void Universe::setMainLightPosition(Vector sunPos) {
     // Ensure piloted ships have pilots.
     if (!(ship != nullptr
               ? ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value() &&
         !(ship != nullptr ? ship->isUnpiloted() : false))
       if (ship != nullptr)
-        ship->setCrew(std::vector<std::shared_ptr<OOCharacter>>{
-            OOCharacter::randomCharacterWithRole(desc, Ranrot() & 255)});
+        ship->setCrew(std::vector<std::shared_ptr<oo::Character>>{
+            oo::Character::randomCharacterWithRole(desc, Ranrot() & 255)});
 
-    if ((ship != nullptr ? ship->getScanClass() : OOScanClass{}) ==
-        OOScanClass::kNotSet) {
-      if (ship != nullptr) ship->setScanClass(OOScanClass::kNeutral);
+    if ((ship != nullptr ? ship->getScanClass() : oo::ScanClass{}) ==
+        oo::ScanClass::kNotSet) {
+      if (ship != nullptr) ship->setScanClass(oo::ScanClass::kNeutral);
     }
     addEntity(ship.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
     // The creator's reference goes with ship (on return); the universe holds
@@ -2667,7 +2686,7 @@ void Universe::addShipWithRole(const std::string& desc, double route_fraction) {
     return;
   }
 
-  HPVector launchPos = OOHPVectorInterpolate(
+  HPVector launchPos = oo::HPVectorInterpolate(
       getWitchspaceExitPosition(), theStation->getPosition(), route_fraction);
 
   addShipWithRole(desc, launchPos, SCANNER_MAX_RANGE);
@@ -2717,8 +2736,8 @@ HPVector Universe::coordinatesForPosition(HPVector pos,
   const std::string l_sys = oo::str::lowercase(system);
   if (oo::str::length(l_sys) != 3)  // UTF-16 units, as -length counted
     return kZeroHPVector;
-  ::OOPlanetEntity* the_planet = planet();
-  ::OOSunEntity* the_sun = sun();
+  ::oo::PlanetEntity* the_planet = planet();
+  ::oo::SunEntity* the_sun = sun();
   if (the_planet == nullptr || the_sun == nullptr || l_sys == "abs") {
     if (my_scalar) *my_scalar = 1.0;
     return pos;
@@ -2779,10 +2798,10 @@ HPVector Universe::coordinatesForPosition(HPVector pos,
     default:
       return kZeroHPVector;
   }
-  HPVector k =
-      HPvector_normal_or_zbasis(HPvector_subtract(p1, p0));  // 'forward'
-  HPVector v = HPvector_normal_or_xbasis(HPvector_subtract(
-      p2, p0));  // temporary vector in plane of 'forward' and 'right'
+  // 'forward'
+  HPVector k = HPvector_normal_or_zbasis(HPvector_subtract(p1, p0));
+  // temporary vector in plane of 'forward' and 'right'
+  HPVector v = HPvector_normal_or_xbasis(HPvector_subtract(p2, p0));
 
   HPVector j = HPcross_product(k, v);  // 'up'
   HPVector i = HPcross_product(j, k);  // 'right'
@@ -2790,15 +2809,18 @@ HPVector Universe::coordinatesForPosition(HPVector pos,
   GLfloat scale = 1.0;
   switch (c_sys[2]) {
     case 'p':
-      scale = (the_planet != nullptr ? the_planet->radius() : 0.0);
+      scale =
+          (the_planet != nullptr ? static_cast<GLfloat>(the_planet->radius())
+                                 : 0.0);
       break;
 
     case 's':
-      scale = (the_sun != nullptr ? the_sun->radius() : 0.0);
+      scale =
+          (the_sun != nullptr ? static_cast<GLfloat>(the_sun->radius()) : 0.0);
       break;
 
     case 'u':
-      scale = HPmagnitude(HPvector_subtract(p1, p0));
+      scale = static_cast<GLfloat>(HPmagnitude(HPvector_subtract(p1, p0)));
       break;
 
     case 'm':
@@ -2833,8 +2855,8 @@ HPVector Universe::legacyPositionFrom(HPVector pos, const std::string& system) {
   const std::string l_sys = oo::str::lowercase(system);
   if (oo::str::length(l_sys) != 3)  // UTF-16 units, as -length counted
     return kZeroHPVector;
-  ::OOPlanetEntity* the_planet = planet();
-  ::OOSunEntity* the_sun = sun();
+  ::oo::PlanetEntity* the_planet = planet();
+  ::oo::SunEntity* the_sun = sun();
   if (the_planet == nullptr || the_sun == nullptr || l_sys == "abs") {
     return pos;
   }
@@ -2894,10 +2916,10 @@ HPVector Universe::legacyPositionFrom(HPVector pos, const std::string& system) {
     default:
       return kZeroHPVector;
   }
-  HPVector k =
-      HPvector_normal_or_zbasis(HPvector_subtract(p1, p0));  // 'z' axis in m
-  HPVector v = HPvector_normal_or_xbasis(HPvector_subtract(
-      p2, p0));  // temporary vector in plane of 'forward' and 'right'
+  // 'z' axis in m
+  HPVector k = HPvector_normal_or_zbasis(HPvector_subtract(p1, p0));
+  // temporary vector in plane of 'forward' and 'right'
+  HPVector v = HPvector_normal_or_xbasis(HPvector_subtract(p2, p0));
 
   HPVector j = HPcross_product(k, v);  // 'y' axis in m
   HPVector i = HPcross_product(j, k);  // 'x' axis in m
@@ -2905,16 +2927,18 @@ HPVector Universe::legacyPositionFrom(HPVector pos, const std::string& system) {
   GLfloat scale = 1.0;
   switch (c_sys[2]) {
     case 'p': {
-      scale = 1.0f / (the_planet != nullptr ? the_planet->radius() : 0.0);
+      scale = static_cast<GLfloat>(
+          1.0f / (the_planet != nullptr ? the_planet->radius() : 0.0));
       break;
     }
     case 's': {
-      scale = 1.0f / (the_sun != nullptr ? the_sun->radius() : 0.0);
+      scale = static_cast<GLfloat>(
+          1.0f / (the_sun != nullptr ? the_sun->radius() : 0.0));
       break;
     }
 
     case 'u':
-      scale = 1.0f / HPdistance(p1, p0);
+      scale = static_cast<GLfloat>(1.0f / HPdistance(p1, p0));
       break;
 
     case 'm':
@@ -2930,8 +2954,8 @@ HPVector Universe::legacyPositionFrom(HPVector pos, const std::string& system) {
   HPVector result =
       make_HPvector(scale * (r_pos.x * i.x + r_pos.y * i.y + r_pos.z * i.z),
                     scale * (r_pos.x * j.x + r_pos.y * j.y + r_pos.z * j.z),
-                    scale * (r_pos.x * k.x + r_pos.y * k.y +
-                             r_pos.z * k.z));  // scale * dot_products
+                    // scale * dot_products
+                    scale * (r_pos.x * k.x + r_pos.y * k.y + r_pos.z * k.z));
 
   return result;
 }
@@ -2974,7 +2998,7 @@ bool Universe::addShipsAtPosition(int howMany, const std::string& desc,
   HPVector launchPos = coordinatesForPosition(pos, system, &scalar);
   GLfloat distance_from_center = 0.0;
   HPVector v_from_center, ship_pos;
-  std::vector<HPVector> ship_positions(howMany);
+  std::vector<HPVector> ship_positions(static_cast<std::size_t>(howMany));
   int i = 0;
   int scale_up_after = 0;
   int current_shell = 0;
@@ -2982,10 +3006,10 @@ bool Universe::addShipsAtPosition(int howMany, const std::string& desc,
   while (i < howMany) {
     ::ShipEntity* ship = addShipWithRole(desc, launchPos, 0.0);
     if (ship == nullptr) return false;
-    OOScanClass scanClass =
-        (ship != nullptr ? ship->getScanClass() : OOScanClass{});
+    oo::ScanClass scanClass =
+        (ship != nullptr ? ship->getScanClass() : oo::ScanClass{});
     if (ship != nullptr)
-      ship->setScanClass(OOScanClass::kNoDraw);  // avoid lollipop flash
+      ship->setScanClass(oo::ScanClass::kNoDraw);  // avoid lollipop flash
 
     GLfloat safe_distance2 =
         ship->collision_radius * ship->collision_radius * SAFE_ADDITION_FACTOR2;
@@ -3011,26 +3035,27 @@ bool Universe::addShipsAtPosition(int howMany, const std::string& desc,
       safe = true;
       int j = i - 1;
       while (safe && (j >= current_shell)) {
-        safe = (safe &&
-                (HPdistance2(ship_pos, ship_positions[j]) > safe_distance2));
+        safe =
+            (safe && (HPdistance2(ship_pos,
+                                  ship_positions[static_cast<std::size_t>(j)]) >
+                      safe_distance2));
         j--;
       }
       if (!safe) {
         limit_count--;
-        if (!limit_count)  // give up and expand the shell
-        {
+        if (!limit_count) {
+          // give up and expand the shell
           limit_count = 8;
-          distance_from_center +=
-              sqrt(safe_distance2);  // expand to the next distance
+          // expand to the next distance
+          distance_from_center += sqrt(safe_distance2);
         }
       }
-
     } while (!safe);
 
     if (ship != nullptr) ship->setPosition(ship_pos);
     if (ship != nullptr)
-      ship->setScanClass(scanClass == OOScanClass::kNotSet
-                             ? OOScanClass::kNeutral
+      ship->setScanClass(scanClass == oo::ScanClass::kNotSet
+                             ? oo::ScanClass::kNeutral
                              : scanClass);
 
     Quaternion qr;
@@ -3039,7 +3064,7 @@ bool Universe::addShipsAtPosition(int howMany, const std::string& desc,
 
     // [self addEntity:ship];	// OOEntityStatus::kInFlight, AI state GLOBAL
 
-    ship_positions[i] = ship_pos;
+    ship_positions[static_cast<std::size_t>(i)] = ship_pos;
     i++;
     if (i > scale_up_after) {
       current_shell = i;
@@ -3060,10 +3085,14 @@ bool Universe::addShipsNearPosition(int howMany, const std::string& desc,
   if (rfactor < 1000) rfactor = 1000;
   BoundingBox launch_bbox;
   bounding_box_reset_to_vector(
-      &launch_bbox, make_vector(launchPos.x - rfactor, launchPos.y - rfactor,
-                                launchPos.z - rfactor));
-  bounding_box_add_xyz(&launch_bbox, launchPos.x + rfactor,
-                       launchPos.y + rfactor, launchPos.z + rfactor);
+      &launch_bbox,
+      make_vector(static_cast<oo::Scalar>(launchPos.x - rfactor),
+                  static_cast<oo::Scalar>(launchPos.y - rfactor),
+                  static_cast<oo::Scalar>(launchPos.z - rfactor)));
+  bounding_box_add_xyz(&launch_bbox,
+                       static_cast<GLfloat>(launchPos.x + rfactor),
+                       static_cast<GLfloat>(launchPos.y + rfactor),
+                       static_cast<GLfloat>(launchPos.z + rfactor));
 
   return addShips(howMany, desc, launch_bbox);
 }
@@ -3078,10 +3107,14 @@ bool Universe::addShipsNearPosition(int howMany, const std::string& desc,
   if (rfactor < 1000) rfactor = 1000;
   BoundingBox launch_bbox;
   bounding_box_reset_to_vector(
-      &launch_bbox, make_vector(launchPos.x - rfactor, launchPos.y - rfactor,
-                                launchPos.z - rfactor));
-  bounding_box_add_xyz(&launch_bbox, launchPos.x + rfactor,
-                       launchPos.y + rfactor, launchPos.z + rfactor);
+      &launch_bbox,
+      make_vector(static_cast<oo::Scalar>(launchPos.x - rfactor),
+                  static_cast<oo::Scalar>(launchPos.y - rfactor),
+                  static_cast<oo::Scalar>(launchPos.z - rfactor)));
+  bounding_box_add_xyz(&launch_bbox,
+                       static_cast<GLfloat>(launchPos.x + rfactor),
+                       static_cast<GLfloat>(launchPos.y + rfactor),
+                       static_cast<GLfloat>(launchPos.z + rfactor));
 
   return addShips(howMany, desc, launch_bbox);
 }
@@ -3099,19 +3132,19 @@ bool Universe::addShips(int howMany, const std::string& desc,
     GLfloat lz = bbox.max.z - bbox.min.z;
     BoundingBox bbox0 = bbox;
     BoundingBox bbox1 = bbox;
-    if ((lx > lz) && (lx > ly))  // longest dimension is x
-    {
-      bbox0.min.x += 0.5 * lx;
-      bbox1.max.x -= 0.5 * lx;
+    if ((lx > lz) && (lx > ly)) {
+      // longest dimension is x
+      bbox0.min.x += static_cast<oo::Scalar>(0.5 * lx);
+      bbox1.max.x -= static_cast<oo::Scalar>(0.5 * lx);
     } else {
-      if (ly > lz)  // longest dimension is y
-      {
-        bbox0.min.y += 0.5 * ly;
-        bbox1.max.y -= 0.5 * ly;
-      } else  // longest dimension is z
-      {
-        bbox0.min.z += 0.5 * lz;
-        bbox1.max.z -= 0.5 * lz;
+      if (ly > lz) {
+        // longest dimension is y
+        bbox0.min.y += static_cast<oo::Scalar>(0.5 * ly);
+        bbox1.max.y -= static_cast<oo::Scalar>(0.5 * ly);
+      } else {
+        // longest dimension is z
+        bbox0.min.z += static_cast<oo::Scalar>(0.5 * lz);
+        bbox1.max.z -= static_cast<oo::Scalar>(0.5 * lz);
       }
     }
     // place half the ships into each bounding box
@@ -3130,14 +3163,14 @@ bool Universe::addShips(int howMany, const std::string& desc,
 bool Universe::spawnShip(const std::string& shipdesc) {
   // no need to do any more than log - enforcing modes wouldn't even have
   // loaded the legacy script
-  OOStandardsDeprecated(std::format(
+  oo::StandardsDeprecated(std::format(
       "'spawn' via legacy script is deprecated as a way of adding ships for {}",
       shipdesc));
 
   std::shared_ptr<::ShipEntity> ship;
   oo::PList shipdict;
 
-  shipdict = OOShipRegistry::sharedRegistry()->shipInfoForKey(shipdesc);
+  shipdict = oo::ShipRegistry::sharedRegistry()->shipInfoForKey(shipdesc);
   if (shipdict.isNull()) return false;
 
   ship = newShipWithName(shipdesc);  // retain count is 1
@@ -3167,7 +3200,7 @@ bool Universe::spawnShip(const std::string& shipdesc) {
   } else {
     // without position defined, the ship will be added on top of the witchpoint
     // buoy.
-    pos = OOHPVectorRandomRadial(SCANNER_MAX_RANGE);
+    pos = oo::HPVectorRandomRadial(SCANNER_MAX_RANGE);
     OO_LOG_ERR("universe.spawnShip.error",
                "***** ERROR: failed to find a spawn position for ship {}.",
                shipdesc);
@@ -3216,10 +3249,10 @@ void Universe::witchspaceShipWithPrimaryRole(const std::string& role) {
   // adds a ship exiting witchspace (corollary of when ships leave the system)
   std::shared_ptr<::ShipEntity> ship;
   oo::PList systeminfo;
-  OOGovernmentID government;
+  oo::GovernmentID government;
 
   systeminfo = currentSystemData();
-  government = systeminfo.get<unsigned char>(std::string(KEY_GOVERNMENT));
+  government = systeminfo.get<unsigned char>(KEY_GOVERNMENT);
 
   ship = newShipWithRole(role);  // retain count = 1
 
@@ -3229,47 +3262,48 @@ void Universe::witchspaceShipWithPrimaryRole(const std::string& role) {
   }
 
   if (ship) {
-    if (((ship != nullptr ? ship->getScanClass() : OOScanClass{}) ==
-         OOScanClass::kNoDraw) ||
-        ((ship != nullptr ? ship->getScanClass() : OOScanClass{}) ==
-         OOScanClass::kNotSet))
-      if (ship != nullptr) ship->setScanClass(OOScanClass::kNeutral);
+    if (((ship != nullptr ? ship->getScanClass() : oo::ScanClass{}) ==
+         oo::ScanClass::kNoDraw) ||
+        ((ship != nullptr ? ship->getScanClass() : oo::ScanClass{}) ==
+         oo::ScanClass::kNotSet))
+      if (ship != nullptr) ship->setScanClass(oo::ScanClass::kNeutral);
     if (role == "trader") {
-      if (ship != nullptr) ship->setCargoFlag(OOCargoFlag::kFullScarce);
+      if (ship != nullptr) ship->setCargoFlag(oo::CargoFlag::kFullScarce);
       if ((ship != nullptr ? ship->hasRole("sunskim-trader") : false) &&
-          randf() <
-              0.25)  // select 1/4 of the traders suitable for sunskimming.
-      {
-        if (ship != nullptr) ship->setCargoFlag(OOCargoFlag::kFullPlentiful);
+          randf() < 0.25) {
+        // select 1/4 of the traders suitable for sunskimming.
+        if (ship != nullptr) ship->setCargoFlag(oo::CargoFlag::kFullPlentiful);
         makeSunSkimmer(ship.get(), true);
       } else {
         if (ship != nullptr) ship->switchAITo("oolite-traderAI.js");
       }
 
       if (((ship != nullptr ? ship->pendingEscortCount() : uint8_t{}) > 0) &&
-          ((Ranrot() % 7) < government))  // remove escorts if we feel safe
-      {
+          ((Ranrot() % 7) < government)) {
+        // remove escorts if we feel safe
+        // remove 2,4,6, or 8 escorts
         int nx = (ship != nullptr ? ship->pendingEscortCount() : uint8_t{}) -
-                 2 * (1 + (Ranrot() & 3));  // remove 2,4,6, or 8 escorts
-        if (ship != nullptr) ship->setPendingEscortCount((nx > 0) ? nx : 0);
+                 2 * (1 + (Ranrot() & 3));
+        if (ship != nullptr)
+          ship->setPendingEscortCount((nx > 0) ? static_cast<uint8_t>(nx) : 0);
       }
     }
     if (role == "pirate") {
-      if (ship != nullptr) ship->setCargoFlag(OOCargoFlag::kPirate);
+      if (ship != nullptr) ship->setCargoFlag(oo::CargoFlag::kPirate);
       if (ship != nullptr)
         ship->setBounty(
             (Ranrot() & 7) + (Ranrot() & 7) + ((randf() < 0.05) ? 63 : 23),
-            OOLegalStatusReason::kSetup);  // they already have a price on their
-                                           // heads
+            // they already have a price on their heads
+            oo::LegalStatusReason::kSetup);
     }
     if (!(ship != nullptr
               ? ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value() &&
         !(ship != nullptr ? ship->isUnpiloted() : false))
       if (ship != nullptr)
-        ship->setCrew(std::vector<std::shared_ptr<OOCharacter>>{
-            OOCharacter::randomCharacterWithRole(role, Ranrot() & 255)});
+        ship->setCrew(std::vector<std::shared_ptr<oo::Character>>{
+            oo::Character::randomCharacterWithRole(role, Ranrot() & 255)});
     // The following is set inside leaveWitchspace: AI state GLOBAL,
     // OOEntityStatus::kExitingWitchspace, ai message: EXITED_WITCHSPACE, then
     // OOEntityStatus::kInFlight
@@ -3301,23 +3335,21 @@ void Universe::witchspaceShipWithPrimaryRole(const std::string& role) {
 }
 
 Entity* Universe::addVisualEffectAt(HPVector pos, const std::string& key) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   // minimise the time between creating ship & assigning position.
 
-  const std::shared_ptr<Entity> created =
-      newVisualEffectWithName(key);  // owned until the universe holds it
+  // owned until the universe holds it
+  const std::shared_ptr<Entity> created = newVisualEffectWithName(key);
   Entity* vis = created.get();
   bool success = false;
   if (vis != nullptr) {
     vis->setPosition(pos);
-    vis->setOrientation(OORandomQuaternion());
+    vis->setOrientation(oo::RandomQuaternion());
 
     success = addEntity(vis);  // retained globally now (created goes on return)
   }
   return success ? vis : nullptr;
-
-  OOJS_PROFILE_EXIT
 }
 
 // Adding ships within a radius and on routes, role categories, witchspace
@@ -3326,7 +3358,7 @@ Entity* Universe::addVisualEffectAt(HPVector pos, const std::string& key) {
 
 ::ShipEntity* Universe::addShipAt(HPVector pos, const std::string& role,
                                   GLfloat radius) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   // minimise the time between creating ship & assigning position.
   if (radius == static_cast<GLfloat>(oo::kNotFound)) {
@@ -3340,7 +3372,7 @@ Entity* Universe::addVisualEffectAt(HPVector pos, const std::string& key) {
     pos.y += rfactor * (randf() - randf());
     pos.z += rfactor * (randf() - randf());
   } else {
-    pos = HPvector_add(pos, OOHPVectorRandomSpatial(radius));
+    pos = HPvector_add(pos, oo::HPVectorRandomSpatial(radius));
   }
 
   std::shared_ptr<::ShipEntity> ship = newShipWithRole(role);  // is retained
@@ -3350,24 +3382,24 @@ Entity* Universe::addVisualEffectAt(HPVector pos, const std::string& key) {
     if (ship != nullptr) ship->setPosition(pos);
     if ((ship != nullptr ? ship->hasRole("cargopod") : false))
       fillCargopodWithRandomCargo(ship.get());
-    OOScanClass scanClass =
-        (ship != nullptr ? ship->getScanClass() : OOScanClass{});
-    if (scanClass == OOScanClass::kNotSet) {
-      scanClass = OOScanClass::kNeutral;
+    oo::ScanClass scanClass =
+        (ship != nullptr ? ship->getScanClass() : oo::ScanClass{});
+    if (scanClass == oo::ScanClass::kNotSet) {
+      scanClass = oo::ScanClass::kNeutral;
       if (ship != nullptr) ship->setScanClass(scanClass);
     }
 
     if (!(ship != nullptr
               ? ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value() &&
         !(ship != nullptr ? ship->isUnpiloted() : false)) {
       if (ship != nullptr)
-        ship->setCrew(std::vector<std::shared_ptr<OOCharacter>>{
-            OOCharacter::randomCharacterWithRole(role, Ranrot() & 255)});
+        ship->setCrew(std::vector<std::shared_ptr<oo::Character>>{
+            oo::Character::randomCharacterWithRole(role, Ranrot() & 255)});
     }
 
-    if (ship != nullptr) ship->setOrientation(OORandomQuaternion());
+    if (ship != nullptr) ship->setOrientation(oo::RandomQuaternion());
 
     bool trader = role == "trader";
     if (trader) {
@@ -3376,37 +3408,39 @@ Entity* Universe::addVisualEffectAt(HPVector pos, const std::string& key) {
         if (ship != nullptr)
           ship->setCargoFlag(
               (randf() < 0.66f
-                   ? OOCargoFlag::kFullPlentiful
-                   : OOCargoFlag::kFullScarce));  // most of them will carry the
-                                                  // cargo produced in-system.
+                   ? oo::CargoFlag::kFullPlentiful
+                   // most of them will carry the cargo produced in-system.
+                   : oo::CargoFlag::kFullScarce));
       }
 
       uint8_t pendingEscortCount =
           (ship != nullptr ? ship->pendingEscortCount() : uint8_t{});
       if (pendingEscortCount > 0) {
-        OOGovernmentID government =
-            currentSystemData().get<unsigned char>(std::string(KEY_GOVERNMENT));
-        if ((Ranrot() % 7) < government)  // remove escorts if we feel safe
-        {
-          int nx = pendingEscortCount -
-                   2 * (1 + (Ranrot() & 3));  // remove 2,4,6, or 8 escorts
-          if (ship != nullptr) ship->setPendingEscortCount((nx > 0) ? nx : 0);
+        oo::GovernmentID government =
+            currentSystemData().get<unsigned char>(KEY_GOVERNMENT);
+        if ((Ranrot() % 7) < government) {
+          // remove escorts if we feel safe
+          // remove 2,4,6, or 8 escorts
+          int nx = pendingEscortCount - 2 * (1 + (Ranrot() & 3));
+          if (ship != nullptr)
+            ship->setPendingEscortCount((nx > 0) ? static_cast<uint8_t>(nx)
+                                                 : 0);
         }
       }
     }
 
     if (HPdistance(getWitchspaceExitPosition(), pos) > SCANNER_MAX_RANGE) {
       // nothing extra to do
-      success =
-          addEntity(ship.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
-                                  // - ship is retained globally
-    } else  // witchspace incoming traders & pirates need extra settings.
-    {
+      // OOEntityStatus::kInFlight, AI state GLOBAL - ship is retained globally
+      success = addEntity(ship.get());
+    } else {
+      // witchspace incoming traders & pirates need extra settings.
       if (trader) {
-        if (ship != nullptr) ship->setCargoFlag(OOCargoFlag::kFullScarce);
+        if (ship != nullptr) ship->setCargoFlag(oo::CargoFlag::kFullScarce);
         if ((ship != nullptr ? ship->hasRole("sunskim-trader") : false) &&
             randf() < 0.25) {
-          if (ship != nullptr) ship->setCargoFlag(OOCargoFlag::kFullPlentiful);
+          if (ship != nullptr)
+            ship->setCargoFlag(oo::CargoFlag::kFullPlentiful);
           makeSunSkimmer(ship.get(), true);
         } else {
           if (ship != nullptr) ship->switchAITo("oolite-traderAI.js");
@@ -3415,8 +3449,8 @@ Entity* Universe::addVisualEffectAt(HPVector pos, const std::string& key) {
         if (ship != nullptr)
           ship->setBounty(
               (Ranrot() & 7) + (Ranrot() & 7) + ((randf() < 0.05) ? 63 : 23),
-              OOLegalStatusReason::kSetup);  // they already have a price on
-                                             // their heads
+              // they already have a price on their heads
+              oo::LegalStatusReason::kSetup);
       }
 
       // Status changes inside the following call: AI state GLOBAL, then
@@ -3429,23 +3463,21 @@ Entity* Universe::addVisualEffectAt(HPVector pos, const std::string& key) {
   // The creator's reference goes when ship does (on return): the universe
   // holds the ship by now if it was added.
   return success ? ship.get() : nullptr;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::vector<oo::EntityHold> Universe::addShipsAt(HPVector pos,
                                                  const std::string& role,
                                                  unsigned count, GLfloat radius,
                                                  bool isGroup) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   std::vector<oo::EntityHold> ships;
   ships.reserve(count);
   ::ShipEntity* ship = nullptr;
-  std::shared_ptr<::OOShipGroup> group;  // kept for the pass
+  std::shared_ptr<::oo::ShipGroup> group;  // kept for the pass
 
   if (isGroup) {
-    group = OOShipGroup::groupWithName(std::format("{} group", role));
+    group = oo::ShipGroup::groupWithName(std::format("{} group", role));
   }
 
   while (count--) {
@@ -3460,8 +3492,6 @@ std::vector<oo::EntityHold> Universe::addShipsAt(HPVector pos,
   }
 
   return ships;  // empty where nil was returned
-
-  OOJS_PROFILE_EXIT
 }
 
 std::vector<oo::EntityHold> Universe::addShipsToRoute(const std::string& route,
@@ -3487,23 +3517,23 @@ std::vector<oo::EntityHold> Universe::addShipsToRoute(const std::string& route,
     entity = planet();
     if (entity == nullptr) return {};
     point1 = entity->getPosition();
-    radius = OOStellarBodyRadius(entity);
+    radius = oo::StellarBodyRadius(entity);
   } else if (route == "ws" || route == "sw") {
     point0 = getWitchspaceExitPosition();
     entity = sun();
     if (entity == nullptr) return {};
     point1 = entity->getPosition();
-    radius = OOStellarBodyRadius(entity);
+    radius = oo::StellarBodyRadius(entity);
   } else if (route == "sp" || route == "ps") {
     entity = sun();
     if (entity == nullptr) return {};
     point0 = entity->getPosition();
-    double radius0 = OOStellarBodyRadius(entity);
+    double radius0 = oo::StellarBodyRadius(entity);
 
     entity = planet();
     if (entity == nullptr) return {};
     point1 = entity->getPosition();
-    radius = OOStellarBodyRadius(entity);
+    radius = oo::StellarBodyRadius(entity);
 
     // shorten the route by scanner range & sun radius, otherwise ships could be
     // created inside it.
@@ -3516,8 +3546,9 @@ std::vector<oo::EntityHold> Universe::addShipsToRoute(const std::string& route,
     if (station() == nullptr) return {};
     point1 = (station() != nullptr ? station()->getPosition() : HPVector{});
     radius = (station() != nullptr ? station()->collisionRadius() : 0.0f);
-  } else
+  } else {
     return {};  // no route specifier? We shouldn't be here!
+  }
 
   // shorten the route by scanner range & radius, otherwise ships could be
   // created inside the route destination.
@@ -3531,8 +3562,8 @@ std::vector<oo::EntityHold> Universe::addShipsToRoute(const std::string& route,
     return addShipsAt(pos, role, count, (SCANNER_MAX_RANGE / 10.0f), true);
   } else {
     while (count--) {
-      ship = addShipAt(pos, role, 0);  // no radius because pos is already
-                                       // randomised with SCANNER_MAX_RANGE.
+      // no radius because pos is already randomised with SCANNER_MAX_RANGE.
+      ship = addShipAt(pos, role, 0);
       if (ship != nullptr) ships.push_back(oo::Hold(ship));
       if (count > 0)
         pos = fractionalPositionFrom(point0, point1, routeFraction);
@@ -3547,8 +3578,9 @@ bool Universe::roleIsPirateVictim(const std::string& role) {
 }
 
 bool Universe::role(const std::string& role, const std::string& category) {
-  const oo::PList* categoryInfo = roleCategories.get<oo::PList::Array>(
-      category);  // the category's roles, each once
+  // the category's roles, each once
+  const oo::PList* categoryInfo =
+      roleCategories.get<oo::PList::Array>(category);
   if (categoryInfo == nullptr) {
     return false;
   }
@@ -3582,13 +3614,13 @@ void Universe::forceWitchspaceEntries() {
 
 void Universe::addWitchspaceJumpEffectForShip(::ShipEntity* ship) {
   // don't add rings when system is being populated
-  if ((PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{}) !=
-          OOEntityStatus::kEnteringWitchspace &&
-      (PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{}) !=
-          OOEntityStatus::kExitingWitchspace) {
-    addEntity(oo::MadeEntity(OORingEffectEntity::ringFromEntity(ship)));
+  if ((PLAYER != nullptr ? PLAYER->status() : oo::EntityStatus{}) !=
+          oo::EntityStatus::kEnteringWitchspace &&
+      (PLAYER != nullptr ? PLAYER->status() : oo::EntityStatus{}) !=
+          oo::EntityStatus::kExitingWitchspace) {
+    addEntity(oo::MadeEntity(oo::RingEffectEntity::ringFromEntity(ship)));
     addEntity(
-        oo::MadeEntity(OORingEffectEntity::shrinkingRingFromEntity(ship)));
+        oo::MadeEntity(oo::RingEffectEntity::shrinkingRingFromEntity(ship)));
   }
 }
 
@@ -3609,31 +3641,31 @@ GLfloat Universe::safeWitchspaceExitDistance() {
 
 void Universe::setUpBreakPattern(HPVector pos, Quaternion q, bool forDocking) {
   int i;
-  std::shared_ptr<OOBreakPatternEntity> ring;
+  std::shared_ptr<oo::BreakPatternEntity> ring;
   oo::PList colorDesc;
-  std::shared_ptr<OOColor> color;
+  std::shared_ptr<oo::Color> color;
 
-  setViewDirection(OOViewID::kForward);
+  setViewDirection(oo::ViewID::kForward);
 
-  q.w = -q.w;  // reverse the quaternion because this is from the player's
-               // viewpoint
+  // reverse the quaternion because this is from the player's viewpoint
+  q.w = -q.w;
 
   Vector v = vector_forward_from_quaternion(q);
   Vector vel = vector_multiply_scalar(v, -BREAK_PATTERN_RING_SPEED);
 
   // hyperspace colours
 
-  std::shared_ptr<OOColor> col1 =
-      OOColor::colorWithRed(1.0, 0.0, 0.0, 0.5);  // standard tunnel colour
-  std::shared_ptr<OOColor> col2 =
-      OOColor::colorWithRed(0.0, 0.0, 1.0, 0.25);  // standard tunnel colour
+  // standard tunnel colour
+  std::shared_ptr<oo::Color> col1 = oo::Color::colorWithRed(1.0, 0.0, 0.0, 0.5);
+  // standard tunnel colour
+  std::shared_ptr<oo::Color> col2 =
+      oo::Color::colorWithRed(0.0, 0.0, 1.0, 0.25);
 
-  colorDesc =
-      PListForKeyIn(globalSettings,
-                    "hyperspace_tunnel_color_1");  // +colorWithDescription:
-                                                   // takes any description
+  colorDesc = PListForKeyIn(globalSettings,
+                            // +colorWithDescription: takes any description
+                            "hyperspace_tunnel_color_1");
   if (!colorDesc.isNull()) {
-    color = OOColor::colorWithDescription(colorDesc);
+    color = oo::Color::colorWithDescription(colorDesc);
     if (color != nullptr)
       col1 = color;
     else
@@ -3644,7 +3676,7 @@ void Universe::setUpBreakPattern(HPVector pos, Quaternion q, bool forDocking) {
 
   colorDesc = PListForKeyIn(globalSettings, "hyperspace_tunnel_color_2");
   if (!colorDesc.isNull()) {
-    color = OOColor::colorWithDescription(colorDesc);
+    color = oo::Color::colorWithDescription(colorDesc);
     if (color != nullptr)
       col2 = color;
     else
@@ -3653,7 +3685,7 @@ void Universe::setUpBreakPattern(HPVector pos, Quaternion q, bool forDocking) {
                   oo::DescriptionOf(colorDesc));
   }
 
-  unsigned sides = kOOBreakPatternMaxSides;
+  unsigned sides = oo::kBreakPatternMaxSides;
   GLfloat startAngle = 0;
   GLfloat aspectRatio = 1;
 
@@ -3671,15 +3703,16 @@ void Universe::setUpBreakPattern(HPVector pos, Quaternion q, bool forDocking) {
   }
 
   for (i = 1; i < 11; i++) {
-    ring = OOBreakPatternEntity::breakPatternWithPolygonSides(sides, startAngle,
-                                                              aspectRatio);
+    ring = oo::BreakPatternEntity::breakPatternWithPolygonSides(
+        sides, startAngle, aspectRatio);
     if (!forDocking) {
       ring->setInnerColor(col1.get(), col2.get());
     }
 
-    Vector offset = vector_multiply_scalar(v, i * BREAK_PATTERN_RING_SPACING);
-    ring->setPosition(
-        HPvector_add(pos, vectorToHPVector(offset)));  // ahead of the player
+    Vector offset = vector_multiply_scalar(
+        v, static_cast<oo::Scalar>(i * BREAK_PATTERN_RING_SPACING));
+    // ahead of the player
+    ring->setPosition(HPvector_add(pos, vectorToHPVector(offset)));
     ring->setOrientation(q);
     ring->setVelocity(vel);
     ring->setLifetime(i * BREAK_PATTERN_RING_SPACING);
@@ -3714,7 +3747,7 @@ bool Universe::dockingClearanceProtocolActive() {
 }
 
 void Universe::setDockingClearanceProtocolActive(bool newValue) {
-  ::OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+  ::oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   ::StationEntity* station = nullptr;
 
   /* CIM: picking a random ship type which can take the same primary
@@ -3760,12 +3793,12 @@ void Universe::setupIntroFirstGo(bool justCobra) {
 
   // in status demo draw ships and display text
   if (!justCobra) {
-    demo_ships = OOShipRegistry::sharedRegistry()->demoShipKeys();
+    demo_ships = oo::ShipRegistry::sharedRegistry()->demoShipKeys();
     // always, even if it's the cobra, because it's repositioned
     removeDemoShips();
   }
   if (justCobra) {
-    if (player != nullptr) player->setStatus(OOEntityStatus::kStartGame);
+    if (player != nullptr) player->setStatus(oo::EntityStatus::kStartGame);
   }
   if (player != nullptr) player->setShowDemoShips(true);
   displayGUI = true;
@@ -3786,19 +3819,22 @@ void Universe::setupIntroFirstGo(bool justCobra) {
       for (std::size_t k = 0; k < demoClasses->size(); k++) {
         const oo::PList& subList = (*demoClasses)[k];
         if (OptionalStringIn(DemoShipEntry(demo_ships, k, 0),
-                             kOODemoShipClass) == "ship") {
-          demo_ship_index =
+                             oo::kDemoShipClass) == "ship") {
+          // -indexOfObject:
+          demo_ship_index = static_cast<std::size_t>(
               std::find(demoClasses->begin(), demoClasses->end(), subList) -
-              demoClasses->begin();  // -indexOfObject:
+              demoClasses->begin());
+          // an array: its first entry was found above
           const oo::PList::Array* shipEntries =
-              subList.getIf<oo::PList::Array>();  // an array: its first entry
-                                                  // was found above
+              subList.getIf<oo::PList::Array>();
           for (const oo::PList& shipEntry : *shipEntries) {
-            if (OptionalStringIn(shipEntry, kOODemoShipKey) ==
+            if (OptionalStringIn(shipEntry, oo::kDemoShipKey) ==
                 "cobra3-trader") {
-              demo_ship_subindex = std::find(shipEntries->begin(),
-                                             shipEntries->end(), shipEntry) -
-                                   shipEntries->begin();  // -indexOfObject:
+              demo_ship_subindex = static_cast<std::size_t>(
+                  std::find(shipEntries->begin(), shipEntries->end(),
+                            // -indexOfObject:
+                            shipEntry) -
+                  shipEntries->begin());
               break;
             }
           }
@@ -3811,7 +3847,7 @@ void Universe::setupIntroFirstGo(bool justCobra) {
       ship = newShipWithName(
           OptionalStringIn(
               DemoShipEntry(demo_ships, demo_ship_index, demo_ship_subindex),
-              kOODemoShipKey)
+              oo::kDemoShipKey)
               .value_or(std::string()),
           false);
     // stop consistency problems on the ship library screen
@@ -3835,14 +3871,14 @@ void Universe::setupIntroFirstGo(bool justCobra) {
     }
     if (ship != nullptr) ship->setDemoShip(1.0f);
     if (ship != nullptr) ship->setDemoStartTime(universal_time);
-    if (ship != nullptr) ship->setScanClass(OOScanClass::kNoDraw);
+    if (ship != nullptr) ship->setScanClass(oo::ScanClass::kNoDraw);
     if (ship != nullptr) ship->switchAITo("nullAI.plist");
     if ((ship != nullptr ? ship->pendingEscortCount() : uint8_t{}) > 0) {
       if (ship != nullptr) ship->setPendingEscortCount(0);
     }
     addEntity(ship.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
     // now override status
-    if (ship != nullptr) ship->setStatus(OOEntityStatus::kCockpitDisplay);
+    if (ship != nullptr) ship->setStatus(oo::EntityStatus::kCockpitDisplay);
     demo_ship = ship.get();
 
     ship.reset();
@@ -3858,6 +3894,7 @@ void Universe::setupIntroFirstGo(bool justCobra) {
   if (!justCobra) {
     demo_stage = DEMO_SHOW_THING;
     demo_stage_time = universal_time + 300.0;
+    demo_change_requested = false;
   }
 }
 
@@ -3866,13 +3903,13 @@ oo::PList Universe::demoShipData() {
 }
 
 void Universe::setLibraryTextForDemoShip() {
-  OOGUITabSettings tab_stops;
+  oo::GUITabSettings tab_stops;
   tab_stops[0] = 0;
   tab_stops[1] = 170;
   tab_stops[2] = 340;
   if (gui == nullptr)
-    return;  // the messages to nil did nothing, and the rest only writes the
-             // GUI
+    // the messages to nil did nothing, and the rest only writes the GUI
+    return;
   gui->setTabStops(tab_stops);
 
   /*	[gui setText:[demo_ship displayName] forRow:19 align:GUI_ALIGN_CENTER];
@@ -3880,7 +3917,7 @@ void Universe::setLibraryTextForDemoShip() {
 
   const oo::PList librarySettings = demoShipData();
 
-  OOGUIRow descRow = 7;
+  oo::GUIRow descRow = 7;
 
   std::optional<std::string> field1;
   std::optional<std::string> field2;
@@ -3889,34 +3926,37 @@ void Universe::setLibraryTextForDemoShip() {
 
   // clear rows
   for (std::size_t i = 1; i <= 26; i++) {
-    gui->setText("", i);
+    gui->setText("", static_cast<oo::GUIRow>(i));
   }
 
   /* Row 1: ScanClass, Name, Summary */
-  override = LibrarySetting(librarySettings, kOODemoShipClass, "ship");
-  field1 = OOShipLibraryCategorySingular(override.value_or(std::string()));
+  override = LibrarySetting(librarySettings, oo::kDemoShipClass, "ship");
+  field1 = oo::ShipLibraryCategorySingular(override.value_or(std::string()));
 
   field2 = (demo_ship != nullptr ? demo_ship->getShipClassName()
                                  : std::optional<std::string>());
 
-  override = LibrarySetting(librarySettings, kOODemoShipSummary, std::nullopt);
+  override =
+      LibrarySetting(librarySettings, oo::kDemoShipSummary, std::nullopt);
   if (override.has_value()) {
     field3 = ExpandText(*override);
   } else {
     field3 = std::string();
   }
   gui->setArray(FieldsUpToNil({field1, field2, field3}), 1);
-  gui->setColor(OOColor::greenColor().get(), 1);
+  gui->setColor(oo::Color::greenColor().get(), 1);
 
   // ship_data defaults to true for "ship" class, false for everything else
   if (!librarySettings.get<bool>(
-          kOODemoShipShipData, LibrarySetting(librarySettings, kOODemoShipClass,
-                                              "ship") == "ship")) {
+          oo::kDemoShipShipData,
+          LibrarySetting(librarySettings, oo::kDemoShipClass, "ship") ==
+              "ship")) {
     descRow = 3;
   } else {
     /* Row 2: Speed, Turn Rate, Cargo */
 
-    override = LibrarySetting(librarySettings, kOODemoShipSpeed, std::nullopt);
+    override =
+        LibrarySetting(librarySettings, oo::kDemoShipSpeed, std::nullopt);
     if (override.has_value()) {
       if (override->empty()) {
         field1 = std::string();
@@ -3925,11 +3965,11 @@ void Universe::setLibraryTextForDemoShip() {
             CustomLibraryText("oolite-ship-library-speed-custom", *override);
       }
     } else {
-      field1 = OOShipLibrarySpeed(demo_ship);
+      field1 = oo::ShipLibrarySpeed(demo_ship);
     }
 
     override =
-        LibrarySetting(librarySettings, kOODemoShipTurnRate, std::nullopt);
+        LibrarySetting(librarySettings, oo::kDemoShipTurnRate, std::nullopt);
     if (override.has_value()) {
       if (override->empty()) {
         field2 = std::string();
@@ -3938,10 +3978,11 @@ void Universe::setLibraryTextForDemoShip() {
             CustomLibraryText("oolite-ship-library-turn-custom", *override);
       }
     } else {
-      field2 = OOShipLibraryTurnRate(demo_ship);
+      field2 = oo::ShipLibraryTurnRate(demo_ship);
     }
 
-    override = LibrarySetting(librarySettings, kOODemoShipCargo, std::nullopt);
+    override =
+        LibrarySetting(librarySettings, oo::kDemoShipCargo, std::nullopt);
     if (override.has_value()) {
       if (override->empty()) {
         field3 = std::string();
@@ -3950,14 +3991,14 @@ void Universe::setLibraryTextForDemoShip() {
             CustomLibraryText("oolite-ship-library-cargo-custom", *override);
       }
     } else {
-      field3 = OOShipLibraryCargo(demo_ship);
+      field3 = oo::ShipLibraryCargo(demo_ship);
     }
 
     gui->setArray(FieldsUpToNil({field1, field2, field3}), 3);
 
     /* Row 3: recharge rate, energy banks, witchspace */
     override =
-        LibrarySetting(librarySettings, kOODemoShipGenerator, std::nullopt);
+        LibrarySetting(librarySettings, oo::kDemoShipGenerator, std::nullopt);
     if (override.has_value()) {
       if (override->empty()) {
         field1 = std::string();
@@ -3966,11 +4007,11 @@ void Universe::setLibraryTextForDemoShip() {
                                    *override);
       }
     } else {
-      field1 = OOShipLibraryGenerator(demo_ship);
+      field1 = oo::ShipLibraryGenerator(demo_ship);
     }
 
     override =
-        LibrarySetting(librarySettings, kOODemoShipShields, std::nullopt);
+        LibrarySetting(librarySettings, oo::kDemoShipShields, std::nullopt);
     if (override.has_value()) {
       if (override->empty()) {
         field2 = std::string();
@@ -3979,11 +4020,11 @@ void Universe::setLibraryTextForDemoShip() {
             CustomLibraryText("oolite-ship-library-shields-custom", *override);
       }
     } else {
-      field2 = OOShipLibraryShields(demo_ship);
+      field2 = oo::ShipLibraryShields(demo_ship);
     }
 
     override =
-        LibrarySetting(librarySettings, kOODemoShipWitchspace, std::nullopt);
+        LibrarySetting(librarySettings, oo::kDemoShipWitchspace, std::nullopt);
     if (override.has_value()) {
       if (override->empty()) {
         field3 = std::string();
@@ -3992,14 +4033,14 @@ void Universe::setLibraryTextForDemoShip() {
                                    *override);
       }
     } else {
-      field3 = OOShipLibraryWitchspace(demo_ship);
+      field3 = oo::ShipLibraryWitchspace(demo_ship);
     }
 
     gui->setArray(FieldsUpToNil({field1, field2, field3}), 4);
 
     /* Row 4: weapons, turrets, size */
     override =
-        LibrarySetting(librarySettings, kOODemoShipWeapons, std::nullopt);
+        LibrarySetting(librarySettings, oo::kDemoShipWeapons, std::nullopt);
     if (override.has_value()) {
       if (override->empty()) {
         field1 = std::string();
@@ -4008,11 +4049,11 @@ void Universe::setLibraryTextForDemoShip() {
             CustomLibraryText("oolite-ship-library-weapons-custom", *override);
       }
     } else {
-      field1 = OOShipLibraryWeapons(demo_ship);
+      field1 = oo::ShipLibraryWeapons(demo_ship);
     }
 
     override =
-        LibrarySetting(librarySettings, kOODemoShipTurrets, std::nullopt);
+        LibrarySetting(librarySettings, oo::kDemoShipTurrets, std::nullopt);
     if (override.has_value()) {
       if (override->empty()) {
         field2 = std::string();
@@ -4021,10 +4062,10 @@ void Universe::setLibraryTextForDemoShip() {
             CustomLibraryText("oolite-ship-library-turrets-custom", *override);
       }
     } else {
-      field2 = OOShipLibraryTurrets(demo_ship);
+      field2 = oo::ShipLibraryTurrets(demo_ship);
     }
 
-    override = LibrarySetting(librarySettings, kOODemoShipSize, std::nullopt);
+    override = LibrarySetting(librarySettings, oo::kDemoShipSize, std::nullopt);
     if (override.has_value()) {
       if (override->empty()) {
         field3 = std::string();
@@ -4033,31 +4074,31 @@ void Universe::setLibraryTextForDemoShip() {
             CustomLibraryText("oolite-ship-library-size-custom", *override);
       }
     } else {
-      field3 = OOShipLibrarySize(demo_ship);
+      field3 = oo::ShipLibrarySize(demo_ship);
     }
 
     gui->setArray(FieldsUpToNil({field1, field2, field3}), 5);
   }
 
   override =
-      LibrarySetting(librarySettings, kOODemoShipDescription, std::nullopt);
+      LibrarySetting(librarySettings, oo::kDemoShipDescription, std::nullopt);
   if (override.has_value()) {
-    gui->addLongText(ExpandText(*override), descRow, OOGUIAlignment::kLeft);
+    gui->addLongText(ExpandText(*override), descRow, oo::GUIAlignment::kLeft);
   }
 
   // line 19: ship categories
   field1 = std::format(
-      "<-- {}", OOShipLibraryCategoryPlural(DemoClassAt(
+      "<-- {}", oo::ShipLibraryCategoryPlural(DemoClassAt(
                     demo_ships, (demo_ship_index + demo_ships.count() - 1) %
                                     demo_ships.count())));
   field2 =
-      OOShipLibraryCategoryPlural(DemoClassAt(demo_ships, demo_ship_index));
+      oo::ShipLibraryCategoryPlural(DemoClassAt(demo_ships, demo_ship_index));
   field3 = std::format(
-      "{} -->", OOShipLibraryCategoryPlural(DemoClassAt(
+      "{} -->", oo::ShipLibraryCategoryPlural(DemoClassAt(
                     demo_ships, (demo_ship_index + 1) % demo_ships.count())));
 
   gui->setArray(FieldsUpToNil({field1, field2, field3}), 19);
-  gui->setColor(OOColor::greenColor().get(), 19);
+  gui->setColor(oo::Color::greenColor().get(), 19);
 
   // lines 21-25: ship names
   const oo::PList* subListEntry = demo_ships.at(demo_ship_index);
@@ -4068,19 +4109,19 @@ void Universe::setLibraryTextForDemoShip() {
   if (end >= subList.count()) {
     end = subList.count() - 1;
   }
-  OOGUIRow row = 21;
+  oo::GUIRow row = 21;
   field1 = std::string();
   field3 = std::string();
   for (i = start; i <= end; i++) {
     const oo::PList* shipEntry = subList.at(i);
     field2 = (shipEntry != nullptr)
-                 ? OptionalStringIn(*shipEntry, kOODemoShipName)
+                 ? OptionalStringIn(*shipEntry, oo::kDemoShipName)
                  : std::nullopt;
     gui->setArray(FieldsUpToNil({field1, field2, field3}), row);
     if (i == demo_ship_subindex) {
-      gui->setColor(OOColor::yellowColor().get(), row);
+      gui->setColor(oo::Color::yellowColor().get(), row);
     } else {
-      gui->setColor(OOColor::whiteColor().get(), row);
+      gui->setColor(oo::Color::whiteColor().get(), row);
     }
     row++;
   }
@@ -4088,19 +4129,75 @@ void Universe::setLibraryTextForDemoShip() {
   field2 = "...";
   if (start > 0) {
     gui->setArray(FieldsUpToNil({field1, field2, field3}), 20);
-    gui->setColor(OOColor::whiteColor().get(), 20);
+    gui->setColor(oo::Color::whiteColor().get(), 20);
   }
   if (end < subList.count() - 1) {
     gui->setArray(FieldsUpToNil({field1, field2, field3}), 26);
-    gui->setColor(OOColor::whiteColor().get(), 26);
+    gui->setColor(oo::Color::whiteColor().get(), 26);
   }
 }
 
-void Universe::selectIntro2Previous() {
-  demo_stage = DEMO_SHOW_THING;
-  std::size_t subcount = DemoClassCount(demo_ships, demo_ship_index);
-  demo_ship_subindex = (demo_ship_subindex + subcount - 2) % subcount;
-  demo_stage_time = universal_time - 1.0;  // force change
+void Universe::selectIntro2Previous() { stepDemoShip(-1); }
+
+// Moves the ship library <delta> ships along the current class. The end of the
+// fly-out moves on one ship, so a step that starts a change sets the index one
+// short of where it lands. A step taken while a change is already due (the ship
+// is flying out, or the next frame starts it) adds to that change instead of
+// restarting it, so each press moves one ship however quickly they come.
+void Universe::stepDemoShip(int delta) {
+  const bool changeDue =
+      demo_stage == DEMO_FLY_OUT ||
+      (demo_stage == DEMO_SHOW_THING && demo_stage_time <= universal_time);
+  const long long count =
+      static_cast<long long>(DemoClassCount(demo_ships, demo_ship_index));
+  if (count > 0) {
+    const long long shift = changeDue ? delta : delta - 1;
+    demo_ship_subindex = static_cast<std::size_t>(
+        (static_cast<long long>(demo_ship_subindex %
+                                static_cast<std::size_t>(count)) +
+         (shift % count + count)) %
+        count);
+  }
+  if (!changeDue) {
+    demo_stage = DEMO_SHOW_THING;
+    demo_stage_time = universal_time - 1.0;  // force change
+    demo_change_requested = true;
+  }
+}
+
+// Sends the shown demo ship away. A fly-out a key press asked for ends at once,
+// so the next ship appears on the next frame, as quickly as the shipyard's; a
+// ship that has been shown for its full time flies out for 0.25 s.
+void Universe::startDemoFlyOut() {
+  if (demo_ship != nullptr) {
+    demo_ship->setVelocity(make_vector(
+        0, 0,
+        static_cast<oo::Scalar>(DEMO2_VANISHING_DISTANCE *
+                                demo_ship->collision_radius * 6.0)));
+  }
+  demo_stage = DEMO_FLY_OUT;
+  demo_stage_time =
+      demo_change_requested ? universal_time : universal_time + 0.25;
+  demo_change_requested = false;
+}
+
+// Moves the ship library's demo ship between stage changes: it flies in from
+// demo_start_z to its destination, and flies out at the velocity
+// DEMO_SHOW_THING gave it. The entity update does not move a
+// STATUS_COCKPIT_DISPLAY ship, so without this the fly-out leaves the old ship
+// standing still until the next one appears.
+void Universe::animateDemoShip(oo::TimeDelta delta_t) {
+  if (demo_ship == nullptr) return;
+  if (demo_stage == DEMO_FLY_IN) {
+    GLfloat delta = static_cast<GLfloat>((universal_time - demo_start_time) /
+                                         DEMO2_FLY_IN_STAGE_TIME);
+    const HPVector destination = demo_ship->destination();
+    demo_ship->setPositionX(
+        0.0f, destination.y * delta,
+        demo_start_z + (destination.z - demo_start_z) * delta);
+  } else if (demo_stage == DEMO_FLY_OUT) {
+    demo_ship->applyVelocity(delta_t);
+  }
 }
 
 void Universe::selectIntro2PreviousCategory() {
@@ -4109,6 +4206,7 @@ void Universe::selectIntro2PreviousCategory() {
       (demo_ship_index + demo_ships.count() - 1) % demo_ships.count();
   demo_ship_subindex = DemoClassCount(demo_ships, demo_ship_index) - 1;
   demo_stage_time = universal_time - 1.0;  // force change
+  demo_change_requested = true;
 }
 
 void Universe::selectIntro2NextCategory() {
@@ -4116,12 +4214,10 @@ void Universe::selectIntro2NextCategory() {
   demo_ship_index = (demo_ship_index + 1) % demo_ships.count();
   demo_ship_subindex = DemoClassCount(demo_ships, demo_ship_index) - 1;
   demo_stage_time = universal_time - 1.0;  // force change
+  demo_change_requested = true;
 }
 
-void Universe::selectIntro2Next() {
-  demo_stage = DEMO_SHOW_THING;
-  demo_stage_time = universal_time - 1.0;  // force change
-}
+void Universe::selectIntro2Next() { stepDemoShip(1); }
 
 ::StationEntity* Universe::station() {
   if (cachedSun != nullptr && cachedStation == nullptr) {
@@ -4162,18 +4258,19 @@ void Universe::selectIntro2Next() {
       IsFriendlyStationPredicate, static_cast<Entity*>(ship)));
 }
 
-::OOPlanetEntity* Universe::planet() {
+::oo::PlanetEntity* Universe::planet() {
   if (cachedPlanet == nullptr && allPlanets.size() > 0) {
-    cachedPlanet = static_cast<::OOPlanetEntity*>(
-        allPlanets[0].get());  // the list holds only planets
+    // the list holds only planets
+    cachedPlanet = static_cast<::oo::PlanetEntity*>(allPlanets[0].get());
   }
   return cachedPlanet;
 }
 
-::OOSunEntity* Universe::sun() {
+::oo::SunEntity* Universe::sun() {
   if (cachedSun == nullptr) {
-    cachedSun = static_cast<OOSunEntity*>(
-        findOneEntityMatchingPredicate(IsSunPredicate, nullptr));  // -isSun
+    // -isSun
+    cachedSun = static_cast<oo::SunEntity*>(
+        findOneEntityMatchingPredicate(IsSunPredicate, nullptr));
   }
   return cachedSun;
 }
@@ -4197,9 +4294,9 @@ void Universe::unMagicMainStation() {
           able to destroy the main station before the game has even started,
           your OXP sucks.
   */
-  OOEntityStatus playerStatus =
-      (PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{});
-  if (playerStatus == OOEntityStatus::kStartGame) return;
+  oo::EntityStatus playerStatus =
+      (PLAYER != nullptr ? PLAYER->status() : oo::EntityStatus{});
+  if (playerStatus == oo::EntityStatus::kStartGame) return;
 
   ::StationEntity* theStation = station();
   if (theStation != nullptr) theStation->isExplicitlyNotMainStation = true;
@@ -4222,8 +4319,8 @@ void Universe::resetBeacons() {
 }
 
 Entity* Universe::firstBeacon() {
-  return oo::LiveEntity(_firstBeacon);  // what the object's weak reference read
-                                        // (+0), its C++ entity
+  // what the object's weak reference read (+0), its C++ entity
+  return oo::LiveEntity(_firstBeacon);
 }
 
 void Universe::setFirstBeacon(Entity* beacon) {
@@ -4231,8 +4328,8 @@ void Universe::setFirstBeacon(Entity* beacon) {
     oo::SetPrevBeacon(beacon, nullptr);
     oo::SetNextBeacon(beacon, firstBeacon());
     oo::SetPrevBeacon(firstBeacon(), beacon);
-    _firstBeacon = std::weak_ptr<Entity>(
-        oo::share(beacon));  // oo::WeakEntityRef() of its object
+    // oo::WeakEntityRef() of its object
+    _firstBeacon = std::weak_ptr<Entity>(oo::share(beacon));
   }
 }
 
@@ -4277,8 +4374,8 @@ void Universe::clearBeacon(Entity* beacon) {
       oo::SetPrevBeacon(oo::NextBeacon(beacon), oo::PrevBeacon(beacon));
       oo::SetNextBeacon(oo::PrevBeacon(beacon), oo::NextBeacon(beacon));
     }
-    oo::SetBeaconCode(beacon, std::nullopt);  // not nil: nil built a
-                                              // std::string from a null char*
+    // not nil: nil built a std::string from a null char*
+    oo::SetBeaconCode(beacon, std::nullopt);
   }
 }
 
@@ -4302,8 +4399,8 @@ void Universe::defineWaypoint(const oo::PList& definition,
     waypoints.erase(key);
   }
   if (!definition.isNull()) {
-    waypoint =
-        oo::MadeEntity(::OOWaypointEntity::waypointWithDictionary(definition));
+    waypoint = oo::MadeEntity(
+        ::oo::WaypointEntity::waypointWithDictionary(definition));
     if (waypoint != nullptr) {
       addEntity(waypoint);
       waypoints[key] = oo::Hold(waypoint);
@@ -4331,30 +4428,30 @@ bool Universe::breakPatternOver() { return (breakPatternCounter == 0); }
 bool Universe::breakPatternHide() {
   ::PlayerEntity* player = PLAYER;
   return ((breakPatternCounter > 5) || (!player) ||
-          (oo::EntityStatus(player) == OOEntityStatus::kDocking));
+          (oo::EntityStatusOf(player) == oo::EntityStatus::kDocking));
 }
 
 bool Universe::canInstantiateShip(const std::string& shipKey) {
   oo::PList shipInfo;
   const oo::PList* conditions = nullptr;
   std::optional<std::string> condition_script;
-  shipInfo = OOShipRegistry::sharedRegistry()->shipInfoForKey(shipKey);
+  shipInfo = oo::ShipRegistry::sharedRegistry()->shipInfoForKey(shipKey);
 
   condition_script = OptionalStringIn(shipInfo, "condition_script");
   if (condition_script.has_value()) {
     ::OOScript* condScript = getConditionScript(*condition_script);
-    if (condScript != nullptr)  // should always be non-nil, but just in case
-    {
+    if (condScript != nullptr) {
+      // should always be non-nil, but just in case
       JSContext* context = OOJSAcquireContext();
       bool OK;
       bool allow_instantiation = false;
       OOJSVal result = OOJSUndefinedValue();
       OOJSVal args[] = {OOJSValueFromPList(context, oo::PList(shipKey))};
 
-      OK = (condScript != nullptr ? condScript->callMethod(
-                                        OOJSID("allowSpawnShip"), context, args,
-                                        sizeof args / sizeof *args, &result)
-                                  : false);
+      OK = (condScript != nullptr
+                ? condScript->callMethod(OOJSID("allowSpawnShip"), context,
+                                         args, std::size(args), &result)
+                : false);
 
       if (OK) allow_instantiation = OOJSValueToBOOL(context, result);
 
@@ -4381,22 +4478,22 @@ bool Universe::canInstantiateShip(const std::string& shipKey) {
 
 std::optional<std::string> Universe::randomShipKeyForRoleRespectingConditions(
     const std::string& role) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
-  ::OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+  ::oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   std::optional<std::string> shipKey;
-  std::shared_ptr<OOMutableProbabilitySet> pset;
+  std::shared_ptr<oo::MutableProbabilitySet> pset;
 
 #if PROFILE_SHIP_SELECTION
-  static unsigned long profTotal = 0, profSlowPath = 0;
+  static std::uint64_t profTotal = 0, profSlowPath = 0;
   ++profTotal;
 #endif
 
   // Select a ship, check conditions and return it if possible.
   shipKey = registry->randomShipKeyForRole(role);
   if (!shipKey.has_value())
-    return std::nullopt;  // no ship has the role (a nil key passed the check
-                          // and was returned)
+    // no ship has the role (a nil key passed the check and was returned)
+    return std::nullopt;
   if (canInstantiateShip(*shipKey)) return shipKey;
 
   /*	If we got here, condition check failed.
@@ -4408,9 +4505,8 @@ std::optional<std::string> Universe::randomShipKeyForRoleRespectingConditions(
 
 #if PROFILE_SHIP_SELECTION
   ++profSlowPath;
-  if ((profSlowPath % 10) ==
-      0)  // Only print every tenth slow path, to reduce spamminess.
-  {
+  if ((profSlowPath % 10) == 0) {
+    // Only print every tenth slow path, to reduce spamminess.
     OO_LOG("shipRegistry.selection.profile",
            "Hit slow path in ship selection for role \"{}\", having selected "
            "ship \"{}\". Now {} of {} on slow path ({:f}%).",
@@ -4421,14 +4517,13 @@ std::optional<std::string> Universe::randomShipKeyForRoleRespectingConditions(
   }
 #endif
 
-  if (OOProbabilitySet* set = registry->probabilitySetForRole(role))
+  if (oo::ProbabilitySet* set = registry->probabilitySetForRole(role))
     pset = set->mutableCopy();
 
   while (pset != nullptr && pset->count() > 0) {
     // Select a ship, check conditions and return it if possible.
-    const oo::PList shipKeyObject =
-        pset->randomObject();  // a ship key (a string); null when no weight is
-                               // positive
+    // a ship key (a string); null when no weight is positive
+    const oo::PList shipKeyObject = pset->randomObject();
     const std::string* shipKeyString = shipKeyObject.getIf<std::string>();
     std::string candidate = (shipKeyString != nullptr)
                                 ? *shipKeyString
@@ -4441,13 +4536,11 @@ std::optional<std::string> Universe::randomShipKeyForRoleRespectingConditions(
 
   // If we got here, some ships existed but all failed conditions test.
   return std::nullopt;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::shared_ptr<::ShipEntity> Universe::newShipWithRole(
     const std::string& role) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   std::shared_ptr<::ShipEntity> ship;
   std::optional<std::string> shipKey;
@@ -4460,7 +4553,7 @@ std::shared_ptr<::ShipEntity> Universe::newShipWithRole(
     if (ship != nullptr) {
       if (ship != nullptr) ship->setPrimaryRole(role);
 
-      shipInfo = OOShipRegistry::sharedRegistry()->shipInfoForKey(*shipKey);
+      shipInfo = oo::ShipRegistry::sharedRegistry()->shipInfoForKey(*shipKey);
       if (FuzzyBooleanIn(shipInfo, "auto_ai", true)) {
         // Set AI based on role
         autoAI = defaultAIForRole(role);
@@ -4471,42 +4564,42 @@ std::shared_ptr<::ShipEntity> Universe::newShipWithRole(
           // them.
           if (role == "pirate") {
             if (ship != nullptr)
-              ship->setBounty(20 + randf() * 50, OOLegalStatusReason::kSetup);
+              ship->setBounty(
+                  static_cast<oo::CreditsQuantity>(20 + randf() * 50),
+                  oo::LegalStatusReason::kSetup);
           }
           if (role == "trader") {
             if (ship != nullptr)
-              ship->setBounty(0, OOLegalStatusReason::kSetup);
+              ship->setBounty(0, oo::LegalStatusReason::kSetup);
           }
           if (role == "police") {
-            if (ship != nullptr) ship->setScanClass(OOScanClass::kPolice);
+            if (ship != nullptr) ship->setScanClass(oo::ScanClass::kPolice);
           }
           if (role == "interceptor") {
-            if (ship != nullptr) ship->setScanClass(OOScanClass::kPolice);
+            if (ship != nullptr) ship->setScanClass(oo::ScanClass::kPolice);
             if (ship != nullptr)
-              ship->setPrimaryRole("police");  // to make sure interceptors get
-                                               // the correct pilot later on.
+              // to make sure interceptors get the correct pilot later on.
+              ship->setPrimaryRole("police");
           }
         }
         if (role == "thargoid") {
-          if (ship != nullptr) ship->setScanClass(OOScanClass::kThargoid);
+          if (ship != nullptr) ship->setScanClass(oo::ScanClass::kThargoid);
         }  // thargoids are not on the autoAIMap
       }
     }
   }
 
   return ship;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::shared_ptr<Entity> Universe::newVisualEffectWithName(
     const std::string& effectKey) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   oo::PList effectDict;
   std::shared_ptr<Entity> effect;  // the effect, owned
 
-  effectDict = OOShipRegistry::sharedRegistry()->effectInfoForKey(effectKey);
+  effectDict = oo::ShipRegistry::sharedRegistry()->effectInfoForKey(effectKey);
   if (effectDict.isNull()) return nullptr;
 
   try {
@@ -4514,19 +4607,17 @@ std::shared_ptr<Entity> Universe::newVisualEffectWithName(
   } catch (...) {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
-    if (std::string_view(exception->name()) ==
-        OOLITE_EXCEPTION_DATA_NOT_FOUND) {
-      OO_LOG(kOOLogException,
+    if (std::string_view(exception->name()) == kOoliteExceptionDataNotFound) {
+      OO_LOG(oo::kLogException,
              "***** Oolite Exception : '{}' in [Universe "
              "newVisualEffectWithName: {} ] *****",
              exception->reason(), effectKey);
-    } else
+    } else {
       throw;
+    }
   }
 
   return effect;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::shared_ptr<::ShipEntity> Universe::newSubentityWithName(
@@ -4547,12 +4638,12 @@ std::shared_ptr<::ShipEntity> Universe::newShipWithName(
 std::shared_ptr<::ShipEntity> Universe::newShipWithName(
     const std::string& shipKey, bool usePlayerProxy, bool isSubentity,
     float scale) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   oo::PList shipDict;
   std::shared_ptr<::ShipEntity> ship;
 
-  shipDict = OOShipRegistry::sharedRegistry()->shipInfoForKey(shipKey);
+  shipDict = oo::ShipRegistry::sharedRegistry()->shipInfoForKey(shipKey);
   if (shipDict.isNull()) return nullptr;
 
   volatile bool makeStation = false;
@@ -4581,14 +4672,14 @@ std::shared_ptr<::ShipEntity> Universe::newShipWithName(
   } catch (...) {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
-    if (std::string_view(exception->name()) ==
-        OOLITE_EXCEPTION_DATA_NOT_FOUND) {
-      OO_LOG(kOOLogException,
+    if (std::string_view(exception->name()) == kOoliteExceptionDataNotFound) {
+      OO_LOG(oo::kLogException,
              "***** Oolite Exception : '{}' in [Universe newShipWithName: {} ] "
              "*****",
              exception->reason(), shipKey);
-    } else
+    } else {
       throw;
+    }
   }
 
   // Set primary role to same as ship name, if ship name is also a role.
@@ -4598,18 +4689,16 @@ std::shared_ptr<::ShipEntity> Universe::newShipWithName(
   }
 
   return ship;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::shared_ptr<::ShipEntity> Universe::newDockWithName(
     const std::string& shipDataKey, float scale) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   oo::PList shipDict;
   std::shared_ptr<::ShipEntity> dock;  // its object
 
-  shipDict = OOShipRegistry::sharedRegistry()->shipInfoForKey(shipDataKey);
+  shipDict = oo::ShipRegistry::sharedRegistry()->shipInfoForKey(shipDataKey);
   if (shipDict.isNull()) return nullptr;
 
   try {
@@ -4622,14 +4711,14 @@ std::shared_ptr<::ShipEntity> Universe::newDockWithName(
   } catch (...) {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
-    if (std::string_view(exception->name()) ==
-        OOLITE_EXCEPTION_DATA_NOT_FOUND) {
-      OO_LOG(kOOLogException,
+    if (std::string_view(exception->name()) == kOoliteExceptionDataNotFound) {
+      OO_LOG(oo::kLogException,
              "***** Oolite Exception : '{}' in [Universe newDockWithName: {} ] "
              "*****",
              exception->reason(), shipDataKey);
-    } else
+    } else {
       throw;
+    }
   }
 
   // Set primary role to same as name, if ship name is also a role.
@@ -4639,8 +4728,6 @@ std::shared_ptr<::ShipEntity> Universe::newDockWithName(
   }
 
   return dock;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::shared_ptr<::ShipEntity> Universe::newShipWithName(
@@ -4649,7 +4736,7 @@ std::shared_ptr<::ShipEntity> Universe::newShipWithName(
 }
 
 bool Universe::isStationShipDictionary(const oo::PList& dict) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   if (dict.isNull()) return false;
 
@@ -4666,16 +4753,14 @@ bool Universe::isStationShipDictionary(const oo::PList& dict) {
   isStation = dict.get<bool>("is_carrier", isStation);
 
   return isStation;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::optional<std::string> Universe::defaultAIForRole(const std::string& role) {
   return OptionalStringIn(autoAIMap, role);
 }
 
-OOCargoQuantity Universe::maxCargoForShip(const std::string& desc) {
-  return OOShipRegistry::sharedRegistry()
+oo::CargoQuantity Universe::maxCargoForShip(const std::string& desc) {
+  return oo::ShipRegistry::sharedRegistry()
       ->shipInfoForKey(desc)
       .get<unsigned int>("max_cargo", 0);
 }
@@ -4686,21 +4771,22 @@ OOCargoQuantity Universe::maxCargoForShip(const std::string& desc) {
 /*
  * Price for an item expressed in 10ths of credits (divide by 10 to get credits)
  */
-OOCreditsQuantity Universe::getEquipmentPriceForKey(const std::string& eq_key) {
+oo::CreditsQuantity Universe::getEquipmentPriceForKey(
+    const std::string& eq_key) {
   if (const oo::PList::Array* items = equipmentData.getIf<oo::PList::Array>()) {
     for (const oo::PList& itemData : *items) {
       std::optional<std::string> itemType =
           OptionalStringAt(itemData, EQUIPMENT_KEY_INDEX);
 
       if (itemType.has_value() && *itemType == eq_key) {
-        return itemData.at<unsigned long long>(EQUIPMENT_PRICE_INDEX);
+        return itemData.at<std::uint64_t>(EQUIPMENT_PRICE_INDEX);
       }
     }
   }
   return 0;
 }
 
-::OOCommodities* Universe::getCommodities() { return commodities.get(); }
+::oo::Commodities* Universe::getCommodities() { return commodities.get(); }
 
 /* Converts template cargo pods to real ones */
 ::ShipEntity* Universe::reifyCargoPod(::ShipEntity* cargoObj) {
@@ -4718,14 +4804,14 @@ OOCreditsQuantity Universe::getEquipmentPriceForKey(const std::string& eq_key) {
   const std::optional<std::string> co_type =
       (cargoObj != nullptr ? cargoObj->commodityType()
                            : std::optional<std::string>());
-  OOCargoQuantity co_amount =
+  oo::CargoQuantity co_amount =
       co_type.has_value()
           ? (UNIVERSE != nullptr
                  ? UNIVERSE->getRandomAmountOfCommodity(*co_type)
                  : 0)
           : 0;
-  if (randf() < 0.5)  // stops OXP monopolising pods for commodities
-  {
+  if (randf() < 0.5) {
+    // stops OXP monopolising pods for commodities
     container = co_type.has_value()
                     ? (UNIVERSE != nullptr ? UNIVERSE->newShipWithRole(*co_type)
                                            : nullptr)
@@ -4742,7 +4828,7 @@ OOCreditsQuantity Universe::getEquipmentPriceForKey(const std::string& eq_key) {
 }
 
 std::vector<oo::EntityHold> Universe::getContainersOfGoods(
-    OOCargoQuantity how_many, bool scarce, bool legal) {
+    oo::CargoQuantity how_many, bool scarce, bool legal) {
   /*	build list of goods allocating 0..100 for each based on how much of
           each quantity there is. Use a ratio of n x 100/64 for plentiful goods;
           reverse the probabilities for scarce goods.
@@ -4752,15 +4838,15 @@ std::vector<oo::EntityHold> Universe::getContainersOfGoods(
   std::size_t i = 0,
               commodityCount =
                   (commodityMarket != nullptr ? commodityMarket->count() : 0);
-  std::vector<OOCargoQuantity> quantities(commodityCount);
-  OOCargoQuantity total_quantity = 0;
+  std::vector<oo::CargoQuantity> quantities(commodityCount);
+  oo::CargoQuantity total_quantity = 0;
 
   const std::vector<std::string> goodsKeys =
       (commodityMarket != nullptr ? commodityMarket->goods()
                                   : std::vector<std::string>());
 
   for (const std::string& goodsKey : goodsKeys) {
-    OOCargoQuantity q =
+    oo::CargoQuantity q =
         (commodityMarket != nullptr ? commodityMarket->quantityForGood(goodsKey)
                                     : 0);
     if (scarce) {
@@ -4788,7 +4874,7 @@ std::vector<oo::EntityHold> Universe::getContainersOfGoods(
 
     int qr = 0;
     if (total_quantity) {
-      qr = 1 + (Ranrot() % total_quantity);
+      qr = static_cast<int>(1 + (Ranrot() % total_quantity));
       co_type = 0;
       while (qr > 0) {
         OOCAssert(static_cast<std::size_t>(co_type) < commodityCount,
@@ -4820,7 +4906,7 @@ std::vector<oo::EntityHold> Universe::getContainersOfGoods(
 }
 
 std::vector<oo::EntityHold> Universe::getContainersOfCommodity(
-    const std::string& commodity_name, OOCargoQuantity how_much) {
+    const std::string& commodity_name, oo::CargoQuantity how_much) {
   std::vector<oo::EntityHold> accumulator;
   accumulator.reserve(how_much);
   if (!(commodities != nullptr ? commodities->goodDefined(commodity_name)
@@ -4849,7 +4935,7 @@ void Universe::fillCargopodWithRandomCargo(::ShipEntity* cargopod) {
   if (cargopod == nullptr ||
       !(cargopod != nullptr ? cargopod->hasRole("cargopod") : false) ||
       (cargopod != nullptr &&
-       cargopod->cargoType() == OOCargoType::kScriptedItem))
+       cargopod->cargoType() == oo::CargoType::kScriptedItem))
     return;
 
   if (!(cargopod != nullptr ? cargopod->commodityType()
@@ -4857,7 +4943,7 @@ void Universe::fillCargopodWithRandomCargo(::ShipEntity* cargopod) {
            .has_value() ||
       !(cargopod != nullptr ? cargopod->commodityAmount() : 0)) {
     const std::string aCommodity = getRandomCommodity();
-    OOCargoQuantity aQuantity = getRandomAmountOfCommodity(aCommodity);
+    oo::CargoQuantity aQuantity = getRandomAmountOfCommodity(aCommodity);
     if (cargopod != nullptr) cargopod->setCommodity(aCommodity, aQuantity);
   }
 }
@@ -4867,21 +4953,21 @@ std::string Universe::getRandomCommodity() {
                                  : std::string());
 }
 
-OOCargoQuantity Universe::getRandomAmountOfCommodity(
+oo::CargoQuantity Universe::getRandomAmountOfCommodity(
     const std::string& co_type) {
-  OOMassUnit units;
+  oo::MassUnit units;
 
   units = (commodities != nullptr ? commodities->massUnitForGood(co_type)
-                                  : OOMassUnit::kTons);
+                                  : oo::MassUnit::kTons);
   switch (units) {
-    case OOMassUnit::kTons:
+    case oo::MassUnit::kTons:
       return 1;
-    case OOMassUnit::kKilograms:
+    case oo::MassUnit::kKilograms:
       return 1 + (Ranrot() % 6) + (Ranrot() % 6) + (Ranrot() % 6);
-    case OOMassUnit::kGrams:
+    case oo::MassUnit::kGrams:
       return 4 + (Ranrot() % 16) + (Ranrot() % 11) + (Ranrot() % 6);
-    case OOMassUnit::kUnknown:  // not a unit: warned about below, as any
-                                // other value was
+    // not a unit: warned about below, as any other value was
+    case oo::MassUnit::kUnknown:
       break;
   }
   OO_LOG("universe.commodityAmount.warning",
@@ -4902,8 +4988,8 @@ std::optional<std::string> Universe::displayNameForCommodity(
 }
 
 std::optional<std::string> Universe::describeCommodity(
-    const std::string& co_type, OOCargoQuantity co_amount) {
-  OOMassUnit units;
+    const std::string& co_type, oo::CargoQuantity co_amount) {
+  oo::MassUnit units;
   std::string unitDesc;
   std::optional<std::string> typeDesc;
   const oo::PList commodity = commodityDataForType(co_type);
@@ -4912,31 +4998,31 @@ std::optional<std::string> Universe::describeCommodity(
 
   units =
       (commodityMarket != nullptr ? commodityMarket->massUnitForGood(co_type)
-                                  : OOMassUnit::kTons);
+                                  : oo::MassUnit::kTons);
   if (co_amount == 1) {
     switch (units) {
-      case OOMassUnit::kKilograms:  // KILOGRAM
-        unitDesc = OOLookUpDescriptionPRIV("cargo-kilogram");
+      case oo::MassUnit::kKilograms:  // KILOGRAM
+        unitDesc = oo::LookUpDescriptionPRIV("cargo-kilogram");
         break;
-      case OOMassUnit::kGrams:  // GRAM
-        unitDesc = OOLookUpDescriptionPRIV("cargo-gram");
+      case oo::MassUnit::kGrams:  // GRAM
+        unitDesc = oo::LookUpDescriptionPRIV("cargo-gram");
         break;
-      case OOMassUnit::kTons:  // TONNE
+      case oo::MassUnit::kTons:  // TONNE
       default:
-        unitDesc = OOLookUpDescriptionPRIV("cargo-ton");
+        unitDesc = oo::LookUpDescriptionPRIV("cargo-ton");
         break;
     }
   } else {
     switch (units) {
-      case OOMassUnit::kKilograms:  // KILOGRAMS
-        unitDesc = OOLookUpDescriptionPRIV("cargo-kilograms");
+      case oo::MassUnit::kKilograms:  // KILOGRAMS
+        unitDesc = oo::LookUpDescriptionPRIV("cargo-kilograms");
         break;
-      case OOMassUnit::kGrams:  // GRAMS
-        unitDesc = OOLookUpDescriptionPRIV("cargo-grams");
+      case oo::MassUnit::kGrams:  // GRAMS
+        unitDesc = oo::LookUpDescriptionPRIV("cargo-grams");
         break;
-      case OOMassUnit::kTons:  // TONNES
+      case oo::MassUnit::kTons:  // TONNES
       default:
-        unitDesc = OOLookUpDescriptionPRIV("cargo-tons");
+        unitDesc = oo::LookUpDescriptionPRIV("cargo-tons");
         break;
     }
   }
@@ -4966,11 +5052,11 @@ oo::PList Universe::gameSettings() {
   oo::PList::Dict result;
 
   result["speechOn"] = oo::PList::signedInteger(oo::ToUnderlying(
-      PLAYER != nullptr ? PLAYER->getIsSpeechOn() : OOSpeechSettings{}));
-  result["autosave"] = oo::PList(static_cast<bool>(autoSave));
-  result["wireframeGraphics"] = oo::PList(static_cast<bool>(wireframeGraphics));
+      PLAYER != nullptr ? PLAYER->getIsSpeechOn() : oo::SpeechSettings{}));
+  result["autosave"] = oo::PList(autoSave);
+  result["wireframeGraphics"] = oo::PList(wireframeGraphics);
   result["procedurallyTexturedPlanets"] =
-      oo::PList(static_cast<bool>(doProcedurallyTexturedPlanets));
+      oo::PList(doProcedurallyTexturedPlanets);
 
   result["fovValue"] = oo::PList::singleReal(
       (gameView != nullptr ? gameView->fov(false) : 0.0f));
@@ -4981,26 +5067,27 @@ oo::PList Universe::gameSettings() {
         (gameView != nullptr ? gameView->hdrMaxBrightness() : 0.0f));
     result["hdr-paperwhite-brightness"] = oo::PList::singleReal(
         (gameView != nullptr ? gameView->hdrPaperWhiteBrightness() : 0.0f));
-    result["hdr-tone-mapper"] = oo::PList(OOStringFromHDRToneMapper(
-        (gameView != nullptr ? gameView->hdrToneMapper() : OOHDRToneMapper{})));
+    result["hdr-tone-mapper"] = oo::PList(oo::StringFromHDRToneMapper(
+        (gameView != nullptr ? gameView->hdrToneMapper()
+                             : oo::HDRToneMapper{})));
   }
 #endif
 
-  result["sdr-tone-mapper"] = oo::PList(OOStringFromSDRToneMapper(
-      (gameView != nullptr ? gameView->sdrToneMapper() : OOSDRToneMapper{})));
+  result["sdr-tone-mapper"] = oo::PList(oo::StringFromSDRToneMapper(
+      (gameView != nullptr ? gameView->sdrToneMapper() : oo::SDRToneMapper{})));
 
   result["detailLevel"] =
-      oo::PList(OOStringFromGraphicsDetail(getDetailLevel()));
+      oo::PList(oo::StringFromGraphicsDetail(getDetailLevel()));
 
   const char* desc = "UNDEFINED";
-  switch (OOMusicController::sharedController()->mode()) {
-    case OOMusicMode::kOff:
+  switch (oo::MusicController::sharedController()->mode()) {
+    case oo::MusicMode::kOff:
       desc = "MUSIC_OFF";
       break;
-    case OOMusicMode::kOn:
+    case oo::MusicMode::kOn:
       desc = "MUSIC_ON";
       break;
-    case OOMusicMode::kITunes:
+    case oo::MusicMode::kITunes:
       desc = "MUSIC_ITUNES";
       break;
   }
@@ -5008,17 +5095,16 @@ oo::PList Universe::gameSettings() {
 
   result["gameWindow"] = oo::PList(oo::PList::Dict{
       {"width",
-       oo::PList::singleReal(
+       oo::PList::singleReal(static_cast<float>(
            (gameView != nullptr ? gameView->backingViewSize() : NSSize{})
-               .width)},
+               .width))},
       {"height",
-       oo::PList::singleReal(
+       oo::PList::singleReal(static_cast<float>(
            (gameView != nullptr ? gameView->backingViewSize() : NSSize{})
-               .height)},
-      {"fullScreen",
-       oo::PList(static_cast<bool>((gameController() != nullptr
-                                        ? gameController()->inFullScreenMode()
-                                        : false)))},
+               .height))},
+      {"fullScreen", oo::PList((gameController() != nullptr
+                                    ? gameController()->inFullScreenMode()
+                                    : false))},
   });
 
   result["keyConfig"] = (PLAYER != nullptr ? PLAYER->keyConfig() : oo::PList());
@@ -5028,7 +5114,7 @@ oo::PList Universe::gameSettings() {
 
 void Universe::useGUILightSource(bool GUILight) {
   if (GUILight != demo_light_on) {
-    if (!OOGraphicsAvailable()) {
+    if (!oo::GraphicsAvailable()) {
       // Headless: nothing to switch.
     } else if (!useShaders()) {
       if (GUILight) {
@@ -5047,8 +5133,8 @@ void Universe::useGUILightSource(bool GUILight) {
     // following line necessary.
 
     else
-      OOGL(glEnable(
-          GL_LIGHT1));  // make sure we have a light, even with shaders (!)
+      // make sure we have a light, even with shaders (!)
+      OOGL(glEnable(GL_LIGHT1));
 
     demo_light_on = GUILight;
   }
@@ -5084,61 +5170,35 @@ void Universe::lightForEntity(bool isLit) {
   }
 }
 
-void Universe::getActiveViewMatrix(OOMatrix* outMatrix, Vector* outForward,
-                                   Vector* outUp) {
-  assert(outMatrix != nullptr && outForward != nullptr && outUp != nullptr);
-
-  ::PlayerEntity* player = nullptr;
-
+Universe::ActiveView Universe::activeView() {
   switch (viewDirection) {
-    case OOViewID::kAft:
-      *outMatrix = aft_matrix;
-      *outForward = vector_flip(kBasisZVector);
-      *outUp = kBasisYVector;
-      return;
+    case oo::ViewID::kAft:
+      return {aft_matrix, vector_flip(kBasisZVector), kBasisYVector};
 
-    case OOViewID::kPort:
-      *outMatrix = port_matrix;
-      *outForward = vector_flip(kBasisXVector);
-      *outUp = kBasisYVector;
-      return;
+    case oo::ViewID::kPort:
+      return {port_matrix, vector_flip(kBasisXVector), kBasisYVector};
 
-    case OOViewID::kStarboard:
-      *outMatrix = starboard_matrix;
-      *outForward = kBasisXVector;
-      *outUp = kBasisYVector;
-      return;
+    case oo::ViewID::kStarboard:
+      return {starboard_matrix, kBasisXVector, kBasisYVector};
 
-    case OOViewID::kCustom:
-      OOCParameterAssert(
-          outUp !=
-          nullptr);  // as the assert above (the analyser follows this one)
-      player = PLAYER;
-      *outMatrix =
-          (player != nullptr ? player->getCustomViewMatrix() : OOMatrix{});
-      *outForward =
-          (player != nullptr ? player->getCustomViewForwardVector() : Vector{});
-      *outUp = (player != nullptr ? player->getCustomViewUpVector() : Vector{});
-      return;
+    case oo::ViewID::kCustom: {
+      ::PlayerEntity* player = PLAYER;
+      return {
+          (player != nullptr ? player->getCustomViewMatrix() : oo::Matrix{}),
+          (player != nullptr ? player->getCustomViewForwardVector() : Vector{}),
+          (player != nullptr ? player->getCustomViewUpVector() : Vector{})};
+    }
 
-    case OOViewID::kForward:
-    case OOViewID::kNone:
-    case OOViewID::kGUIDisplay:
-    case OOViewID::kBreakPattern:;
+    case oo::ViewID::kForward:
+    case oo::ViewID::kNone:
+    case oo::ViewID::kGUIDisplay:
+    case oo::ViewID::kBreakPattern:;
   }
 
-  *outMatrix = fwd_matrix;
-  *outForward = kBasisZVector;
-  *outUp = kBasisYVector;
+  return {fwd_matrix, kBasisZVector, kBasisYVector};
 }
 
-OOMatrix Universe::activeViewMatrix() {
-  OOMatrix m;
-  Vector f, u;
-
-  getActiveViewMatrix(&m, &f, &u);
-  return m;
-}
+oo::Matrix Universe::activeViewMatrix() { return activeView().matrix; }
 
 // The view frustum.
 
@@ -5150,10 +5210,10 @@ OOMatrix Universe::activeViewMatrix() {
  */
 
 void Universe::defineFrustum() {
-  OOMatrix clip;
+  oo::Matrix clip;
   GLfloat rt;
 
-  clip = OOGLGetModelViewProjection();
+  clip = oo::GLGetModelViewProjection();
 
   /* Extract the numbers for the RIGHT plane */
   frustum[0][0] = clip.m[0][3] - clip.m[0][0];
@@ -5192,9 +5252,9 @@ void Universe::defineFrustum() {
   frustum[2][3] = clip.m[3][3] + clip.m[3][1];
 
   /* Normalize the result */
-  rt =
-      1.0 / sqrt(frustum[2][0] * frustum[2][0] + frustum[2][1] * frustum[2][1] +
-                 frustum[2][2] * frustum[2][2]);
+  rt = static_cast<GLfloat>(1.0 / sqrt(frustum[2][0] * frustum[2][0] +
+                                       frustum[2][1] * frustum[2][1] +
+                                       frustum[2][2] * frustum[2][2]));
   frustum[2][0] *= rt;
   frustum[2][1] *= rt;
   frustum[2][2] *= rt;
@@ -5207,9 +5267,9 @@ void Universe::defineFrustum() {
   frustum[3][3] = clip.m[3][3] - clip.m[3][1];
 
   /* Normalize the result */
-  rt =
-      1.0 / sqrt(frustum[3][0] * frustum[3][0] + frustum[3][1] * frustum[3][1] +
-                 frustum[3][2] * frustum[3][2]);
+  rt = static_cast<GLfloat>(1.0 / sqrt(frustum[3][0] * frustum[3][0] +
+                                       frustum[3][1] * frustum[3][1] +
+                                       frustum[3][2] * frustum[3][2]));
   frustum[3][0] *= rt;
   frustum[3][1] *= rt;
   frustum[3][2] *= rt;
@@ -5289,19 +5349,19 @@ void Universe::drawUniverse() {
       no_update = true;  // block other attempts to draw
 
       int i, vdist;
-      OOEntityStatus v_status;
+      oo::EntityStatus v_status;
       Vector view_dir, view_up;
-      OOMatrix view_matrix;
-      int ent_count = n_entities;
-      std::vector<Entity*> my_entities(
-          ent_count);  // each one's object retained and autoreleased
+      oo::Matrix view_matrix;
+      int ent_count = static_cast<int>(n_entities);
+      // each one's object retained and autoreleased
+      std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
       int draw_count = 0;
       ::PlayerEntity* player = PLAYER;
       Entity* drawthing = nullptr;
       bool demoShipMode =
           (player != nullptr ? player->getShowDemoShips() : false);
 
-      float aspect = viewSize.height / viewSize.width;
+      float aspect = static_cast<float>(viewSize.height / viewSize.width);
 
       if (!displayGUI && wasDisplayGUI) {
         // reset light1 position for the shaders
@@ -5321,20 +5381,21 @@ void Universe::drawUniverse() {
          * the player, and we just assume that the camera is
          * on/near the player. So long as everything uses
          * depth tests, we'll get away with it; it'll just
+         // ordered NEAREST -> FURTHEST AWAY
          * occasionally be inefficient. - CIM */
-        Entity* e = sortedEntities[i];  // ordered NEAREST -> FURTHEST AWAY
+        Entity* e = sortedEntities[i];
         if (e->isVisible()) {
           (void)oo::autorelease(oo::Hold(e));  // retained, autoreleased
-          my_entities[draw_count++] = e;
+          my_entities[static_cast<std::size_t>(draw_count++)] = e;
         }
       }
 
-      v_status = (player != nullptr ? player->status() : OOEntityStatus{});
+      v_status = (player != nullptr ? player->status() : oo::EntityStatus{});
 
-      OOCheckOpenGLErrors("Universe before doing anything");
+      oo::CheckOpenGLErrors("Universe before doing anything");
 
-      OOSetOpenGLState(
-          OOOpenGLStateID::kOpaque);  // FIXME: should be redundant.
+      // FIXME: should be redundant.
+      OOSetOpenGLState(oo::OpenGLStateID::kOpaque);
 
       OOGL(glClear(GL_COLOR_BUFFER_BIT));
 
@@ -5345,9 +5406,9 @@ void Universe::drawUniverse() {
         OOGL(glClearColor(0.0, 0.0, 0.0, 0.0));
         // If set, display background GUI image. Must be done before enabling
         // lights to avoid dim backgrounds
-        OOGLResetProjection();
-        OOGLFrustum(-0.5, 0.5, -aspect * 0.5, aspect * 0.5, 1.0,
-                    MAX_CLEAR_DEPTH);
+        oo::GLResetProjection();
+        oo::GLFrustum(-0.5, 0.5, -aspect * 0.5, aspect * 0.5, 1.0,
+                      MAX_CLEAR_DEPTH);
         if (gui != nullptr) gui->drawGUIBackground();
       }
 
@@ -5355,51 +5416,58 @@ void Universe::drawUniverse() {
 
       drawCounter++;
       float breakPlane = INTERMEDIATE_CLEAR_DEPTH;
-      for (int i = 0; i < draw_count; i++) {
-        if (my_entities[i]->cameraRangeFront() > breakPlane) {
+      for (int entityIndex = 0; entityIndex < draw_count; entityIndex++) {
+        if (my_entities[static_cast<std::size_t>(entityIndex)]
+                ->cameraRangeFront() > breakPlane) {
           continue;
         }
-        if (my_entities[i]->cameraRangeBack() > breakPlane) {
-          breakPlane = my_entities[i]->cameraRangeBack();
+        if (my_entities[static_cast<std::size_t>(entityIndex)]
+                ->cameraRangeBack() > breakPlane) {
+          breakPlane = my_entities[static_cast<std::size_t>(entityIndex)]
+                           ->cameraRangeBack();
         }
       }
 
       // We need to bring forward the near plane of the frustum on the long
       // distance pass by this factor to avoid clipping objects at the corner of
       // the window
-      float distanceFactor =
+      float distanceFactor = static_cast<float>(
           sqrt(1 + ((gameView != nullptr ? gameView->fov(true) : 0.0f) *
                     (gameView != nullptr ? gameView->fov(true) : 0.0f) *
-                    (1.0 + 1.0 / (aspect * aspect))));
+                    (1.0 + 1.0 / (aspect * aspect)))));
 
       for (vdist = 0; vdist <= 1; vdist++) {
         float nearPlane = vdist ? 1.0 : INTERMEDIATE_CLEAR_DEPTH;
         float farPlane = vdist ? breakPlane : MAX_CLEAR_DEPTH;
-        float ratio =
+        float ratio = static_cast<float>(
             (displayGUI ? 0.5
+                        // 0.5 is field of view ratio for GUIs
                         : (gameView != nullptr ? gameView->fov(true) : 0.0f)) *
-            nearPlane / distanceFactor;  // 0.5 is field of view ratio for GUIs
+            nearPlane / distanceFactor);
 
-        OOGLResetProjection();
+        oo::GLResetProjection();
         if ((displayGUI && 4 * aspect >= 3) ||
             (!displayGUI && 4 * aspect <= 3)) {
-          OOGLFrustum(-ratio, ratio, -aspect * ratio, aspect * ratio,
-                      nearPlane / distanceFactor, farPlane);
+          oo::GLFrustum(-ratio, ratio, -aspect * ratio, aspect * ratio,
+                        nearPlane / distanceFactor, farPlane);
         } else {
-          OOGLFrustum(-3 * ratio / aspect / 4, 3 * ratio / aspect / 4,
-                      -3 * ratio / 4, 3 * ratio / 4, nearPlane / distanceFactor,
-                      farPlane);
+          oo::GLFrustum(-3 * ratio / aspect / 4, 3 * ratio / aspect / 4,
+                        -3 * ratio / 4, 3 * ratio / 4,
+                        nearPlane / distanceFactor, farPlane);
         }
 
-        getActiveViewMatrix(&view_matrix, &view_dir, &view_up);
+        const ActiveView activeViewNow = activeView();
+        view_matrix = activeViewNow.matrix;
+        view_dir = activeViewNow.forward;
+        view_up = activeViewNow.up;
 
-        OOGLResetModelView();  // reset matrix
-        OOGLLookAt(kZeroVector, kBasisZVector, kBasisYVector);
+        oo::GLResetModelView();  // reset matrix
+        oo::GLLookAt(kZeroVector, kBasisZVector, kBasisYVector);
 
         // HACK BUSTED
-        OOGLMultModelView(
-            OOMatrixForScale(-1.0, 1.0, 1.0));  // flip left and right
-        OOGLPushModelView();                    // save this flat viewpoint
+        // flip left and right
+        oo::GLMultModelView(oo::MatrixForScale(-1.0, 1.0, 1.0));
+        oo::GLPushModelView();  // save this flat viewpoint
 
         /* OpenGL viewpoints:
          *
@@ -5420,27 +5488,27 @@ void Universe::drawUniverse() {
          * handled a little more carefully than before.
          */
 
-        OOSetOpenGLState(OOOpenGLStateID::kOpaque);
+        OOSetOpenGLState(oo::OpenGLStateID::kOpaque);
         // clearing the depth buffer waits until we've set
         // STATE_OPAQUE so that depth writes are definitely
         // available.
         OOGL(glClear(GL_DEPTH_BUFFER_BIT));
 
         // Set up view transformation matrix
-        OOMatrix flipMatrix = kIdentityMatrix;
+        oo::Matrix flipMatrix = kIdentityMatrix;
         flipMatrix.m[2][2] = -1;
-        view_matrix = OOMatrixMultiply(view_matrix, flipMatrix);
+        view_matrix = oo::MatrixMultiply(view_matrix, flipMatrix);
         Vector viewOffset =
             (player != nullptr ? player->viewpointOffset() : Vector{});
 
-        OOGLLookAt(view_dir, kZeroVector, view_up);
+        oo::GLLookAt(view_dir, kZeroVector, view_up);
 
-        if (EXPECT(!displayGUI || demoShipMode)) {
-          if (EXPECT(!demoShipMode))  // we're in flight
-          {
+        if (!displayGUI || demoShipMode) [[likely]] {
+          if (!demoShipMode) [[likely]] {
+            // we're in flight
             // rotate the view
-            OOGLMultModelView(
-                (player != nullptr ? player->rotationMatrix() : OOMatrix{}));
+            oo::GLMultModelView(
+                (player != nullptr ? player->rotationMatrix() : oo::Matrix{}));
             // translate the view
             // HPVect: camera-relative position
             OOGL(glLightModelfv(GL_LIGHT_MODEL_AMBIENT, stars_ambient));
@@ -5470,12 +5538,12 @@ void Universe::drawUniverse() {
 
           // HACK: store view matrix for absolute drawing of active subentities
           // (i.e., turrets, flashers).
-          viewMatrix = OOGLGetModelView();
+          viewMatrix = oo::GLGetModelView();
 
           int furthest = draw_count - 1;
           int nearest = 0;
           bool inAtmosphere = airResistanceFactor > 0.01;
-          GLfloat fogFactor = 0.5 / airResistanceFactor;
+          GLfloat fogFactor = static_cast<GLfloat>(0.5 / airResistanceFactor);
           double fog_scale, half_scale;
           GLfloat flat_ambdiff[4] = {1.0, 1.0, 1.0, 1.0};  // for alpha
           GLfloat mat_no[4] = {0.0, 0.0, 0.0, 1.0};        // nothing
@@ -5486,13 +5554,13 @@ void Universe::drawUniverse() {
           defineFrustum();  // camera is set up for this frame
 
           OOVerifyOpenGLState();
-          OOCheckOpenGLErrors("Universe after setting up for opaque pass");
+          oo::CheckOpenGLErrors("Universe after setting up for opaque pass");
           OO_LOG("universe.profile.draw", "{}", "Begin opaque pass");
 
           //		DRAW ALL THE OPAQUE ENTITIES
           for (i = furthest; i >= nearest; i--) {
-            drawthing = my_entities[i];
-            OOEntityStatus d_status = oo::EntityStatus(drawthing);
+            drawthing = my_entities[static_cast<std::size_t>(i)];
+            oo::EntityStatus d_status = oo::EntityStatusOf(drawthing);
 
             if (bpHide && !drawthing->isImmuneToBreakPatternHide) continue;
             if (drawthing->getLastDrawCounter() == drawCounter) continue;
@@ -5500,28 +5568,29 @@ void Universe::drawUniverse() {
               continue;
             }
 
-            if (!((d_status == OOEntityStatus::kCockpitDisplay) ^
-                  demoShipMode))  // either demo ship mode or in flight
-            {
+            if (!((d_status == oo::EntityStatus::kCockpitDisplay) ^
+                  demoShipMode)) {
+              // either demo ship mode or in flight
               // reset material properties
               // FIXME: should be part of SetState
               OOGL(glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE,
                                 flat_ambdiff));
               OOGL(glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, mat_no));
 
-              OOGLPushModelView();
-              if (EXPECT(drawthing != player)) {
+              oo::GLPushModelView();
+              if (drawthing != player) [[likely]] {
                 // translate the object
                 //  HPVect: camera relative
                 drawthing->updateCameraRelativePosition();
-                OOGLTranslateModelView(drawthing->getCameraRelativePosition());
+                oo::GLTranslateModelView(
+                    drawthing->getCameraRelativePosition());
                 // rotate the object
-                OOGLMultModelView(drawthing->drawRotationMatrix());
+                oo::GLMultModelView(drawthing->drawRotationMatrix());
               } else {
                 // Load transformation matrix
-                OOGLLoadModelView(view_matrix);
+                oo::GLLoadModelView(view_matrix);
                 // translate the object  from the viewpoint
-                OOGLTranslateModelView(vector_flip(viewOffset));
+                oo::GLTranslateModelView(vector_flip(viewOffset));
               }
 
               // atmospheric fog
@@ -5533,15 +5602,15 @@ void Universe::drawUniverse() {
                 OOGL(glEnable(GL_FOG));
                 OOGL(glFogi(GL_FOG_MODE, GL_LINEAR));
                 OOGL(glFogfv(GL_FOG_COLOR, skyClearColor));
-                OOGL(glFogf(GL_FOG_START, half_scale));
-                OOGL(glFogf(GL_FOG_END, fog_scale));
-                fog_blend = OOClamp_0_1_f(
+                OOGL(glFogf(GL_FOG_START, static_cast<GLfloat>(half_scale)));
+                OOGL(glFogf(GL_FOG_END, static_cast<GLfloat>(fog_scale)));
+                fog_blend = oo::Clamp_0_1_f(static_cast<float>(
                     (magnitude(drawthing->getCameraRelativePosition()) -
                      half_scale) /
-                    half_scale);
+                    half_scale));
                 drawthing->setAtmosphereFogging(
-                    OOColor::colorWithRed(skyClearColor[0], skyClearColor[1],
-                                          skyClearColor[2], fog_blend)
+                    oo::Color::colorWithRed(skyClearColor[0], skyClearColor[1],
+                                            skyClearColor[2], fog_blend)
                         .get());
               }
 
@@ -5551,32 +5620,33 @@ void Universe::drawUniverse() {
               drawthing->setLastDrawCounter(drawCounter);
               drawthing->drawImmediate(false, false);
 
-              OOGLPopModelView();
+              oo::GLPopModelView();
 
               // atmospheric fog
               if (fogging) {
                 drawthing->setAtmosphereFogging(
-                    OOColor::colorWithRed(0.0, 0.0, 0.0, 0.0).get());
+                    oo::Color::colorWithRed(0.0, 0.0, 0.0, 0.0).get());
                 OOGL(glDisable(GL_FOG));
               }
             }
 
-            if (!((d_status == OOEntityStatus::kCockpitDisplay) ^
-                  demoShipMode))  // either in flight or in demo ship mode
-            {
-              OOGLPushModelView();
-              if (EXPECT(drawthing != player)) {
+            if (!((d_status == oo::EntityStatus::kCockpitDisplay) ^
+                  demoShipMode)) {
+              // either in flight or in demo ship mode
+              oo::GLPushModelView();
+              if (drawthing != player) [[likely]] {
                 // translate the object
                 //  HPVect: camera relative positions
                 drawthing->updateCameraRelativePosition();
-                OOGLTranslateModelView(drawthing->getCameraRelativePosition());
+                oo::GLTranslateModelView(
+                    drawthing->getCameraRelativePosition());
                 // rotate the object
-                OOGLMultModelView(drawthing->drawRotationMatrix());
+                oo::GLMultModelView(drawthing->drawRotationMatrix());
               } else {
                 // Load transformation matrix
-                OOGLLoadModelView(view_matrix);
+                oo::GLLoadModelView(view_matrix);
                 // translate the object  from the viewpoint
-                OOGLTranslateModelView(vector_flip(viewOffset));
+                oo::GLTranslateModelView(vector_flip(viewOffset));
               }
 
               // experimental - atmospheric fog
@@ -5588,15 +5658,15 @@ void Universe::drawUniverse() {
                 OOGL(glEnable(GL_FOG));
                 OOGL(glFogi(GL_FOG_MODE, GL_LINEAR));
                 OOGL(glFogfv(GL_FOG_COLOR, skyClearColor));
-                OOGL(glFogf(GL_FOG_START, half_scale));
-                OOGL(glFogf(GL_FOG_END, fog_scale));
-                fog_blend = OOClamp_0_1_f(
+                OOGL(glFogf(GL_FOG_START, static_cast<GLfloat>(half_scale)));
+                OOGL(glFogf(GL_FOG_END, static_cast<GLfloat>(fog_scale)));
+                fog_blend = oo::Clamp_0_1_f(static_cast<float>(
                     (magnitude(drawthing->getCameraRelativePosition()) -
                      half_scale) /
-                    half_scale);
+                    half_scale));
                 drawthing->setAtmosphereFogging(
-                    OOColor::colorWithRed(skyClearColor[0], skyClearColor[1],
-                                          skyClearColor[2], fog_blend)
+                    oo::Color::colorWithRed(skyClearColor[0], skyClearColor[1],
+                                            skyClearColor[2], fog_blend)
                         .get());
               }
 
@@ -5607,24 +5677,25 @@ void Universe::drawUniverse() {
               // atmospheric fog
               if (fogging) {
                 drawthing->setAtmosphereFogging(
-                    OOColor::colorWithRed(0.0, 0.0, 0.0, 0.0).get());
+                    oo::Color::colorWithRed(0.0, 0.0, 0.0, 0.0).get());
                 OOGL(glDisable(GL_FOG));
               }
 
-              OOGLPopModelView();
+              oo::GLPopModelView();
             }
           }
         }
 
-        OOGLPopModelView();
+        oo::GLPopModelView();
       }
 
       // glare effects covering the entire game window
-      OOGLResetProjection();
-      OOGLFrustum(-0.5, 0.5, -aspect * 0.5, aspect * 0.5, 1.0, MAX_CLEAR_DEPTH);
-      OOSetOpenGLState(
-          OOOpenGLStateID::kOverlay);  // FIXME: should be redundant.
-      if (EXPECT(!displayGUI)) {
+      oo::GLResetProjection();
+      oo::GLFrustum(-0.5, 0.5, -aspect * 0.5, aspect * 0.5, 1.0,
+                    MAX_CLEAR_DEPTH);
+      // FIXME: should be redundant.
+      OOSetOpenGLState(oo::OpenGLStateID::kOverlay);
+      if (!displayGUI) [[likely]] {
         if (!bpHide && cachedSun) {
           if (cachedSun != nullptr) cachedSun->drawDirectVisionSunGlare();
           if (cachedSun != nullptr) cachedSun->drawStarGlare();
@@ -5633,17 +5704,18 @@ void Universe::drawUniverse() {
 
       // actions when the HUD should be rendered separately from the 3d universe
       if (hudSeparateRenderPass) {
-        OOCheckOpenGLErrors("Universe after drawing entities");
-        OOSetOpenGLState(
-            OOOpenGLStateID::kOverlay);  // FIXME: should be redundant.
+        oo::CheckOpenGLErrors("Universe after drawing entities");
+        // FIXME: should be redundant.
+        OOSetOpenGLState(oo::OpenGLStateID::kOverlay);
 
         prepareToRenderIntoDefaultFramebuffer();
-        OOGL(glBindFramebuffer(GL_FRAMEBUFFER, defaultDrawFBO));
+        OOGL(glBindFramebuffer(GL_FRAMEBUFFER,
+                               static_cast<GLuint>(defaultDrawFBO)));
 
         OO_LOG("universe.profile.secondPassDraw", "{}",
                "Begin second pass draw");
         drawTargetTextureIntoDefaultFramebuffer();
-        OOCheckOpenGLErrors(
+        oo::CheckOpenGLErrors(
             "Universe after drawing from custom framebuffer to screen "
             "framebuffer");
         OO_LOG("universe.profile.secondPassDraw", "{}",
@@ -5653,12 +5725,13 @@ void Universe::drawUniverse() {
       }
 
       /* Reset for HUD drawing */
-      OOCheckOpenGLErrors("Universe after drawing entities");
+      oo::CheckOpenGLErrors("Universe after drawing entities");
       OO_LOG("universe.profile.draw", "{}", "Begin HUD");
 
-      GLfloat lineWidth =
+      // restore line size
+      GLfloat lineWidth = static_cast<GLfloat>(
           (gameView != nullptr ? gameView->backingViewSize() : NSSize{}).width /
-          1024.0;  // restore line size
+          1024.0);
       if (lineWidth < 1.0) lineWidth = 1.0;
       if (lineWidth > 1.5)
         lineWidth = 1.5;  // don't overscale; think of ultra-wide screen setups
@@ -5671,18 +5744,16 @@ void Universe::drawUniverse() {
       // If the HUD has a non-nil deferred name string, it means that a HUD
       // switch was requested while it was being rendered. If so, execute the
       // deferred HUD switch now - Nikos 20110628
-      if (theHUD != nullptr &&
-          theHUD->getDeferredHudName().has_value())  // a nil HUD answered nil
-      {
+      if (theHUD != nullptr && theHUD->getDeferredHudName().has_value()) {
+        // a nil HUD answered nil
         const std::string deferredName =
             *theHUD
                  ->getDeferredHudName();  // a copy: the switch releases the HUD
         if (player != nullptr) player->switchHudTo(deferredName);
-        theHUD =
-            (player != nullptr ? player->getHud()
-                               : static_cast<HeadUpDisplay*>(
-                                     nullptr));  // HUD has been changed, so
-                                                 // point to its new address
+        theHUD = (player != nullptr
+                      ? player->getHud()
+                      // HUD has been changed, so point to its new address
+                      : static_cast<HeadUpDisplay*>(nullptr));
       }
 
       // Hiding HUD: has been a regular - non-debug - feature as of r2749, about
@@ -5699,13 +5770,14 @@ void Universe::drawUniverse() {
       }
 
       switch (v_status) {
-        case OOEntityStatus::kDead:
-        case OOEntityStatus::kEscapeSequence:
-        case OOEntityStatus::kStartGame:
+        case oo::EntityStatus::kDead:
+        case oo::EntityStatus::kEscapeSequence:
+        case oo::EntityStatus::kStartGame:
           // no HUD rendering in these modes
           break;
         default:
-          switch ((player != nullptr ? player->guiScreen() : OOGUIScreenID{})) {
+          switch (
+              (player != nullptr ? player->guiScreen() : oo::GUIScreenID{})) {
             // case OOGUIScreenID::kKeyboard:
             //  no HUD rendering on this screen
             // break;
@@ -5725,7 +5797,7 @@ void Universe::drawUniverse() {
 #endif
 
       OO_LOG("universe.profile.drawHUD", "{}", "End HUD drawing");
-      OOCheckOpenGLErrors("Universe after drawing HUD");
+      oo::CheckOpenGLErrors("Universe after drawing HUD");
 
       OOGL(glFlush());  // don't wait around for drawing to complete
 
@@ -5741,13 +5813,13 @@ void Universe::drawUniverse() {
     } catch (...) {
       const auto exception = oo::CurrentOOException();
       if (!exception) throw;  // not an OOException: it goes on up, as before
-      no_update =
-          false;  // make sure we don't get stuck in all subsequent frames.
+      // make sure we don't get stuck in all subsequent frames.
+      no_update = false;
 
       if (std::string_view(exception->name()).starts_with("Oolite")) {
         handleOoliteException(exception->object());
       } else {
-        OO_LOG(kOOLogException, "***** Exception: {} : {} *****",
+        OO_LOG(oo::kLogException, "***** Exception: {} : {} *****",
                exception->name(), exception->reason());
         throw;
       }
@@ -5760,7 +5832,8 @@ void Universe::drawUniverse() {
   if (!hudSeparateRenderPass) {
     if (useShaders()) {
       prepareToRenderIntoDefaultFramebuffer();
-      OOGL(glBindFramebuffer(GL_FRAMEBUFFER, defaultDrawFBO));
+      OOGL(glBindFramebuffer(GL_FRAMEBUFFER,
+                             static_cast<GLuint>(defaultDrawFBO)));
 
       OO_LOG("universe.profile.secondPassDraw", "{}", "Begin second pass draw");
       drawTargetTextureIntoDefaultFramebuffer();
@@ -5791,25 +5864,25 @@ int Universe::getFramesDoneThisUpdate() { return framesDoneThisUpdate; }
 
 void Universe::resetFramesDoneThisUpdate() { framesDoneThisUpdate = 0; }
 
-OOMatrix Universe::getViewMatrix() { return viewMatrix; }
+oo::Matrix Universe::getViewMatrix() { return viewMatrix; }
 
 // Messages and the watermark, entity look-up, the linked lists, adding and
 // removing entities, demo ships.
 
 void Universe::drawMessage() {
-  OOSetOpenGLState(OOOpenGLStateID::kOverlay);
+  OOSetOpenGLState(oo::OpenGLStateID::kOverlay);
 
   OOGL(glDisable(GL_TEXTURE_2D));  // for background sheets
 
   HeadUpDisplay* hud =
       (PLAYER != nullptr ? PLAYER->getHud()
                          : static_cast<HeadUpDisplay*>(nullptr));
-  float overallAlpha =
-      (hud != nullptr) ? hud->getOverallAlpha() : 0.0f;  // a nil HUD answered 0
+  // a nil HUD answered 0
+  float overallAlpha = (hud != nullptr) ? hud->getOverallAlpha() : 0.0f;
   if (displayGUI) {
     if ((gameController() != nullptr ? gameController()->mouseInteractionMode()
-                                     : OOMouseInteractionMode{}) ==
-        OOMouseInteractionMode::kUiScreenWithInteraction) {
+                                     : oo::MouseInteractionMode{}) ==
+        oo::MouseInteractionMode::kUiScreenWithInteraction) {
       cursor_row = (gui != nullptr) ? gui->drawGUI(1.0, true)
                                     : 0;  // a nil GUI answered 0
     } else {
@@ -5827,21 +5900,23 @@ void Universe::drawMessage() {
 
 void Universe::drawWatermarkString(const std::string& watermarkString) {
   NSSize watermarkStringSize =
-      OORectFromString(watermarkString, 0.0f, 0.0f, NSMakeSize(10, 10)).size;
+      oo::RectFromString(watermarkString, 0.0f, 0.0f, NSMakeSize(10, 10)).size;
 
   OOGL(glColor4f(0.0, 1.0, 0.0, 1.0));
   // position the watermark string on the top right hand corner of the game
   // window and right-align it
   const int halfGuiWidth = MAIN_GUI_PIXEL_WIDTH / 2,
-            halfGuiHeight =
-                MAIN_GUI_PIXEL_HEIGHT / 2;  // integer halves, as before
-  OODrawString(watermarkString, halfGuiWidth - watermarkStringSize.width + 80,
-               halfGuiHeight - watermarkStringSize.height,
-               (gameView != nullptr ? gameView->getDisplay_z() : 0.0f),
-               NSMakeSize(10, 10));
+            // integer halves, as before
+      halfGuiHeight = MAIN_GUI_PIXEL_HEIGHT / 2;
+  oo::DrawString(
+      watermarkString,
+      static_cast<GLfloat>(halfGuiWidth - watermarkStringSize.width + 80),
+      static_cast<GLfloat>(halfGuiHeight - watermarkStringSize.height),
+      (gameView != nullptr ? gameView->getDisplay_z() : 0.0f),
+      NSMakeSize(10, 10));
 }
 
-Entity* Universe::entityForUniversalID(OOUniversalID u_id) {
+Entity* Universe::entityForUniversalID(oo::UniversalID u_id) {
   if (u_id == 100) return PLAYER;  // the player
 
   if (MAX_ENTITY_UID < u_id) {
@@ -5855,13 +5930,13 @@ Entity* Universe::entityForUniversalID(OOUniversalID u_id) {
   if ((u_id == NO_TARGET) || (!entity_for_uid[u_id])) return nullptr;
 
   Entity* ent = entity_for_uid[u_id];
-  if (ent->isEffect())  // effects SHOULD NOT HAVE U_IDs!
-  {
+  if (ent->isEffect()) {
+    // effects SHOULD NOT HAVE U_IDs!
     return nullptr;
   }
 
-  if (oo::EntityStatus(ent) == OOEntityStatus::kDead ||
-      oo::EntityStatus(ent) == OOEntityStatus::kDocked) {
+  if (oo::EntityStatusOf(ent) == oo::EntityStatus::kDead ||
+      oo::EntityStatusOf(ent) == oo::EntityStatus::kDocked) {
     return nullptr;
   }
 
@@ -5892,9 +5967,8 @@ bool Universe::addEntity(Entity* entity) {
 
     if (!entity->isEffect()) {
       unsigned limiter = UNIVERSE_MAX_ENTITIES;
-      while (entity_for_uid[next_universal_id] !=
-             nullptr)  // skip allocated numbers
-      {
+      while (entity_for_uid[next_universal_id] != nullptr) {
+        // skip allocated numbers
         next_universal_id++;  // increment keeps idkeys unique
         if (next_universal_id >= MAX_ENTITY_UID) {
           next_universal_id = MIN_ENTITY_UID;
@@ -5909,7 +5983,7 @@ bool Universe::addEntity(Entity* entity) {
           return false;
         }
       }
-      entity->setUniversalID(next_universal_id);
+      entity->setUniversalID(static_cast<oo::UniversalID>(next_universal_id));
       entity_for_uid[next_universal_id] = entity;
       if (oo::EntityIsShip(entity)) {
         se = oo::ToShip(entity);
@@ -5929,8 +6003,9 @@ bool Universe::addEntity(Entity* entity) {
             const oo::PList* definedRoll = shipInfo.find("station_roll");
 
             if (definedRoll != nullptr) {
-              stationRoll = oo::plist_get::realFrom<double>(
-                  definedRoll, stationRoll);  // OODoubleFromObject
+              // OODoubleFromObject
+              stationRoll =
+                  oo::plist_get::realFrom<double>(definedRoll, stationRoll);
             } else {
               stationRoll = currentSystemData().get<double>(
                   "station_roll", STANDARD_STATION_ROLL);
@@ -5943,21 +6018,20 @@ bool Universe::addEntity(Entity* entity) {
           if (oo::ToStation(se) != nullptr)
             oo::ToStation(se)->setPlanet(planet());
           if ((se != nullptr ? se->getMaxFlightSpeed() : 0.0f) > 0)
-            se->isExplicitlyNotMainStation =
-                true;  // we never want carriers to become main stations.
+            // we never want carriers to become main stations.
+            se->isExplicitlyNotMainStation = true;
         }
         // stations used to have OOEntityStatus::kActive, they're all
         // OOEntityStatus::kInFlight now.
-        if ((se != nullptr ? se->status() : OOEntityStatus{}) !=
-            OOEntityStatus::kCockpitDisplay) {
-          if (se != nullptr) se->setStatus(OOEntityStatus::kInFlight);
+        if ((se != nullptr ? se->status() : oo::EntityStatus{}) !=
+            oo::EntityStatus::kCockpitDisplay) {
+          if (se != nullptr) se->setStatus(oo::EntityStatus::kInFlight);
         }
       }
     } else {
       entity->setUniversalID(NO_TARGET);
-      if (entity->getIsVisualEffect() ||
-          entity->isWaypoint())  // (an effect, else a waypoint: the same)
-      {
+      if (entity->getIsVisualEffect() || entity->isWaypoint()) {
+        // (an effect, else a waypoint: the same)
         if (oo::EntityIsBeacon(entity)) {
           setNextBeacon(entity);  // the C++ effect or waypoint
         }
@@ -5976,29 +6050,28 @@ bool Universe::addEntity(Entity* entity) {
     HPVector entity_pos = entity->position;
     HPVector delta = HPvector_between(entity_pos, PLAYER->position);
     double z_distance = HPmagnitude2(delta);
-    entity->zero_distance = z_distance;
+    entity->zero_distance = static_cast<GLfloat>(z_distance);
     unsigned index = n_entities;
     sortedEntities[index] = entity;
-    entity->zero_index = index;
+    entity->zero_index = static_cast<int>(index);
     while ((index > 0) &&
-           (z_distance <
-            sortedEntities[index - 1]->zero_distance))  // bubble into place
-    {
+           (z_distance < sortedEntities[index - 1]->zero_distance)) {
+      // bubble into place
       sortedEntities[index] = sortedEntities[index - 1];
-      sortedEntities[index]->zero_index = index;
+      sortedEntities[index]->zero_index = static_cast<int>(index);
       index--;
       sortedEntities[index] = entity;
-      entity->zero_index = index;
+      entity->zero_index = static_cast<int>(index);
     }
 
     // increase n_entities...
     n_entities++;
 
     // add entity to linked lists
-    entity->addToLinkedLists();  // position and universe have been set - so we
-                                 // can do this
-    if (entity->canCollide())    // filter only collidables disappearing
-    {
+    // position and universe have been set - so we can do this
+    entity->addToLinkedLists();
+    if (entity->canCollide()) {
+      // filter only collidables disappearing
       doLinkedListMaintenanceThisUpdate = true;
     }
 
@@ -6033,7 +6106,7 @@ bool Universe::removeEntity(Entity* entity) {
                ? PLAYER->getTargetDockStation()
                : static_cast<::StationEntity*>(nullptr)) == entity) {
         if (PLAYER != nullptr)
-          PLAYER->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+          PLAYER->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
       }
     }
     return doRemoveEntity(entity);
@@ -6056,7 +6129,7 @@ void Universe::removeAllEntitiesExceptPlayer() {
 #ifndef NDEBUG
   Entity* p0 = entities[0].get();
   if (!(p0->isPlayer)) {
-    OO_LOG(kOOLogInconsistentState, "{}",
+    OO_LOG(oo::kLogInconsistentState, "{}",
            "***** First entity is not the player in "
            "Universe.removeAllEntitiesExceptPlayer - exiting.");
     exit(EXIT_FAILURE);
@@ -6070,7 +6143,7 @@ void Universe::removeAllEntitiesExceptPlayer() {
     Entity* ent = entities[1].get();
     if (ent->isStation)  // clear out queues
       if (oo::ToStation(ent) != nullptr) oo::ToStation(ent)->clear();
-    if (EXPECT(!ent->getIsVisualEffect())) {
+    if (!ent->getIsVisualEffect()) [[likely]] {
       removeEntity(ent);
     } else {
       // this will ensure the effectRemoved script event will run
@@ -6078,9 +6151,8 @@ void Universe::removeAllEntitiesExceptPlayer() {
     }
   }
 
-  activeWormholes =
-      std::move(savedWormholes);  // will be cleared out by
-                                  // populateSpaceFromActiveWormholes
+  // will be cleared out by populateSpaceFromActiveWormholes
+  activeWormholes = std::move(savedWormholes);
 
   // maintain sorted list
   n_entities = 1;
@@ -6098,12 +6170,12 @@ void Universe::removeAllEntitiesExceptPlayer() {
 
 void Universe::removeDemoShips() {
   int i;
-  int ent_count = n_entities;
+  int ent_count = static_cast<int>(n_entities);
   if (ent_count > 0) {
     Entity* ent;
     for (i = 0; i < ent_count; i++) {
       ent = sortedEntities[i];
-      if (oo::EntityStatus(ent) == OOEntityStatus::kCockpitDisplay &&
+      if (oo::EntityStatusOf(ent) == oo::EntityStatus::kCockpitDisplay &&
           !oo::EntityIsPlayer(ent)) {
         removeEntity(ent);
       }
@@ -6127,26 +6199,26 @@ void Universe::removeDemoShips() {
                    static_cast<GLfloat>(M_SQRT1_2), static_cast<GLfloat>(0.0),
                    static_cast<GLfloat>(0.0)};
 
-  std::shared_ptr<::ShipEntity> ship =
-      newShipWithRole(role);  // retain count = 1
+  // retain count = 1
+  std::shared_ptr<::ShipEntity> ship = newShipWithRole(role);
   if (ship) {
     double cr = (ship != nullptr ? ship->collisionRadius() : 0.0f);
     if (ship != nullptr) ship->setOrientation(q2);
     if (ship != nullptr) ship->setPositionX(0.0f, 0.0f, 3.6f * cr);
-    if (ship != nullptr) ship->setScanClass(OOScanClass::kNoDraw);
+    if (ship != nullptr) ship->setScanClass(oo::ScanClass::kNoDraw);
     if (ship != nullptr) ship->switchAITo("nullAI.plist");
     if (ship != nullptr) ship->setPendingEscortCount(0);
 
     if (UNIVERSE != nullptr)
-      UNIVERSE->addEntity(
-          ship.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
+      // OOEntityStatus::kInFlight, AI state GLOBAL
+      UNIVERSE->addEntity(ship.get());
 
     if (spinning) {
       if (ship != nullptr) ship->setDemoShip(1.0f);
     } else {
       if (ship != nullptr) ship->setDemoShip(0.0f);
     }
-    if (ship != nullptr) ship->setStatus(OOEntityStatus::kCockpitDisplay);
+    if (ship != nullptr) ship->setStatus(oo::EntityStatus::kCockpitDisplay);
     // stop problems on the ship library screen
     // demo ships shouldn't have this equipment
     if (ship != nullptr) ship->removeEquipmentItem("EQ_SHIELD_BOOSTER");
@@ -6166,47 +6238,51 @@ bool Universe::isVectorClearFromEntity(Entity* e1, double dist, HPVector p2) {
   v1.y -= p1.y;
   v1.z -= p1.z;  // vector from entity to p2
 
-  double nearest =
-      sqrt(v1.x * v1.x + v1.y * v1.y + v1.z * v1.z) - dist;  // length of vector
+  // length of vector
+  double nearest = sqrt(v1.x * v1.x + v1.y * v1.y + v1.z * v1.z) - dist;
 
   if (nearest < 0.0) return true;  // within range already!
 
   int i;
-  int ent_count = n_entities;
-  std::vector<Entity*> my_entities(ent_count);  // each one's object retained
-  std::vector<oo::EntityHold> my_holds;         // each one's object, held
+  int ent_count = static_cast<int>(n_entities);
+  // each one's object retained
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
+  std::vector<oo::EntityHold> my_holds;  // each one's object, held
   for (i = 0; i < ent_count; i++)
-    my_entities[i] = oo::HoldIn(my_holds, sortedEntities[i]);  //	retained
+    // retained
+    my_entities[static_cast<std::size_t>(i)] =
+        oo::HoldIn(my_holds, sortedEntities[i]);
 
-  if (v1.x || v1.y || v1.z)
+  if (static_cast<bool>(v1.x) || static_cast<bool>(v1.y) ||
+      static_cast<bool>(v1.z))
     f1 = HPvector_normal(v1);  // unit vector in direction of p2 from p1
   else
     f1 = make_HPvector(0, 0, 1);
 
   for (i = 0; i < ent_count; i++) {
-    Entity* e2 = my_entities[i];
+    Entity* e2 = my_entities[static_cast<std::size_t>(i)];
     if ((e2 != e1) && (e2->canCollide())) {
       HPVector epos = e2->position;
       epos.x -= p1.x;
       epos.y -= p1.y;
-      epos.z -=
-          p1.z;  // epos now holds vector from p1 to this entities position
+      // epos now holds vector from p1 to this entities position
+      epos.z -= p1.z;
 
-      double d_forward = HPdot_product(
-          epos, f1);  // distance along f1 which is nearest to e2's position
+      // distance along f1 which is nearest to e2's position
+      double d_forward = HPdot_product(epos, f1);
 
       if ((d_forward > 0) && (d_forward < nearest)) {
-        double cr = 1.10 * (e2->collision_radius +
-                            e1->collision_radius);  //  10% safety margin
+        // 10% safety margin
+        double cr = 1.10 * (e2->collision_radius + e1->collision_radius);
         HPVector p0 = e1->position;
         p0.x += d_forward * f1.x;
         p0.y += d_forward * f1.y;
         p0.z += d_forward * f1.z;
         // p0 holds nearest point on current course to center of incident object
-        HPVector epos = e2->position;
-        p0.x -= epos.x;
-        p0.y -= epos.y;
-        p0.z -= epos.z;
+        HPVector center = e2->position;
+        p0.x -= center.x;
+        p0.y -= center.y;
+        p0.z -= center.z;
         // compare with center of incident object
         double dist2 = p0.x * p0.x + p0.y * p0.y + p0.z * p0.z;
         if (dist2 < cr * cr) {
@@ -6239,41 +6315,45 @@ Entity* Universe::hazardOnRouteFromEntity(Entity* e1, double dist,
 
   Entity* result = nullptr;
   int i;
-  int ent_count = n_entities;
-  std::vector<Entity*> my_entities(ent_count);  // each one's object retained
-  std::vector<oo::EntityHold> my_holds;         // each one's object, held
+  int ent_count = static_cast<int>(n_entities);
+  // each one's object retained
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
+  std::vector<oo::EntityHold> my_holds;  // each one's object, held
   for (i = 0; i < ent_count; i++)
-    my_entities[i] = oo::HoldIn(my_holds, sortedEntities[i]);  //	retained
+    // retained
+    my_entities[static_cast<std::size_t>(i)] =
+        oo::HoldIn(my_holds, sortedEntities[i]);
 
-  if (v1.x || v1.y || v1.z)
+  if (static_cast<bool>(v1.x) || static_cast<bool>(v1.y) ||
+      static_cast<bool>(v1.z))
     f1 = HPvector_normal(v1);  // unit vector in direction of p2 from p1
   else
     f1 = make_HPvector(0, 0, 1);
 
   for (i = 0; (i < ent_count) && (!result); i++) {
-    Entity* e2 = my_entities[i];
+    Entity* e2 = my_entities[static_cast<std::size_t>(i)];
     if ((e2 != e1) && (e2->canCollide())) {
       HPVector epos = e2->position;
       epos.x -= p1.x;
       epos.y -= p1.y;
-      epos.z -=
-          p1.z;  // epos now holds vector from p1 to this entities position
+      // epos now holds vector from p1 to this entities position
+      epos.z -= p1.z;
 
-      double d_forward = HPdot_product(
-          epos, f1);  // distance along f1 which is nearest to e2's position
+      // distance along f1 which is nearest to e2's position
+      double d_forward = HPdot_product(epos, f1);
 
       if ((d_forward > 0) && (d_forward < nearest)) {
-        double cr = 1.10 * (e2->collision_radius +
-                            e1->collision_radius);  //  10% safety margin
+        // 10% safety margin
+        double cr = 1.10 * (e2->collision_radius + e1->collision_radius);
         HPVector p0 = e1->position;
         p0.x += d_forward * f1.x;
         p0.y += d_forward * f1.y;
         p0.z += d_forward * f1.z;
         // p0 holds nearest point on current course to center of incident object
-        HPVector epos = e2->position;
-        p0.x -= epos.x;
-        p0.y -= epos.y;
-        p0.z -= epos.z;
+        HPVector center = e2->position;
+        p0.x -= center.x;
+        p0.y -= center.y;
+        p0.z -= center.z;
         // compare with center of incident object
         double dist2 = HPmagnitude2(p0);
         if (dist2 < cr * cr) result = e2;
@@ -6290,7 +6370,7 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
   // heuristic three
 
   if (!e1) {
-    OO_LOG(kOOLogParameterError, "{}",
+    OO_LOG(oo::kLogParameterError, "{}",
            "***** No entity set in Universe "
            "getSafeVectorFromEntity:toDistance:fromPoint:");
     return kZeroHPVector;
@@ -6299,27 +6379,31 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
   HPVector f1;
   HPVector result = p2;
   int i;
-  int ent_count = n_entities;
-  std::vector<Entity*> my_entities(ent_count);  // each one's object retained
-  std::vector<oo::EntityHold> my_holds;         // each one's object, held
+  int ent_count = static_cast<int>(n_entities);
+  // each one's object retained
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
+  std::vector<oo::EntityHold> my_holds;  // each one's object, held
   for (i = 0; i < ent_count; i++)
-    my_entities[i] = oo::HoldIn(my_holds, sortedEntities[i]);  // retained
+    // retained
+    my_entities[static_cast<std::size_t>(i)] =
+        oo::HoldIn(my_holds, sortedEntities[i]);
   HPVector p1 = e1->position;
   HPVector v1 = p2;
   v1.x -= p1.x;
   v1.y -= p1.y;
   v1.z -= p1.z;  // vector from entity to p2
 
-  double nearest =
-      sqrt(v1.x * v1.x + v1.y * v1.y + v1.z * v1.z) - dist;  // length of vector
+  // length of vector
+  double nearest = sqrt(v1.x * v1.x + v1.y * v1.y + v1.z * v1.z) - dist;
 
-  if (v1.x || v1.y || v1.z)
+  if (static_cast<bool>(v1.x) || static_cast<bool>(v1.y) ||
+      static_cast<bool>(v1.z))
     f1 = HPvector_normal(v1);  // unit vector in direction of p2 from p1
   else
     f1 = make_HPvector(0, 0, 1);
 
   for (i = 0; i < ent_count; i++) {
-    Entity* e2 = my_entities[i];
+    Entity* e2 = my_entities[static_cast<std::size_t>(i)];
     if ((e2 != e1) && (e2->canCollide())) {
       HPVector epos = e2->position;
       epos.x -= p1.x;
@@ -6327,8 +6411,8 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
       epos.z -= p1.z;
       double d_forward = HPdot_product(epos, f1);
       if ((d_forward > 0) && (d_forward < nearest)) {
-        double cr = 1.20 * (e2->collision_radius +
-                            e1->collision_radius);  //  20% safety margin
+        // 20% safety margin
+        double cr = 1.20 * (e2->collision_radius + e1->collision_radius);
 
         HPVector p0 = e1->position;
         p0.x += d_forward * f1.x;
@@ -6336,10 +6420,10 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
         p0.z += d_forward * f1.z;
         // p0 holds nearest point on current course to center of incident object
 
-        HPVector epos = e2->position;
-        p0.x -= epos.x;
-        p0.y -= epos.y;
-        p0.z -= epos.z;
+        HPVector center = e2->position;
+        p0.x -= center.x;
+        p0.y -= center.y;
+        p0.z -= center.z;
         // compare with center of incident object
 
         double dist2 = p0.x * p0.x + p0.y * p0.y + p0.z * p0.z;
@@ -6351,12 +6435,12 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
           if (dist2 == 0.0) {
             // ie. we're on a line through the object's center !
             // jitter the position somewhat!
-            result.x += (static_cast<int>(Ranrot() % 1024) - 512) /
-                        512.0;  //   -1.0 .. +1.0
-            result.y += (static_cast<int>(Ranrot() % 1024) - 512) /
-                        512.0;  //   -1.0 .. +1.0
-            result.z += (static_cast<int>(Ranrot() % 1024) - 512) /
-                        512.0;  //   -1.0 .. +1.0
+            // -1.0 .. +1.0
+            result.x += (static_cast<int>(Ranrot() % 1024) - 512) / 512.0;
+            // -1.0 .. +1.0
+            result.y += (static_cast<int>(Ranrot() % 1024) - 512) / 512.0;
+            // -1.0 .. +1.0
+            result.z += (static_cast<int>(Ranrot() % 1024) - 512) / 512.0;
           }
 
           HPVector nearest_point = p1;
@@ -6370,7 +6454,8 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
           outward.x -= result.x;
           outward.y -= result.y;
           outward.z -= result.z;
-          if (outward.x || outward.y || outward.z)
+          if (static_cast<bool>(outward.x) || static_cast<bool>(outward.y) ||
+              static_cast<bool>(outward.z))
             outward = HPvector_normal(outward);
           else
             outward.y = 1.0;
@@ -6381,7 +6466,8 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
           backward.x -= result.x;
           backward.y -= result.y;
           backward.z -= result.z;
-          if (backward.x || backward.y || backward.z)
+          if (static_cast<bool>(backward.x) || static_cast<bool>(backward.y) ||
+              static_cast<bool>(backward.z))
             backward = HPvector_normal(backward);
           else
             backward.z = -1.0;
@@ -6402,9 +6488,9 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
 
           // choose a point that's three parts backward and one part outward
 
+          // push 'out' by this amount
           result.x += 0.25 * (outward.x * current_distance) +
-                      0.75 * (backward.x *
-                              current_distance);  // push 'out' by this amount
+                      0.75 * (backward.x * current_distance);
           result.y += 0.25 * (outward.y * current_distance) +
                       0.75 * (backward.y * current_distance);
           result.z += 0.25 * (outward.z * current_distance) +
@@ -6426,11 +6512,13 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
                            : nullptr);  // retain count = 1
   Quaternion q;
   if (wreck) {
-    GLfloat expected_mass = 0.1f * (ship != nullptr ? ship->getMass() : 0.0f) *
-                            (0.75 + 0.5 * randf());
+    GLfloat expected_mass =
+        static_cast<GLfloat>(0.1f * (ship != nullptr ? ship->getMass() : 0.0f) *
+                             (0.75 + 0.5 * randf()));
     GLfloat wreck_mass = (wreck != nullptr ? wreck->getMass() : 0.0f);
-    GLfloat scale_factor = powf(expected_mass / wreck_mass, 0.33333333f) *
-                           scale;  // cube root of volume ratio
+    // cube root of volume ratio
+    GLfloat scale_factor =
+        powf(expected_mass / wreck_mass, 0.33333333f) * scale;
     if (wreck != nullptr) wreck->rescaleBy(scale_factor, false);
 
     if (wreck != nullptr) wreck->setPosition(rpos);
@@ -6450,8 +6538,8 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
     if (wreck != nullptr) wreck->setIsWreckage(true);
 
     if (UNIVERSE != nullptr)
-      UNIVERSE->addEntity(
-          wreck.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
+      // OOEntityStatus::kInFlight, AI state GLOBAL
+      UNIVERSE->addEntity(wreck.get());
     if (wreck != nullptr) wreck->performTumble();
     //	[wreck rescaleBy: 1.0/scale_factor];
   }
@@ -6460,7 +6548,7 @@ HPVector Universe::getSafeVectorFromEntity(Entity* e1, double dist,
 }
 
 void Universe::addLaserHitEffectsAt(HPVector pos, ::ShipEntity* target,
-                                    float damage, ::OOColor* color) {
+                                    float damage, ::oo::Color* color) {
   // low energy, start getting small surface explosions
   if ((target != nullptr ? target->showDamage() : false) &&
       (target != nullptr ? target->getEnergy() : 0.0f) <
@@ -6470,14 +6558,14 @@ void Universe::addLaserHitEffectsAt(HPVector pos, ::ShipEntity* target,
     const oo::PList settings =
         (UNIVERSE != nullptr ? UNIVERSE->explosionSetting(std::string(key))
                              : oo::PList());
-    std::shared_ptr<::OOExplosionCloudEntity> burst =
-        ::OOExplosionCloudEntity::explosionCloudFromEntity(target, settings);
+    std::shared_ptr<::oo::ExplosionCloudEntity> burst =
+        ::oo::ExplosionCloudEntity::explosionCloudFromEntity(target, settings);
     if (burst != nullptr) burst->setPosition(pos);
     addEntity(oo::MadeEntity(burst));
     if ((target != nullptr ? target->getEnergy() : 0.0f) * randf() < damage) {
-      ::ShipEntity* wreck =
-          addWreckageFrom(target, "oolite-wreckage-chunk", pos, 0.05,
-                          (125.0 + (randf() * 200.0)));
+      ::ShipEntity* wreck = addWreckageFrom(
+          target, "oolite-wreckage-chunk", pos, static_cast<GLfloat>(0.05),
+          (static_cast<GLfloat>(125.0 + (randf() * 200.0))));
       if (wreck) {
         Vector direction = HPVectorToVector(HPvector_normal(HPvector_subtract(
             pos, (target != nullptr ? target->getPosition() : HPVector{}))));
@@ -6488,13 +6576,13 @@ void Universe::addLaserHitEffectsAt(HPVector pos, ::ShipEntity* target,
       }
     }
   } else {
-    addEntity(oo::MadeEntity(::OOFlashEffectEntity::laserFlashWithPosition(
+    addEntity(oo::MadeEntity(::oo::FlashEffectEntity::laserFlashWithPosition(
         pos, (target != nullptr ? target->getVelocity() : Vector{}), color)));
   }
 }
 
 ::ShipEntity* Universe::firstShipHitByLaserFromShip(::ShipEntity* srcEntity,
-                                                    OOWeaponFacing direction,
+                                                    oo::WeaponFacing direction,
                                                     Vector offset,
                                                     GLfloat* range_ptr) {
   if (srcEntity == nullptr) return nullptr;
@@ -6524,50 +6612,63 @@ void Universe::addLaserHitEffectsAt(HPVector pos, ::ShipEntity* target,
 
   double nearest = (srcEntity != nullptr ? srcEntity->getWeaponRange() : 0.0f);
   int i;
-  int ent_count = n_entities;
+  int ent_count = static_cast<int>(n_entities);
   int ship_count = 0;
-  std::vector<::ShipEntity*> my_entities(ent_count);
+  std::vector<::ShipEntity*> my_entities(static_cast<std::size_t>(ent_count));
   std::vector<oo::EntityHold> my_holds;  // each one's object, held
 
   for (i = 0; i < ent_count; i++) {
     Entity* ent = sortedEntities[i];
     if (ent != srcEntity && ent != parent && oo::EntityIsShip(ent) &&
         ent->canCollide()) {
-      my_entities[ship_count++] =
+      my_entities[static_cast<std::size_t>(ship_count++)] =
           (oo::ToShip(ent) != nullptr ? oo::HoldIn(my_holds, oo::ToShip(ent))
                                       : static_cast<::ShipEntity*>(nullptr));
     }
   }
 
   Vector u1, f1, r1;
-  basis_vectors_from_quaternion(q1, &r1, &u1, &f1);
-  p0 = HPvector_add(p0, vectorToHPVector(OOVectorMultiplyMatrix(
-                            offset, OOMatrixFromBasisVectors(r1, u1, f1))));
+  {
+    const oo::BasisVectors basis = basis_vectors_from_quaternion(q1);
+    r1 = basis.right;
+    u1 = basis.up;
+    f1 = basis.forward;
+  }
+  p0 = HPvector_add(p0, vectorToHPVector(oo::VectorMultiplyMatrix(
+                            offset, oo::MatrixFromBasisVectors(r1, u1, f1))));
 
   switch (direction) {
-    case OOWeaponFacing::kForward:
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kForward:
+    case oo::WeaponFacing::kNone:
       break;
 
-    case OOWeaponFacing::kAft:
-      quaternion_rotate_about_axis(&q1, u1, M_PI);
+    case oo::WeaponFacing::kAft:
+      quaternion_rotate_about_axis(&q1, u1,
+                                   static_cast<oo::Scalar>(std::numbers::pi));
       break;
 
-    case OOWeaponFacing::kPort:
-      quaternion_rotate_about_axis(&q1, u1, M_PI / 2.0);
+    case oo::WeaponFacing::kPort:
+      quaternion_rotate_about_axis(
+          &q1, u1, static_cast<oo::Scalar>(std::numbers::pi / 2.0));
       break;
 
-    case OOWeaponFacing::kStarboard:
-      quaternion_rotate_about_axis(&q1, u1, -M_PI / 2.0);
+    case oo::WeaponFacing::kStarboard:
+      quaternion_rotate_about_axis(
+          &q1, u1, static_cast<oo::Scalar>(-std::numbers::pi / 2.0));
       break;
   }
 
-  basis_vectors_from_quaternion(q1, &r1, nullptr, &f1);
-  HPVector p1 = HPvector_add(
-      p0, vectorToHPVector(vector_multiply_scalar(f1, nearest)));  // endpoint
+  {
+    const oo::BasisVectors basis = basis_vectors_from_quaternion(q1);
+    r1 = basis.right;
+    f1 = basis.forward;
+  }
+  // endpoint
+  HPVector p1 = HPvector_add(p0, vectorToHPVector(vector_multiply_scalar(
+                                     f1, static_cast<oo::Scalar>(nearest))));
 
   for (i = 0; i < ship_count; i++) {
-    ::ShipEntity* e2 = my_entities[i];
+    ::ShipEntity* e2 = my_entities[static_cast<std::size_t>(i)];
     if (e2 == nullptr)
       continue;  // (every one is a ship: the list holds the ships)
 
@@ -6576,12 +6677,12 @@ void Universe::addLaserHitEffectsAt(HPVector pos, ::ShipEntity* target,
     Vector rpos = HPVectorToVector(HPvector_subtract(e2->position, p0));
     Vector v_off = make_vector(dot_product(rpos, r1), dot_product(rpos, u1),
                                dot_product(rpos, f1));
-    if (v_off.z > 0.0 && v_off.z < nearest + cr &&  // ahead AND within range
-        v_off.x < cr && v_off.x > -cr && v_off.y < cr &&
-        v_off.y > -cr &&  // AND not off to one side or another
-        v_off.x * v_off.x + v_off.y * v_off.y <
-            cr * cr)  // AND not off to both sides
-    {
+    if (v_off.z > 0.0 &&
+        // ahead AND within range AND not off to one side or another
+        v_off.z < nearest + cr && v_off.x < cr && v_off.x > -cr &&
+        v_off.y < cr && v_off.y > -cr &&
+        v_off.x * v_off.x + v_off.y * v_off.y < cr * cr) {
+      // AND not off to both sides
       ::ShipEntity* entHit = nullptr;
       GLfloat hit = (oo::ToShip(e2) != nullptr
                          ? oo::ToShip(e2)->doesHitLine(p0, p1, &entHit)
@@ -6593,8 +6694,8 @@ void Universe::addLaserHitEffectsAt(HPVector pos, ::ShipEntity* target,
         }
         hit_entity = e2;
         nearest = hit;
-        p1 = HPvector_add(
-            p0, vectorToHPVector(vector_multiply_scalar(f1, nearest)));
+        p1 = HPvector_add(p0, vectorToHPVector(vector_multiply_scalar(
+                                  f1, static_cast<oo::Scalar>(nearest))));
       }
     }
   }
@@ -6608,7 +6709,7 @@ void Universe::addLaserHitEffectsAt(HPVector pos, ::ShipEntity* target,
     }
 
     if (range_ptr != nullptr) {
-      *range_ptr = nearest;
+      *range_ptr = static_cast<GLfloat>(nearest);
     }
   }
 
@@ -6623,62 +6724,76 @@ void Universe::addLaserHitEffectsAt(HPVector pos, ::ShipEntity* target,
 Entity* Universe::firstEntityTargetedByPlayer() {
   ::PlayerEntity* player = PLAYER;
   Entity* hit_entity = nullptr;
-  OOScalar nearest2 = SCANNER_MAX_RANGE -
-                      100;  // 100m shorter than range at which target is lost
+  // 100m shorter than range at which target is lost
+  oo::Scalar nearest2 = SCANNER_MAX_RANGE - 100;
   nearest2 *= nearest2;
   int i;
-  int ent_count = n_entities;
+  int ent_count = static_cast<int>(n_entities);
   int ship_count = 0;
-  std::vector<Entity*> my_entities(ent_count);  // each one's object retained
-  std::vector<oo::EntityHold> my_holds;         // each one's object, held
+  // each one's object retained
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
+  std::vector<oo::EntityHold> my_holds;  // each one's object, held
 
   for (i = 0; i < ent_count; i++) {
     if ((oo::EntityIsShip(sortedEntities[i]) &&
          !oo::EntityIsPlayer(sortedEntities[i])) ||
         sortedEntities[i]->getIsWormhole()) {
-      my_entities[ship_count++] = oo::HoldIn(my_holds, sortedEntities[i]);
+      my_entities[static_cast<std::size_t>(ship_count++)] =
+          oo::HoldIn(my_holds, sortedEntities[i]);
     }
   }
 
   Quaternion q1 =
       (player != nullptr ? player->normalOrientation() : Quaternion{});
   Vector u1, f1, r1;
-  basis_vectors_from_quaternion(q1, &r1, &u1, &f1);
+  {
+    const oo::BasisVectors basis = basis_vectors_from_quaternion(q1);
+    r1 = basis.right;
+    u1 = basis.up;
+    f1 = basis.forward;
+  }
   Vector offset = (player != nullptr ? player->weaponViewOffset() : Vector{});
 
   HPVector p1 =
       HPvector_add((player != nullptr ? player->getPosition() : HPVector{}),
-                   vectorToHPVector(OOVectorMultiplyMatrix(
-                       offset, OOMatrixFromBasisVectors(r1, u1, f1))));
+                   vectorToHPVector(oo::VectorMultiplyMatrix(
+                       offset, oo::MatrixFromBasisVectors(r1, u1, f1))));
 
   // Note: deliberately tied to view direction, not weapon facing. All custom
   // views count as forward for targeting.
   switch (viewDirection) {
-    case OOViewID::kAft:
-      quaternion_rotate_about_axis(&q1, u1, M_PI);
+    case oo::ViewID::kAft:
+      quaternion_rotate_about_axis(&q1, u1,
+                                   static_cast<oo::Scalar>(std::numbers::pi));
       break;
-    case OOViewID::kPort:
-      quaternion_rotate_about_axis(&q1, u1, 0.5 * M_PI);
+    case oo::ViewID::kPort:
+      quaternion_rotate_about_axis(
+          &q1, u1, static_cast<oo::Scalar>(0.5 * std::numbers::pi));
       break;
-    case OOViewID::kStarboard:
-      quaternion_rotate_about_axis(&q1, u1, -0.5 * M_PI);
+    case oo::ViewID::kStarboard:
+      quaternion_rotate_about_axis(
+          &q1, u1, static_cast<oo::Scalar>(-0.5 * std::numbers::pi));
       break;
     default:
       break;
   }
-  basis_vectors_from_quaternion(q1, &r1, nullptr, &f1);
+  {
+    const oo::BasisVectors basis = basis_vectors_from_quaternion(q1);
+    r1 = basis.right;
+    f1 = basis.forward;
+  }
 
   for (i = 0; i < ship_count; i++) {
-    Entity* e2 = my_entities[i];
-    if (e2->canCollide() && e2->getScanClass() != OOScanClass::kNoDraw) {
+    Entity* e2 = my_entities[static_cast<std::size_t>(i)];
+    if (e2->canCollide() && e2->getScanClass() != oo::ScanClass::kNoDraw) {
       Vector rp = HPVectorToVector(HPvector_subtract(e2->getPosition(), p1));
-      OOScalar dist2 = magnitude2(rp);
+      oo::Scalar dist2 = magnitude2(rp);
       if (dist2 < nearest2) {
-        OOScalar df = dot_product(f1, rp);
+        oo::Scalar df = dot_product(f1, rp);
         if (df > 0.0 && df * df < nearest2) {
-          OOScalar du = dot_product(u1, rp);
-          OOScalar dr = dot_product(r1, rp);
-          OOScalar cr = e2->collisionRadius();
+          oo::Scalar du = dot_product(u1, rp);
+          oo::Scalar dr = dot_product(r1, rp);
+          oo::Scalar cr = e2->collisionRadius();
           if (du * du + dr * dr < cr * cr) {
             hit_entity = e2;
             nearest2 = dist2;
@@ -6702,7 +6817,7 @@ Entity* Universe::firstEntityTargetedByPlayer() {
 }
 
 Entity* Universe::firstEntityTargetedByPlayerPrecisely() {
-  OOWeaponFacing targetFacing;
+  oo::WeaponFacing targetFacing;
   Vector laserPortOffset = kZeroVector;
   ::PlayerEntity* player = PLAYER;
   // The first weapon offset, or the zero vector for none (as
@@ -6712,29 +6827,29 @@ Entity* Universe::firstEntityTargetedByPlayerPrecisely() {
   };
 
   switch (viewDirection) {
-    case OOViewID::kForward:
-      targetFacing = OOWeaponFacing::kForward;
+    case oo::ViewID::kForward:
+      targetFacing = oo::WeaponFacing::kForward;
       laserPortOffset = firstWeaponOffset(
           (player != nullptr ? player->getForwardWeaponOffset()
                              : std::vector<Vector>()));
       break;
 
-    case OOViewID::kAft:
-      targetFacing = OOWeaponFacing::kAft;
+    case oo::ViewID::kAft:
+      targetFacing = oo::WeaponFacing::kAft;
       laserPortOffset =
           firstWeaponOffset((player != nullptr ? player->getAftWeaponOffset()
                                                : std::vector<Vector>()));
       break;
 
-    case OOViewID::kPort:
-      targetFacing = OOWeaponFacing::kPort;
+    case oo::ViewID::kPort:
+      targetFacing = oo::WeaponFacing::kPort;
       laserPortOffset =
           firstWeaponOffset((player != nullptr ? player->getPortWeaponOffset()
                                                : std::vector<Vector>()));
       break;
 
-    case OOViewID::kStarboard:
-      targetFacing = OOWeaponFacing::kStarboard;
+    case oo::ViewID::kStarboard:
+      targetFacing = oo::WeaponFacing::kStarboard;
       laserPortOffset = firstWeaponOffset(
           (player != nullptr ? player->getStarboardWeaponOffset()
                              : std::vector<Vector>()));
@@ -6742,7 +6857,7 @@ Entity* Universe::firstEntityTargetedByPlayerPrecisely() {
 
     default:
       // Match behaviour of -firstEntityTargetedByPlayer.
-      targetFacing = OOWeaponFacing::kForward;
+      targetFacing = oo::WeaponFacing::kForward;
       laserPortOffset = firstWeaponOffset(
           (player != nullptr ? player->getForwardWeaponOffset()
                              : std::vector<Vector>()));
@@ -6780,8 +6895,8 @@ unsigned Universe::countShipsWithPrimaryRole(const std::string& role,
 }
 
 // HasScanClassPredicate reads the scan class as an OOScanClass.
-unsigned Universe::countShipsWithScanClass(OOScanClass scanClass, double range,
-                                           Entity* entity) {
+unsigned Universe::countShipsWithScanClass(oo::ScanClass scanClass,
+                                           double range, Entity* entity) {
   return countShipsMatchingPredicate(HasScanClassPredicate, &scanClass, range,
                                      entity);
 }
@@ -6807,9 +6922,9 @@ unsigned Universe::countEntitiesMatchingPredicate(
   for (i = 0; i < n_entities; i++) {
     Entity* e2 = sortedEntities[i];
     if (e2 != e1 && predicate(e2, parameter)) {
-      if (range < 0)
+      if (range < 0) {
         distance = -1;  // Negative range means infinity
-      else {
+      } else {
         cr = range + e2->collision_radius;
         distance = HPdistance2(e2->position, p1) - cr * cr;
       }
@@ -6844,7 +6959,7 @@ unsigned Universe::countShipsMatchingPredicate(EntityFilterPredicate predicate,
 std::vector<oo::EntityHold> Universe::findEntitiesMatchingPredicate(
     EntityFilterPredicate predicate, void* parameter, double range,
     Entity* e1) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   unsigned i;
   HPVector p1;
@@ -6864,7 +6979,8 @@ std::vector<oo::EntityHold> Universe::findEntitiesMatchingPredicate(
   for (i = 0; i < n_entities; i++) {
     Entity* e2 = sortedEntities[i];
 
-    if (e1 != e2 && EntityInRange(p1, e2, range) && predicate(e2, parameter)) {
+    if (e1 != e2 && EntityInRange(p1, e2, static_cast<float>(range)) &&
+        predicate(e2, parameter)) {
       result.emplace_back(oo::Hold(e2));
     }
   }
@@ -6872,8 +6988,6 @@ std::vector<oo::EntityHold> Universe::findEntitiesMatchingPredicate(
   OOJSResumeTimeLimiter();
 
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 Entity* Universe::findOneEntityMatchingPredicate(
@@ -6966,9 +7080,9 @@ Entity* Universe::nearestShipMatchingPredicate(EntityFilterPredicate predicate,
   }
 }
 
-OOTimeAbsolute Universe::getTime() { return universal_time; }
+oo::TimeAbsolute Universe::getTime() { return universal_time; }
 
-OOTimeDelta Universe::getTimeDelta() { return time_delta; }
+oo::TimeDelta Universe::getTimeDelta() { return time_delta; }
 
 void Universe::findCollisionsAndShadows() {
   unsigned i;
@@ -6980,8 +7094,8 @@ void Universe::findCollisionsAndShadows() {
   universeRegion->clearEntityList();
 
   for (i = 0; i < n_entities; i++) {
-    universeRegion->checkEntity(
-        sortedEntities[i]);  // sorts out which region it's in
+    // sorts out which region it's in
+    universeRegion->checkEntity(sortedEntities[i]);
   }
 
   if (!(gameController() != nullptr ? gameController()->isGamePaused()
@@ -7002,43 +7116,43 @@ std::string Universe::collisionDescription() {
 
 void Universe::dumpCollisions() { dumpCollisionInfo = true; }
 
-OOViewID Universe::getViewDirection() { return viewDirection; }
+oo::ViewID Universe::getViewDirection() { return viewDirection; }
 
 // Setting the view direction, GUI view mode, custom sounds, screen textures,
 // messages and comms, delayed messages, repopulating.
 
-void Universe::setViewDirection(OOViewID vd) {
+void Universe::setViewDirection(oo::ViewID vd) {
   std::optional<std::string> ms;
   bool guiSelected = false;
 
-  if ((viewDirection == vd) && (vd != OOViewID::kCustom) && (!displayGUI))
+  if ((viewDirection == vd) && (vd != oo::ViewID::kCustom) && (!displayGUI))
     return;
 
   switch (vd) {
-    case OOViewID::kForward:
-      ms = OOLookUpDescriptionPRIV("forward-view-string");
+    case oo::ViewID::kForward:
+      ms = oo::LookUpDescriptionPRIV("forward-view-string");
       break;
 
-    case OOViewID::kAft:
-      ms = OOLookUpDescriptionPRIV("aft-view-string");
+    case oo::ViewID::kAft:
+      ms = oo::LookUpDescriptionPRIV("aft-view-string");
       break;
 
-    case OOViewID::kPort:
-      ms = OOLookUpDescriptionPRIV("port-view-string");
+    case oo::ViewID::kPort:
+      ms = oo::LookUpDescriptionPRIV("port-view-string");
       break;
 
-    case OOViewID::kStarboard:
-      ms = OOLookUpDescriptionPRIV("starboard-view-string");
+    case oo::ViewID::kStarboard:
+      ms = oo::LookUpDescriptionPRIV("starboard-view-string");
       break;
 
-    case OOViewID::kCustom:
+    case oo::ViewID::kCustom:
       ms = (PLAYER != nullptr ? PLAYER->getCustomViewDescription()
                               : std::optional<std::string>());
       break;
 
-    case OOViewID::kGUIDisplay:
+    case oo::ViewID::kGUIDisplay:
       setDisplayText(true);
-      setMainLightPosition((Vector){DEMO_LIGHT_POSITION});
+      setMainLightPosition(Vector{DEMO_LIGHT_POSITION});
       guiSelected = true;
       break;
 
@@ -7056,7 +7170,7 @@ void Universe::setViewDirection(OOViewID vd) {
       gameController()->setMouseInteractionModeForFlight();
   }
 
-  if (viewDirection != vd || viewDirection == OOViewID::kCustom) {
+  if (viewDirection != vd || viewDirection == oo::ViewID::kCustom) {
 #if (ALLOW_CUSTOM_VIEWS_WHILE_PAUSED)
     bool gamePaused =
         (gameController() != nullptr ? gameController()->isGamePaused()
@@ -7065,9 +7179,9 @@ void Universe::setViewDirection(OOViewID vd) {
     bool gamePaused = false;
 #endif
     // view notifications for when the player switches to/from gui!
-    // if (EXPECT(viewDirection == OOViewID::kGUIDisplay || vd ==
-    // OOViewID::kGUIDisplay )) [PLAYER noteViewDidChangeFrom:viewDirection
-    // toView:vd];
+    // if (viewDirection == OOViewID::kGUIDisplay || vd ==
+    // OOViewID::kGUIDisplay ) [[likely]] [PLAYER
+    // noteViewDidChangeFrom:viewDirection toView:vd];
     viewDirection = vd;
     if (ms.has_value() && !gamePaused) {
       addMessage(ms, 3);
@@ -7078,8 +7192,8 @@ void Universe::setViewDirection(OOViewID vd) {
 }
 
 void Universe::enterGUIViewModeWithMouseInteraction(bool mouseInteraction) {
-  OOViewID vd = viewDirection;
-  setViewDirection(OOViewID::kGUIDisplay);
+  oo::ViewID vd = viewDirection;
+  setViewDirection(oo::ViewID::kGUIDisplay);
   if (viewDirection != vd) {
     ::PlayerEntity* player = PLAYER;
     JSContext* context = OOJSAcquireContext();
@@ -7109,7 +7223,7 @@ std::optional<std::string> Universe::soundNameForCustomSoundKey(
   }
 
   // the cache holds the resolved names as strings (set below)
-  const oo::PList cachedName = OOCacheManager::sharedCache()->pListForKey(
+  const oo::PList cachedName = oo::CacheManager::sharedCache()->pListForKey(
       key.value_or(std::string()), "resolved custom sounds");
   if (const std::string* name = cachedName.getIf<std::string>()) result = *name;
   if (!result.has_value()) {
@@ -7147,9 +7261,9 @@ std::optional<std::string> Universe::soundNameForCustomSoundKey(
     }
 
     if (!result.has_value()) result = std::string("__oolite-no-sound");
-    OOCacheManager::sharedCache()->setPList(oo::PList(*result),
-                                            key.value_or(std::string()),
-                                            "resolved custom sounds");
+    oo::CacheManager::sharedCache()->setPList(oo::PList(*result),
+                                              key.value_or(std::string()),
+                                              "resolved custom sounds");
   }
 
   if (*result == "__oolite-no-sound") {
@@ -7198,13 +7312,13 @@ void Universe::setScreenTextureDescriptorForKey(const std::string& key,
 
 void Universe::clearPreviousMessage() { currentMessage.reset(); }
 
-void Universe::setMessageGuiBackgroundColor(::OOColor* some_color) {
+void Universe::setMessageGuiBackgroundColor(::oo::Color* some_color) {
   if (message_gui == nullptr) return;  // a message to nil did nothing
   message_gui->setBackgroundColor(some_color);
 }
 
 void Universe::displayMessage(const std::optional<std::string>& text,
-                              OOTimeDelta count) {
+                              oo::TimeDelta count) {
   if (!SameMessage(currentMessage, text) ||
       universal_time >= messageRepeatTime) {
     currentMessage = text;
@@ -7217,7 +7331,7 @@ void Universe::displayMessage(const std::optional<std::string>& text,
 }
 
 void Universe::displayCountdownMessage(const std::optional<std::string>& text,
-                                       OOTimeDelta count) {
+                                       oo::TimeDelta count) {
   if (!SameMessage(currentMessage, text) &&
       universal_time >= countdown_messageRepeatTime) {
     currentMessage = text;
@@ -7233,12 +7347,12 @@ void Universe::displayCountdownMessage(const std::optional<std::string>& text,
 // (a missing text leaves the message out: the delayed call then shows nothing;
 // setting a nil text raised).
 void Universe::addDelayedMessage(const std::optional<std::string>& text,
-                                 OOTimeDelta count, double delay) {
+                                 oo::TimeDelta count, double delay) {
   oo::PList::Dict msgDict;
   if (text.has_value()) msgDict["message"] = oo::PList(*text);
   msgDict["duration"] = oo::PList(count);
   // The call carries the dictionary and hands it to UNIVERSE when it runs.
-  OOScheduleDeferredCall(
+  oo::ScheduleDeferredCall(
       [message = oo::PList(std::move(msgDict))]() {
         if (UNIVERSE != nullptr) UNIVERSE->addDelayedMessage(message);
       },
@@ -7247,7 +7361,7 @@ void Universe::addDelayedMessage(const std::optional<std::string>& text,
 
 void Universe::addDelayedMessage(const oo::PList& message) {
   std::optional<std::string> msg;
-  OOTimeDelta msg_duration;
+  oo::TimeDelta msg_duration;
 
   msg = OptionalStringIn(message, "message");
   if (!msg.has_value()) return;
@@ -7257,7 +7371,7 @@ void Universe::addDelayedMessage(const oo::PList& message) {
 }
 
 void Universe::addMessage(const std::optional<std::string>& text,
-                          OOTimeDelta count) {
+                          oo::TimeDelta count) {
   addMessage(text, count, false);
 }
 
@@ -7266,8 +7380,8 @@ void Universe::speakWithSubstitutions(const std::optional<std::string>& text) {
   // speech synthesis
 
   ::PlayerEntity* player = PLAYER;
-  if ((player != nullptr ? player->getIsSpeechOn() : OOSpeechSettings{}) >
-      OOSpeechSettings::kOff) {
+  if ((player != nullptr ? player->getIsSpeechOn() : oo::SpeechSettings{}) >
+      oo::SpeechSettings::kOff) {
     std::optional<std::string> systemSaid;
     std::optional<std::string> h_systemSaid;
 
@@ -7287,10 +7401,9 @@ void Universe::speakWithSubstitutions(const std::optional<std::string>& text) {
           const std::optional<std::string> original_phrase =
               OptionalStringAt(thePair, 0);
 
-          std::size_t replacementIndex;
-#if OOLITE_ESPEAK
-          replacementIndex = thePair.count() > 2 ? 2 : 1;
-#endif
+          const std::size_t replacementIndex =
+              oo::SpeechSynthesizer::shared().pronunciationColumn(
+                  thePair.count());
 
           const std::optional<std::string> replacement_phrase =
               OptionalStringAt(thePair, replacementIndex);
@@ -7320,11 +7433,11 @@ void Universe::speakWithSubstitutions(const std::optional<std::string>& text) {
 }
 
 void Universe::addMessage(const std::optional<std::string>& text,
-                          OOTimeDelta count, bool forceDisplay) {
+                          oo::TimeDelta count, bool forceDisplay) {
   if (!SameMessage(currentMessage, text) || forceDisplay ||
       universal_time >= messageRepeatTime) {
-    if ((PLAYER != nullptr ? PLAYER->getIsSpeechOn() : OOSpeechSettings{}) ==
-        OOSpeechSettings::kAll) {
+    if ((PLAYER != nullptr ? PLAYER->getIsSpeechOn() : oo::SpeechSettings{}) ==
+        oo::SpeechSettings::kAll) {
       speakWithSubstitutions(text);
     }
 
@@ -7343,12 +7456,12 @@ void Universe::addMessage(const std::optional<std::string>& text,
 }
 
 void Universe::addCommsMessage(const std::optional<std::string>& text,
-                               OOTimeDelta count) {
+                               oo::TimeDelta count) {
   addCommsMessage(text, count, _autoCommLog, false);
 }
 
 void Universe::addCommsMessage(const std::optional<std::string>& text,
-                               OOTimeDelta count, bool showComms,
+                               oo::TimeDelta count, bool showComms,
                                bool logOnly) {
   if ((PLAYER != nullptr ? PLAYER->getShowDemoShips() : false)) return;
 
@@ -7360,8 +7473,9 @@ void Universe::addCommsMessage(const std::optional<std::string>& text,
     ::PlayerEntity* player = PLAYER;
 
     if (!logOnly) {
-      if ((player != nullptr ? player->getIsSpeechOn() : OOSpeechSettings{}) >=
-          OOSpeechSettings::kComms) {
+      if ((player != nullptr
+               ? player->getIsSpeechOn()
+               : oo::SpeechSettings{}) >= oo::SpeechSettings::kComms) {
         // EMMSTRAN: should say "Incoming message from ..." when prefixed with
         // sender name.
         const std::string format =
@@ -7384,7 +7498,7 @@ void Universe::addCommsMessage(const std::optional<std::string>& text,
     // the printed lines go to the player's comm log
     std::vector<std::string> printedLines;
     if (comm_log_gui != nullptr)
-      comm_log_gui->printLongText(expandedMessage, OOGUIAlignment::kLeft,
+      comm_log_gui->printLongText(expandedMessage, oo::GUIAlignment::kLeft,
                                   nullptr, 0.0, std::nullopt, &printedLines);
     std::vector<std::string>* commLog =
         (player != nullptr ? player->getCommLog()
@@ -7396,30 +7510,32 @@ void Universe::addCommsMessage(const std::optional<std::string>& text,
   }
 }
 
-void Universe::showCommsLog(OOTimeDelta how_long) {
+void Universe::showCommsLog(oo::TimeDelta how_long) {
   if (comm_log_gui == nullptr) return;  // messages to nil did nothing
   comm_log_gui->setAlpha(1.0);
   if (!permanentCommLog()) comm_log_gui->fadeOutFromTime(getTime(), how_long);
 }
 
 void Universe::showGUIMessage(const std::optional<std::string>& text,
-                              bool scroll, ::OOColor* selectedColor,
-                              OOTimeDelta how_long) {
+                              bool scroll, ::oo::Color* selectedColor,
+                              oo::TimeDelta how_long) {
   if (message_gui == nullptr) return;  // messages to nil did nothing
   if (scroll) {
-    message_gui->printLongText(text, OOGUIAlignment::kCenter, selectedColor,
-                               how_long, std::nullopt, nullptr);
+    message_gui->printLongText(text, oo::GUIAlignment::kCenter, selectedColor,
+                               static_cast<float>(how_long), std::nullopt,
+                               nullptr);
   } else {
-    message_gui->printLineNoScroll(text, OOGUIAlignment::kCenter, selectedColor,
-                                   how_long, std::nullopt, nullptr);
+    message_gui->printLineNoScroll(text, oo::GUIAlignment::kCenter,
+                                   selectedColor, static_cast<float>(how_long),
+                                   std::nullopt, nullptr);
   }
   message_gui->setAlpha(1.0f);
 }
 
 void Universe::repopulateSystem() {
   if (!_options.populate) return;  // a game made empty stays empty
-  if (EXPECT_NOT((PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{}) ==
-                 OOEntityStatus::kStartGame)) {
+  if ((PLAYER != nullptr ? PLAYER->status() : oo::EntityStatus{}) ==
+      oo::EntityStatus::kStartGame) [[unlikely]] {
     return;  // no need to be adding ships as this is not a "real" game
   }
   JSContext* context = OOJSAcquireContext();
@@ -7434,11 +7550,11 @@ void Universe::repopulateSystem() {
 
 // update:, time acceleration, ECM visual effects.
 
-void Universe::update(OOTimeDelta inDeltaT) {
-  volatile OOTimeDelta delta_t = inDeltaT * getTimeAccelerationFactor();
+void Universe::update(oo::TimeDelta inDeltaT) {
+  volatile oo::TimeDelta delta_t = inDeltaT * getTimeAccelerationFactor();
   std::size_t sessionID = _sessionID;
   OO_LOG("universe.profile.update", "{}", "Begin update");
-  if (EXPECT(!no_update)) {
+  if (!no_update) [[likely]] {
     next_repopulation -= delta_t;
     if (next_repopulation < 0) {
       repopulateSystem();
@@ -7452,8 +7568,8 @@ void Universe::update(OOTimeDelta inDeltaT) {
 
     // use a retained copy so this can't be changed under us.
     for (i = 0; i < ent_count; i++) {
-      my_entities[i] = oo::HoldIn(
-          my_holds, sortedEntities[i]);  // explicitly retain each one
+      // explicitly retain each one
+      my_entities[i] = oo::HoldIn(my_holds, sortedEntities[i]);
     }
 
     const char* volatile update_stage = "initialisation";
@@ -7472,18 +7588,17 @@ void Universe::update(OOTimeDelta inDeltaT) {
       time_delta = delta_t;
       universal_time += delta_t;
 
-      if (EXPECT_NOT(
-              (player != nullptr ? player->getShowDemoShips() : false) &&
-              (player != nullptr ? player->guiScreen() : OOGUIScreenID{}) ==
-                  OOGUIScreenID::kShipLibrary)) {
+      if ((player != nullptr ? player->getShowDemoShips() : false) &&
+          (player != nullptr ? player->guiScreen() : oo::GUIScreenID{}) ==
+              oo::GUIScreenID::kShipLibrary) [[unlikely]] {
         update_stage = "demo management";
 
         if (universal_time >= demo_stage_time) {
           if (ent_count > 1) {
-            Vector vel;
             Quaternion q2 = kIdentityQuaternion;
 
-            quaternion_rotate_about_y(&q2, M_PI);
+            quaternion_rotate_about_y(
+                &q2, static_cast<oo::Scalar>(std::numbers::pi));
 
             switch (demo_stage) {
               case DEMO_FLY_IN:
@@ -7495,12 +7610,7 @@ void Universe::update(OOTimeDelta inDeltaT) {
                 demo_stage_time = universal_time + 300.0;
                 break;
               case DEMO_SHOW_THING:
-                vel = make_vector(0, 0,
-                                  DEMO2_VANISHING_DISTANCE *
-                                      demo_ship->collision_radius * 6.0);
-                if (demo_ship != nullptr) demo_ship->setVelocity(vel);
-                demo_stage = DEMO_FLY_OUT;
-                demo_stage_time = universal_time + 0.25;
+                startDemoFlyOut();
                 break;
               case DEMO_FLY_OUT:
                 // change the demo_ship here
@@ -7515,7 +7625,7 @@ void Universe::update(OOTimeDelta inDeltaT) {
                 // leaked before).
                 const std::shared_ptr<::ShipEntity> newDemoShip =
                     newShipWithName(
-                        OptionalStringIn(demoShipData(), kOODemoShipKey)
+                        OptionalStringIn(demoShipData(), oo::kDemoShipKey)
                             .value_or(std::string()),
                         false);  // a missing key asked for "", as nil did
                 demo_ship = newDemoShip.get();
@@ -7530,12 +7640,10 @@ void Universe::update(OOTimeDelta inDeltaT) {
                     demo_ship->switchAITo("nullAI.plist");
                   if (demo_ship != nullptr) demo_ship->setOrientation(q2);
                   if (demo_ship != nullptr)
-                    demo_ship->setScanClass(OOScanClass::kNoDraw);
+                    demo_ship->setScanClass(oo::ScanClass::kNoDraw);
                   if (demo_ship != nullptr)
-                    demo_ship->setStatus(
-                        OOEntityStatus::kCockpitDisplay);  // prevents it
-                                                           // getting escorts on
-                                                           // addition
+                    // prevents it getting escorts on addition
+                    demo_ship->setStatus(oo::EntityStatus::kCockpitDisplay);
                   if (demo_ship != nullptr) demo_ship->setDemoShip(1.0f);
                   if (demo_ship != nullptr)
                     demo_ship->setDemoStartTime(universal_time);
@@ -7543,18 +7651,19 @@ void Universe::update(OOTimeDelta inDeltaT) {
                     // We now own a reference through the entity list (the
                     // creator's goes with newDemoShip).
                     if (demo_ship != nullptr)
-                      demo_ship->setStatus(OOEntityStatus::kCockpitDisplay);
-                    demo_start_z =
-                        DEMO2_VANISHING_DISTANCE * demo_ship->collision_radius;
+                      demo_ship->setStatus(oo::EntityStatus::kCockpitDisplay);
+                    demo_start_z = static_cast<GLfloat>(
+                        DEMO2_VANISHING_DISTANCE * demo_ship->collision_radius);
                     if (demo_ship != nullptr)
                       demo_ship->setPositionX(0.0f, 0.0f, demo_start_z);
                     if (demo_ship != nullptr)
-                      demo_ship->setDestination(make_HPvector(
-                          0.0f, 0.0f, demo_start_z * 0.01f));  // ideal position
+                      // ideal position
+                      demo_ship->setDestination(
+                          make_HPvector(0.0f, 0.0f, demo_start_z * 0.01f));
                     if (demo_ship != nullptr)
                       demo_ship->setVelocity(kZeroVector);
                     if (demo_ship != nullptr)
-                      demo_ship->setScanClass(OOScanClass::kNoDraw);
+                      demo_ship->setScanClass(oo::ScanClass::kNoDraw);
                     //										[gui
                     // setText:shipName != nil ? shipName : [demo_ship
                     // displayName] forRow:19 align:GUI_ALIGN_CENTER];
@@ -7571,20 +7680,8 @@ void Universe::update(OOTimeDelta inDeltaT) {
                 break;
             }
           }
-        } else if (demo_stage == DEMO_FLY_IN) {
-          GLfloat delta =
-              (universal_time - demo_start_time) / DEMO2_FLY_IN_STAGE_TIME;
-          if (demo_ship != nullptr)
-            demo_ship->setPositionX(
-                0.0f,
-                (demo_ship != nullptr ? demo_ship->destination() : HPVector{})
-                        .y *
-                    delta,
-                demo_start_z + ((demo_ship != nullptr ? demo_ship->destination()
-                                                      : HPVector{})
-                                    .z -
-                                demo_start_z) *
-                                   delta);
+        } else {
+          animateDemoShip(delta_t);
         }
       }
 
@@ -7599,16 +7696,16 @@ void Universe::update(OOTimeDelta inDeltaT) {
 #endif
         // Game Over code depends on regular delta_t updates to the dead player
         // entity. Ignore the player entity, even when dead.
-        if (EXPECT_NOT(oo::EntityStatus(thing) == OOEntityStatus::kDead &&
-                       oo::FindHold(entitiesDeadThisUpdate, thing) ==
-                           entitiesDeadThisUpdate.end() &&
-                       !oo::EntityIsPlayer(thing))) {
+        if (oo::EntityStatusOf(thing) == oo::EntityStatus::kDead &&
+            oo::FindHold(entitiesDeadThisUpdate, thing) ==
+                entitiesDeadThisUpdate.end() &&
+            !oo::EntityIsPlayer(thing)) [[unlikely]] {
           AddIfAbsent(zombies, thing);
           continue;
         }
 
         thing->update(delta_t);
-        if (EXPECT_NOT(sessionID != _sessionID)) {
+        if (sessionID != _sessionID) [[unlikely]] {
           // Game was reset (in player update); end this update: cycle.
           break;
         }
@@ -7623,9 +7720,8 @@ void Universe::update(OOTimeDelta inDeltaT) {
         int index = thing->zero_index;
         while (index > 0 &&
                z_distance < sortedEntities[index - 1]->zero_distance) {
-          sortedEntities[index] =
-              sortedEntities[index - 1];  // bubble up the list, usually by just
-                                          // one position
+          // bubble up the list, usually by just one position
+          sortedEntities[index] = sortedEntities[index - 1];
           sortedEntities[index - 1] = thing;
           thing->zero_index = index - 1;
           sortedEntities[index]->zero_index = index;
@@ -7643,13 +7739,13 @@ void Universe::update(OOTimeDelta inDeltaT) {
           if (theShipsAI) {
             double thinkTime =
                 (theShipsAI != nullptr ? theShipsAI->getNextThinkTime()
-                                       : OOTimeAbsolute{});
+                                       : oo::TimeAbsolute{});
             if ((universal_time > thinkTime) || (thinkTime == 0.0)) {
               if (theShipsAI != nullptr)
                 theShipsAI->setNextThinkTime(
                     universal_time + (theShipsAI != nullptr
                                           ? theShipsAI->getThinkTimeInterval()
-                                          : OOTimeDelta{}));
+                                          : oo::TimeDelta{}));
               if (theShipsAI != nullptr) theShipsAI->think();
             }
           }
@@ -7705,7 +7801,7 @@ void Universe::update(OOTimeDelta inDeltaT) {
               stage, {oo::EntityDescription(update_stage_param)});
 #endif
         OO_LOG(
-            kOOLogException,
+            oo::kLogException,
             "***** Exception during [{}] in [Universe update:] : {} : {} *****",
             stage, exception->name(), exception->reason());
         throw;
@@ -7727,11 +7823,10 @@ void Universe::update(OOTimeDelta inDeltaT) {
     update_stage = "JS Garbage Collection";
     OO_LOG("universe.profile.update", "{}", std::string_view(update_stage));
     OOJavaScriptEngine::sharedEngine()->garbageCollectionOpportunity(false);
-
   } else {
     // always perform player's dead updates: allows deferred JS resets.
-    if ((PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{}) ==
-        OOEntityStatus::kDead) {
+    if ((PLAYER != nullptr ? PLAYER->status() : oo::EntityStatus{}) ==
+        oo::EntityStatus::kDead) {
       if (PLAYER != nullptr) PLAYER->update(delta_t);
     }
   }
@@ -7782,9 +7877,10 @@ void Universe::filterSortedLists() {
   However, almost all of these extra pairs are dealt with by a simple distance
   check. I currently see no noticeable negative effect while playing, but this
   change might still give some trouble I missed.
+  // C++ parts
   */
-  Entity *e0, *next, *prev;  // C++ parts
-  OOHPScalar start, finish, next_start, next_finish, prev_start, prev_finish;
+  Entity *e0, *next, *prev;
+  oo::HPScalar start, finish, next_start, next_finish, prev_start, prev_finish;
 
   // using the z_list - set or clear collisionTestFilter and clear
   // collision_chain
@@ -7809,10 +7905,8 @@ void Universe::filterSortedLists() {
     start = e0->position.z - 2.0f * e0->collision_radius;
     finish = start + 4.0f * e0->collision_radius;
     next = e0->z_next;
-    while ((next) && (next->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      next = next->z_next;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((next) && (next->collisionTestFilter == 3)) next = next->z_next;
     if (next) {
       next_start = next->position.z - 2.0f * next->collision_radius;
       if (next_start < finish) {
@@ -7823,8 +7917,8 @@ void Universe::filterSortedLists() {
           if (next_finish > finish) finish = next_finish;
           e0 = next;
           next = e0->z_next;
-          while ((next) && (next->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((next) && (next->collisionTestFilter == 3))
             next = next->z_next;
           if (next)
             next_start = next->position.z - 2.0f * next->collision_radius;
@@ -7835,8 +7929,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter = 1;
       }
-    } else  // (next == nil)
-    {
+    } else {
+      // (next == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter = 1;
     }
@@ -7849,10 +7943,8 @@ void Universe::filterSortedLists() {
     start = e0->position.z + 2.0f * e0->collision_radius;
     finish = start - 4.0f * e0->collision_radius;
     prev = e0->z_previous;
-    while ((prev) && (prev->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      prev = prev->z_previous;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((prev) && (prev->collisionTestFilter == 3)) prev = prev->z_previous;
     if (prev) {
       prev_start = prev->position.z + 2.0f * prev->collision_radius;
       if (prev_start > finish) {
@@ -7863,8 +7955,8 @@ void Universe::filterSortedLists() {
           if (prev_finish < finish) finish = prev_finish;
           e0 = prev;
           prev = e0->z_previous;
-          while ((prev) && (prev->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((prev) && (prev->collisionTestFilter == 3))
             prev = prev->z_previous;
           if (prev)
             prev_start = prev->position.z + 2.0f * prev->collision_radius;
@@ -7875,8 +7967,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter |= 2;
       }
-    } else  // (prev == nil)
-    {
+    } else {
+      // (prev == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter |= 2;
     }
@@ -7891,10 +7983,8 @@ void Universe::filterSortedLists() {
     start = e0->position.y - 2.0f * e0->collision_radius;
     finish = start + 4.0f * e0->collision_radius;
     next = e0->y_next;
-    while ((next) && (next->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      next = next->y_next;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((next) && (next->collisionTestFilter == 3)) next = next->y_next;
     if (next) {
       next_start = next->position.y - 2.0f * next->collision_radius;
       if (next_start < finish) {
@@ -7905,8 +7995,8 @@ void Universe::filterSortedLists() {
           if (next_finish > finish) finish = next_finish;
           e0 = next;
           next = e0->y_next;
-          while ((next) && (next->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((next) && (next->collisionTestFilter == 3))
             next = next->y_next;
           if (next)
             next_start = next->position.y - 2.0f * next->collision_radius;
@@ -7917,8 +8007,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter = 1;
       }
-    } else  // (next == nil)
-    {
+    } else {
+      // (next == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter = 1;
     }
@@ -7931,10 +8021,8 @@ void Universe::filterSortedLists() {
     start = e0->position.y + 2.0f * e0->collision_radius;
     finish = start - 4.0f * e0->collision_radius;
     prev = e0->y_previous;
-    while ((prev) && (prev->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      prev = prev->y_previous;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((prev) && (prev->collisionTestFilter == 3)) prev = prev->y_previous;
     if (prev) {
       prev_start = prev->position.y + 2.0f * prev->collision_radius;
       if (prev_start > finish) {
@@ -7945,8 +8033,8 @@ void Universe::filterSortedLists() {
           if (prev_finish < finish) finish = prev_finish;
           e0 = prev;
           prev = e0->y_previous;
-          while ((prev) && (prev->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((prev) && (prev->collisionTestFilter == 3))
             prev = prev->y_previous;
           if (prev)
             prev_start = prev->position.y + 2.0f * prev->collision_radius;
@@ -7957,8 +8045,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter |= 2;
       }
-    } else  // (prev == nil)
-    {
+    } else {
+      // (prev == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter |= 2;
     }
@@ -7973,10 +8061,8 @@ void Universe::filterSortedLists() {
     start = e0->position.x - 2.0f * e0->collision_radius;
     finish = start + 4.0f * e0->collision_radius;
     next = e0->x_next;
-    while ((next) && (next->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      next = next->x_next;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((next) && (next->collisionTestFilter == 3)) next = next->x_next;
     if (next) {
       next_start = next->position.x - 2.0f * next->collision_radius;
       if (next_start < finish) {
@@ -7987,8 +8073,8 @@ void Universe::filterSortedLists() {
           if (next_finish > finish) finish = next_finish;
           e0 = next;
           next = e0->x_next;
-          while ((next) && (next->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((next) && (next->collisionTestFilter == 3))
             next = next->x_next;
           if (next)
             next_start = next->position.x - 2.0f * next->collision_radius;
@@ -7999,8 +8085,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter = 1;
       }
-    } else  // (next == nil)
-    {
+    } else {
+      // (next == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter = 1;
     }
@@ -8013,10 +8099,8 @@ void Universe::filterSortedLists() {
     start = e0->position.x + 2.0f * e0->collision_radius;
     finish = start - 4.0f * e0->collision_radius;
     prev = e0->x_previous;
-    while ((prev) && (prev->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      prev = prev->x_previous;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((prev) && (prev->collisionTestFilter == 3)) prev = prev->x_previous;
     if (prev) {
       prev_start = prev->position.x + 2.0f * prev->collision_radius;
       if (prev_start > finish) {
@@ -8027,8 +8111,8 @@ void Universe::filterSortedLists() {
           if (prev_finish < finish) finish = prev_finish;
           e0 = prev;
           prev = e0->x_previous;
-          while ((prev) && (prev->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((prev) && (prev->collisionTestFilter == 3))
             prev = prev->x_previous;
           if (prev)
             prev_start = prev->position.x + 2.0f * prev->collision_radius;
@@ -8039,8 +8123,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter |= 2;
       }
-    } else  // (prev == nil)
-    {
+    } else {
+      // (prev == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter |= 2;
     }
@@ -8055,10 +8139,8 @@ void Universe::filterSortedLists() {
     start = e0->position.y - 2.0f * e0->collision_radius;
     finish = start + 4.0f * e0->collision_radius;
     next = e0->y_next;
-    while ((next) && (next->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      next = next->y_next;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((next) && (next->collisionTestFilter == 3)) next = next->y_next;
     if (next) {
       next_start = next->position.y - 2.0f * next->collision_radius;
       if (next_start < finish) {
@@ -8069,8 +8151,8 @@ void Universe::filterSortedLists() {
           if (next_finish > finish) finish = next_finish;
           e0 = next;
           next = e0->y_next;
-          while ((next) && (next->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((next) && (next->collisionTestFilter == 3))
             next = next->y_next;
           if (next)
             next_start = next->position.y - 2.0f * next->collision_radius;
@@ -8081,8 +8163,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter = 1;
       }
-    } else  // (next == nil)
-    {
+    } else {
+      // (next == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter = 1;
     }
@@ -8094,10 +8176,8 @@ void Universe::filterSortedLists() {
     start = e0->position.y + 2.0f * e0->collision_radius;
     finish = start - 4.0f * e0->collision_radius;
     prev = e0->y_previous;
-    while ((prev) && (prev->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      prev = prev->y_previous;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((prev) && (prev->collisionTestFilter == 3)) prev = prev->y_previous;
     if (prev) {
       prev_start = prev->position.y + 2.0f * prev->collision_radius;
       if (prev_start > finish) {
@@ -8108,8 +8188,8 @@ void Universe::filterSortedLists() {
           if (prev_finish < finish) finish = prev_finish;
           e0 = prev;
           prev = e0->y_previous;
-          while ((prev) && (prev->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((prev) && (prev->collisionTestFilter == 3))
             prev = prev->y_previous;
           if (prev)
             prev_start = prev->position.y + 2.0f * prev->collision_radius;
@@ -8120,8 +8200,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter |= 2;
       }
-    } else  // (prev == nil)
-    {
+    } else {
+      // (prev == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter |= 2;
     }
@@ -8136,10 +8216,8 @@ void Universe::filterSortedLists() {
     start = e0->position.z - 2.0f * e0->collision_radius;
     finish = start + 4.0f * e0->collision_radius;
     next = e0->z_next;
-    while ((next) && (next->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      next = next->z_next;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((next) && (next->collisionTestFilter == 3)) next = next->z_next;
     if (next) {
       next_start = next->position.z - 2.0f * next->collision_radius;
       if (next_start < finish) {
@@ -8152,8 +8230,8 @@ void Universe::filterSortedLists() {
           if (next_finish > finish) finish = next_finish;
           e0 = next;
           next = e0->z_next;
-          while ((next) && (next->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((next) && (next->collisionTestFilter == 3))
             next = next->z_next;
           if (next)
             next_start = next->position.z - 2.0f * next->collision_radius;
@@ -8165,8 +8243,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter = 1;
       }
-    } else  // (next == nil)
-    {
+    } else {
+      // (next == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter = 1;
     }
@@ -8178,10 +8256,8 @@ void Universe::filterSortedLists() {
     start = e0->position.z + 2.0f * e0->collision_radius;
     finish = start - 4.0f * e0->collision_radius;
     prev = e0->z_previous;
-    while ((prev) && (prev->collisionTestFilter ==
-                      3))  // next has been eliminated from the list of possible
-                           // colliders - so skip it
-      prev = prev->z_previous;
+    // next has been eliminated from the list of possible colliders - so skip it
+    while ((prev) && (prev->collisionTestFilter == 3)) prev = prev->z_previous;
     if (prev) {
       prev_start = prev->position.z + 2.0f * prev->collision_radius;
       if (prev_start > finish) {
@@ -8218,8 +8294,8 @@ void Universe::filterSortedLists() {
           if (prev_finish < finish) finish = prev_finish;
           e0 = prev;
           prev = e0->z_previous;
-          while ((prev) && (prev->collisionTestFilter ==
-                            3))  // next has been eliminated - so skip it
+          // next has been eliminated - so skip it
+          while ((prev) && (prev->collisionTestFilter == 3))
             prev = prev->z_previous;
           if (prev)
             prev_start = prev->position.z + 2.0f * prev->collision_radius;
@@ -8233,8 +8309,8 @@ void Universe::filterSortedLists() {
         // e0 is a singleton
         e0->collisionTestFilter |= 2;
       }
-    } else  // (prev == nil)
-    {
+    } else {
+      // (prev == nil)
       // at the end of the list so e0 is a singleton
       e0->collisionTestFilter |= 2;
     }
@@ -8243,12 +8319,12 @@ void Universe::filterSortedLists() {
   // done! list filtered
 }
 
-void Universe::setGalaxyTo(OOGalaxyID g) { setGalaxyTo(g, false); }
+void Universe::setGalaxyTo(oo::GalaxyID g) { setGalaxyTo(g, false); }
 
 // Galaxy and system changes, descriptions, scenarios, characters, mission text,
 // system data and names, finding systems.
 
-void Universe::setGalaxyTo(OOGalaxyID g, bool forced) {
+void Universe::setGalaxyTo(oo::GalaxyID g, bool forced) {
   int i;
 
   if (galaxyID != g || forced) {
@@ -8258,35 +8334,37 @@ void Universe::setGalaxyTo(OOGalaxyID g, bool forced) {
     {
       for (i = 0; i < 256; i++) {
         system_names[i] = SystemPropertyString(
-            (systemManager != nullptr ? systemManager->getProperty("name", i, g)
-                                      : oo::PList()));
+            (systemManager != nullptr
+                 ? systemManager->getProperty("name",
+                                              static_cast<oo::SystemID>(i), g)
+                 : oo::PList()));
       }
     }
   }
 }
 
-void Universe::setSystemTo(OOSystemID s) {
+void Universe::setSystemTo(oo::SystemID s) {
   oo::PList systemData;
   ::PlayerEntity* player = PLAYER;
-  OOEconomyID economy;
+  oo::EconomyID economy;
   std::optional<std::string> scriptName;
 
-  setGalaxyTo((player != nullptr ? player->galaxyNumber() : OOGalaxyID{}));
+  setGalaxyTo((player != nullptr ? player->galaxyNumber() : oo::GalaxyID{}));
 
   systemID = s;
   targetSystemID = s;
 
   systemData = generateSystemData(targetSystemID);
-  economy = systemData.get<unsigned char>(std::string(KEY_ECONOMY));
+  economy = systemData.get<unsigned char>(KEY_ECONOMY);
   scriptName = OptionalStringIn(systemData, "market_script");
 
   commodityMarket =
       (commodities != nullptr ? commodities->generateMarketForSystemWithEconomy(
                                     economy, scriptName)
-                              : std::shared_ptr<OOCommodityMarket>());
+                              : std::shared_ptr<oo::CommodityMarket>());
 }
 
-OOSystemID Universe::currentSystemID() { return systemID; }
+oo::SystemID Universe::currentSystemID() { return systemID; }
 
 const oo::PList* Universe::descriptions() {
   if (_descriptions.isNull()) {
@@ -8371,28 +8449,28 @@ bool Universe::descriptionBooleanForKey(const std::string& key) {
   return descriptions()->get<bool>(key);
 }
 
-::OOSystemDescriptionManager* Universe::getSystemManager() {
+::oo::SystemDescriptionManager* Universe::getSystemManager() {
   return systemManager.get();
 }
 
 std::optional<std::string> Universe::keyForPlanetOverridesForSystem(
-    OOSystemID s, OOGalaxyID g) {
+    oo::SystemID s, oo::GalaxyID g) {
   return std::format("{} {}", static_cast<int>(g), static_cast<int>(s));
 }
 
 std::optional<std::string> Universe::keyForInterstellarOverridesForSystems(
-    OOSystemID s1, OOSystemID s2, OOGalaxyID g) {
+    oo::SystemID s1, oo::SystemID s2, oo::GalaxyID g) {
   return std::format("interstellar: {} {} {}", static_cast<int>(g),
                      static_cast<int>(s1), static_cast<int>(s2));
 }
 
-oo::PList Universe::generateSystemData(OOSystemID s) {
+oo::PList Universe::generateSystemData(oo::SystemID s) {
   return generateSystemData(s, true);
 }
 
 // cache isn't handled this way any more
-oo::PList Universe::generateSystemData(OOSystemID s, bool /*useCache*/) {
-  OOJS_PROFILE_ENTER
+oo::PList Universe::generateSystemData(oo::SystemID s, bool /*useCache*/) {
+  OOJS_PROFILE_SCOPE();
 
   // TODO: At the moment this method is only called for systems in the
   // same galaxy. At some point probably needs generalising to have a
@@ -8400,18 +8478,16 @@ oo::PList Universe::generateSystemData(OOSystemID s, bool /*useCache*/) {
   const std::string systemKey = std::format(
       "{} {}",
       static_cast<unsigned>(PLAYER != nullptr ? PLAYER->galaxyNumber()
-                                              : OOGalaxyID{}),
+                                              : oo::GalaxyID{}),
       static_cast<unsigned>(s));
 
   return (systemManager != nullptr
               ? systemManager->getPropertiesForSystemKey(systemKey)
               : oo::PList());
-
-  OOJS_PROFILE_EXIT
 }
 
 oo::PList Universe::currentSystemData() {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   if (!inInterstellarSpace()) {
     return generateSystemData(systemID);
@@ -8419,9 +8495,9 @@ oo::PList Universe::currentSystemData() {
     static oo::PList interstellarDict;  // null until built
     if (interstellarDict.isNull()) {
       const std::string interstellarName =
-          OOLookUpDescriptionPRIV("interstellar-space");
+          oo::LookUpDescriptionPRIV("interstellar-space");
       const std::string notApplicable =
-          OOLookUpDescriptionPRIV("not-applicable");
+          oo::LookUpDescriptionPRIV("not-applicable");
       // signed integers, as +numberWithInt: made them
       const oo::PList minusOne = oo::PList::signedInteger(-1);
       const oo::PList zero = oo::PList::signedInteger(0);
@@ -8439,8 +8515,6 @@ oo::PList Universe::currentSystemData() {
 
     return interstellarDict;
   }
-
-  OOJS_PROFILE_EXIT
 }
 
 bool Universe::inInterstellarSpace() { return sun() == nullptr; }
@@ -8450,13 +8524,13 @@ bool Universe::inInterstellarSpace() { return sun() == nullptr; }
 void Universe::setSystemDataKey(const std::string& key, const oo::PList& value,
                                 const std::optional<std::string>& manifest) {
   setSystemDataForGalaxy(galaxyID, systemID, key, value, manifest,
-                         OOSystemLayer::kOXPDynamic);
+                         oo::SystemLayer::kOXPDynamic);
 }
 
 void Universe::setSystemDataForGalaxy(
-    OOGalaxyID gnum, OOSystemID pnum, const std::string& key,
+    oo::GalaxyID gnum, oo::SystemID pnum, const std::string& key,
     const oo::PList& value, const std::optional<std::string>& manifest,
-    OOSystemLayer layer) {
+    oo::SystemLayer layer) {
   oo::PList object = value;  // the script value (null: none)
   static bool sysdataLocked = false;
   if (sysdataLocked) {
@@ -8466,21 +8540,20 @@ void Universe::setSystemDataForGalaxy(
     return;
   }
 
-  bool sameGalaxy =
-      (gnum == (PLAYER != nullptr ? PLAYER->currentGalaxyID() : OOGalaxyID{}));
+  bool sameGalaxy = (gnum == (PLAYER != nullptr ? PLAYER->currentGalaxyID()
+                                                : oo::GalaxyID{}));
   bool sameSystem = (sameGalaxy && pnum == currentSystemID());
 
   // trying to set  unsettable properties?
-  if (key == std::string(KEY_RADIUS) && sameGalaxy &&
-      sameSystem)  // buggy if we allow this key to be set while in the system
-  {
+  if (key == std::string(KEY_RADIUS) && sameGalaxy && sameSystem) {
+    // buggy if we allow this key to be set while in the system
     OO_LOG_ERR("script.error",
                "System property '{}' cannot be set while in the system.", key);
     return;
   }
 
-  if (key == "coordinates")  // setting this in game would be very confusing
-  {
+  if (key == "coordinates") {
+    // setting this in game would be very confusing
     OO_LOG_ERR("script.error", "System property '{}' cannot be set.", key);
     return;
   }
@@ -8512,7 +8585,7 @@ void Universe::setSystemDataForGalaxy(
       }
     } else if (oo::str::hasPrefix(key, "corona_")) {
       object = oo::PList(
-          std::format("{:f}", OOClamp_0_1_f(ScriptValueFloat(object))));
+          std::format("{:f}", oo::Clamp_0_1_f(ScriptValueFloat(object))));
     }
   }
 
@@ -8527,7 +8600,7 @@ void Universe::setSystemDataForGalaxy(
                    ? systemManager->getPropertiesForCurrentSystem()
                    : oo::PList());
 
-    ::OOSunEntity* the_sun = sun();
+    ::oo::SunEntity* the_sun = sun();
     /* KEY_ECONOMY used to be here, but resetting the main station
      * market while the player is in the system is likely to cause
      * more trouble than it's worth. Let them leave and come back
@@ -8535,9 +8608,10 @@ void Universe::setSystemDataForGalaxy(
     if (key == std::string(KEY_TECHLEVEL)) {
       if (station()) {
         if (station() != nullptr)
-          station()->setEquivalentTechLevel(ScriptValueInt(object));
+          station()->setEquivalentTechLevel(
+              static_cast<oo::TechLevelID>(ScriptValueInt(object)));
         const oo::PList shipyard = shipsForSaleForSystem(
-            systemID, ScriptValueInt(object),
+            systemID, static_cast<oo::TechLevelID>(ScriptValueInt(object)),
             (PLAYER != nullptr ? PLAYER->clockTime() : 0.0));
         const oo::PList::Array* entries = shipyard.getIf<oo::PList::Array>();
         if (station() != nullptr)
@@ -8551,7 +8625,7 @@ void Universe::setSystemDataForGalaxy(
       int i;
 
       // The sky is C++: found by its C++ part.
-      for (i = n_entities - 1; i > 0; i--)
+      for (i = static_cast<int>(n_entities - 1); i > 0; i--)
         if (sortedEntities[i] != nullptr)
           if (::SkyEntity* sky = dynamic_cast<::SkyEntity*>(sortedEntities[i]))
             the_sky = sky;
@@ -8560,14 +8634,14 @@ void Universe::setSystemDataForGalaxy(
         the_sky->changeProperty(key, sysInfo);
 
         if (key == "sun_color") {
-          ::OOColor* color = the_sky->getSkyColor();
+          ::oo::Color* color = the_sky->getSkyColor();
           if (the_sun != nullptr) {
             if (the_sun != nullptr) the_sun->setSunColor(color);
             if (the_sun != nullptr) the_sun->getDiffuseComponents(sun_diffuse);
             if (the_sun != nullptr)
               the_sun->getSpecularComponents(sun_specular);
           }
-          for (i = n_entities - 1; i > 0; i--)
+          for (i = static_cast<int>(n_entities - 1); i > 0; i--)
             if (sortedEntities[i])
               if (DustEntity* dust =
                       dynamic_cast<DustEntity*>(sortedEntities[i]))
@@ -8575,7 +8649,7 @@ void Universe::setSystemDataForGalaxy(
                     (color != nullptr)
                         ? color
                               ->blendedColorWithFraction(
-                                  0.5, OOColor::whiteColor().get())
+                                  0.5, oo::Color::whiteColor().get())
                               .get()
                         : nullptr);
         }
@@ -8584,8 +8658,8 @@ void Universe::setSystemDataForGalaxy(
                                       oo::str::hasPrefix(key, "corona_"))) {
       if (the_sun != nullptr) the_sun->changeSunProperty(key, sysInfo);
     } else if (key == "texture") {
-      const std::string* texture =
-          object.getIf<std::string>();  // a texture name (a script string)
+      // a texture name (a script string)
+      const std::string* texture = object.getIf<std::string>();
       if (planet() != nullptr)
         planet()->setUpPlanetFromTexture(
             (texture != nullptr) ? std::optional<std::string>(*texture)
@@ -8598,11 +8672,11 @@ void Universe::setSystemDataForGalaxy(
     } else if (key == "air_color") {
       if (planet() != nullptr)
         planet()->setAirColor(
-            OOColor::brightColorWithDescription(object).get());
+            oo::Color::brightColorWithDescription(object).get());
     } else if (key == "illumination_color") {
       if (planet() != nullptr)
         planet()->setIlluminationColor(
-            OOColor::colorWithDescription(object).get());
+            oo::Color::colorWithDescription(object).get());
     } else if (key == "air_color_mix_ratio") {
       if (planet() != nullptr)
         planet()->setAirColorMixRatio(sysInfo.get<float>(key));
@@ -8620,8 +8694,8 @@ void Universe::setSystemDataForGalaxy(
   sysdataLocked = false;
 }
 
-oo::PList Universe::generateSystemDataForGalaxy(OOGalaxyID gnum,
-                                                OOSystemID pnum) {
+oo::PList Universe::generateSystemDataForGalaxy(oo::GalaxyID gnum,
+                                                oo::SystemID pnum) {
   const std::optional<std::string> systemKey =
       keyForPlanetOverridesForSystem(pnum, gnum);
   return (systemManager != nullptr
@@ -8630,8 +8704,8 @@ oo::PList Universe::generateSystemDataForGalaxy(OOGalaxyID gnum,
 }
 
 // Byte order of the key (was the dictionary's -allKeys, hash order).
-std::vector<std::string> Universe::systemDataKeysForGalaxy(OOGalaxyID gnum,
-                                                           OOSystemID pnum) {
+std::vector<std::string> Universe::systemDataKeysForGalaxy(oo::GalaxyID gnum,
+                                                           oo::SystemID pnum) {
   std::vector<std::string> keys;
   const oo::PList systemData = generateSystemDataForGalaxy(gnum, pnum);
   if (const oo::PList::Dict* entries = systemData.getIf<oo::PList::Dict>()) {
@@ -8641,24 +8715,24 @@ std::vector<std::string> Universe::systemDataKeysForGalaxy(OOGalaxyID gnum,
 }
 
 /* Only called from OOJSSystemInfo. */
-oo::PList Universe::systemDataForGalaxy(OOGalaxyID gnum, OOSystemID pnum,
+oo::PList Universe::systemDataForGalaxy(oo::GalaxyID gnum, oo::SystemID pnum,
                                         const std::string& key) {
   return (systemManager != nullptr ? systemManager->getProperty(key, pnum, gnum)
                                    : oo::PList());
 }
 
-std::optional<std::string> Universe::getSystemName(OOSystemID sys) {
+std::optional<std::string> Universe::getSystemName(oo::SystemID sys) {
   return getSystemName(sys, galaxyID);
 }
 
-std::optional<std::string> Universe::getSystemName(OOSystemID sys,
-                                                   OOGalaxyID gnum) {
+std::optional<std::string> Universe::getSystemName(oo::SystemID sys,
+                                                   oo::GalaxyID gnum) {
   return SystemPropertyString(
       (systemManager != nullptr ? systemManager->getProperty("name", sys, gnum)
                                 : oo::PList()));
 }
 
-OOGovernmentID Universe::getSystemGovernment(OOSystemID sys) {
+oo::GovernmentID Universe::getSystemGovernment(oo::SystemID sys) {
   // -unsignedCharValue of the number (nil, where there is none, gave 0)
   return static_cast<unsigned char>(
       (systemManager != nullptr
@@ -8667,11 +8741,11 @@ OOGovernmentID Universe::getSystemGovernment(OOSystemID sys) {
           .int64Value());
 }
 
-std::optional<std::string> Universe::getSystemInhabitants(OOSystemID sys) {
+std::optional<std::string> Universe::getSystemInhabitants(oo::SystemID sys) {
   return getSystemInhabitants(sys, true);
 }
 
-std::optional<std::string> Universe::getSystemInhabitants(OOSystemID sys,
+std::optional<std::string> Universe::getSystemInhabitants(oo::SystemID sys,
                                                           bool plural) {
   std::optional<std::string> ret;
   if (!plural) {
@@ -8681,8 +8755,8 @@ std::optional<std::string> Universe::getSystemInhabitants(OOSystemID sys,
                                           galaxyID)
              : oo::PList()));
   }
-  if (ret.has_value())  // the singular form might be absent.
-  {
+  if (ret.has_value()) {
+    // the singular form might be absent.
     return ret;
   } else {
     return SystemPropertyString(
@@ -8693,26 +8767,26 @@ std::optional<std::string> Universe::getSystemInhabitants(OOSystemID sys,
   }
 }
 
-NSPoint Universe::coordinatesForSystem(OOSystemID s) {
+NSPoint Universe::coordinatesForSystem(oo::SystemID s) {
   return (systemManager != nullptr
               ? systemManager->getCoordinatesForSystem(s, galaxyID)
               : NSMakePoint(0, 0));
 }
 
-OOSystemID Universe::findSystemFromName(const std::string& sysName) {
+oo::SystemID Universe::findSystemFromName(const std::string& sysName) {
   const std::string match = oo::str::lowercase(sysName);
   int i;
   for (i = 0; i < 256; i++) {
     // a missing name matched nothing
     if (system_names[i].has_value() &&
         oo::str::lowercase(*system_names[i]) == match) {
-      return i;
+      return static_cast<oo::SystemID>(i);
     }
   }
   return -1;  // no match found!
 }
 
-OOSystemID Universe::findSystemAtCoords(NSPoint coords, OOGalaxyID g) {
+oo::SystemID Universe::findSystemAtCoords(NSPoint coords, oo::GalaxyID g) {
   OO_LOG("deprecated.function", "{}", "findSystemAtCoords");
   return findSystemNumberAtCoords(coords, g, true);
 }
@@ -8725,23 +8799,23 @@ namespace {
 class RouteElement : public oo::Object {
  public:
   static std::shared_ptr<RouteElement> elementWithLocation(
-      OOSystemID location, OOSystemID parent, double cost, double distance,
+      oo::SystemID location, oo::SystemID parent, double cost, double distance,
       double time, int jumps);
-  OOSystemID parent();
-  OOSystemID location();
+  oo::SystemID parent();
+  oo::SystemID location();
   double cost();
   double distance();
   double time();
   int jumps();
 
  private:
-  OOSystemID _location = 0, _parent = 0;
+  oo::SystemID _location = 0, _parent = 0;
   double _cost = 0, _distance = 0, _time = 0;
   int _jumps = 0;
 };
 
 std::shared_ptr<RouteElement> RouteElement::elementWithLocation(
-    OOSystemID location, OOSystemID parent, double cost, double distance,
+    oo::SystemID location, oo::SystemID parent, double cost, double distance,
     double time, int jumps) {
   std::shared_ptr<RouteElement> r = oo::makeShared<RouteElement>();
 
@@ -8755,11 +8829,16 @@ std::shared_ptr<RouteElement> RouteElement::elementWithLocation(
   return r;
 }
 
-OOSystemID RouteElement::parent() { return _parent; }
-OOSystemID RouteElement::location() { return _location; }
+oo::SystemID RouteElement::parent() { return _parent; }
+
+oo::SystemID RouteElement::location() { return _location; }
+
 double RouteElement::cost() { return _cost; }
+
 double RouteElement::distance() { return _distance; }
+
 double RouteElement::time() { return _time; }
+
 int RouteElement::jumps() { return _jumps; }
 
 }  // namespace
@@ -8770,34 +8849,33 @@ int RouteElement::jumps() { return _jumps; }
 oo::PList Universe::nearbyDestinationsWithinRange(double range) {
   oo::PList::Array result;
 
-  range =
-      OOClamp_0_max_d(range, MAX_JUMP_RANGE);  // limit to systems within 7LY
+  // limit to systems within 7LY
+  range = oo::Clamp_0_max_d(range, MAX_JUMP_RANGE);
   NSPoint here =
       (PLAYER != nullptr ? PLAYER->getGalaxy_coordinates() : NSPoint{});
 
-  for (unsigned short i = 0; i < 256; i++) {
-    NSPoint there = coordinatesForSystem(i);
-    double dist =
-        distanceBetweenPlanetPositions(here.x, here.y, there.x, there.y);
-    if (dist <= range &&
-        (i != systemID ||
-         inInterstellarSpace()))  // if we are in interstellar space, it's OK to
-                                  // include the system we (mis)jumped from
-    {
+  for (std::uint16_t i = 0; i < 256; i++) {
+    NSPoint there = coordinatesForSystem(static_cast<oo::SystemID>(i));
+    double dist = distanceBetweenPlanetPositions(
+        static_cast<int>(here.x), static_cast<int>(here.y),
+        static_cast<int>(there.x), static_cast<int>(there.y));
+    if (dist <= range && (i != systemID || inInterstellarSpace())) {
+      // if we are in interstellar space, it's OK to
+      // include the system we (mis)jumped from
       // the number kinds it held: a double, a signed integer
       result.push_back(oo::PList(oo::PList::Dict{
           {"distance", oo::PList(dist)},
           {"sysID", oo::PList::signedInteger(i)},
-          {"nova", oo::PList(generateSystemData(i).get<std::string>(
-                       "sun_gone_nova", "0"))}}));
+          {"nova", oo::PList(generateSystemData(static_cast<oo::SystemID>(i))
+                                 .get<std::string>("sun_gone_nova", "0"))}}));
     }
   }
 
   return oo::PList(std::move(result));
 }
 
-OOSystemID Universe::findNeighbouringSystemToCoords(NSPoint coords,
-                                                    OOGalaxyID g) {
+oo::SystemID Universe::findNeighbouringSystemToCoords(NSPoint coords,
+                                                      oo::GalaxyID g) {
   double distance;
   int n, i, j;
   double min_dist = 10000.0;
@@ -8805,21 +8883,24 @@ OOSystemID Universe::findNeighbouringSystemToCoords(NSPoint coords,
   // make list of connected systems
   bool connected[256];
   for (i = 0; i < 256; i++) connected[i] = false;
-  connected[0] =
-      true;  // system zero is always connected (true for galaxies 0..7)
-  for (n = 0; n < 3; n++)  // repeat three times for surety
-  {
-    for (i = 0; i < 256; i++)  // flood fill out from system zero
-    {
-      NSPoint ipos = (systemManager != nullptr
-                          ? systemManager->getCoordinatesForSystem(i, g)
-                          : NSMakePoint(0, 0));
+  // system zero is always connected (true for galaxies 0..7)
+  connected[0] = true;
+  for (n = 0; n < 3; n++) {
+    // repeat three times for surety
+    for (i = 0; i < 256; i++) {
+      // flood fill out from system zero
+      NSPoint ipos =
+          (systemManager != nullptr ? systemManager->getCoordinatesForSystem(
+                                          static_cast<oo::SystemID>(i), g)
+                                    : NSMakePoint(0, 0));
       for (j = 0; j < 256; j++) {
-        NSPoint jpos = (systemManager != nullptr
-                            ? systemManager->getCoordinatesForSystem(j, g)
-                            : NSMakePoint(0, 0));
-        double dist =
-            distanceBetweenPlanetPositions(ipos.x, ipos.y, jpos.x, jpos.y);
+        NSPoint jpos =
+            (systemManager != nullptr ? systemManager->getCoordinatesForSystem(
+                                            static_cast<oo::SystemID>(j), g)
+                                      : NSMakePoint(0, 0));
+        double dist = distanceBetweenPlanetPositions(
+            static_cast<int>(ipos.x), static_cast<int>(ipos.y),
+            static_cast<int>(jpos.x), static_cast<int>(jpos.y));
         if (dist <= MAX_JUMP_RANGE) {
           connected[j] |= connected[i];
           connected[i] |= connected[j];
@@ -8827,16 +8908,18 @@ OOSystemID Universe::findNeighbouringSystemToCoords(NSPoint coords,
       }
     }
   }
-  OOSystemID system = 0;
+  oo::SystemID system = 0;
   for (i = 0; i < 256; i++) {
     NSPoint ipos =
-        (systemManager != nullptr ? systemManager->getCoordinatesForSystem(i, g)
+        (systemManager != nullptr ? systemManager->getCoordinatesForSystem(
+                                        static_cast<oo::SystemID>(i), g)
                                   : NSMakePoint(0, 0));
     distance = distanceBetweenPlanetPositions(
-        static_cast<int>(coords.x), static_cast<int>(coords.y), ipos.x, ipos.y);
+        static_cast<int>(coords.x), static_cast<int>(coords.y),
+        static_cast<int>(ipos.x), static_cast<int>(ipos.y));
     if ((connected[i]) && (distance < min_dist) && (distance != 0.0)) {
       min_dist = distance;
-      system = i;
+      system = static_cast<oo::SystemID>(i);
     }
   }
 
@@ -8845,7 +8928,8 @@ OOSystemID Universe::findNeighbouringSystemToCoords(NSPoint coords,
 
 /* This differs from the above function in that it can return a system
  * exactly at the specified coordinates */
-OOSystemID Universe::findConnectedSystemAtCoords(NSPoint coords, OOGalaxyID g) {
+oo::SystemID Universe::findConnectedSystemAtCoords(NSPoint coords,
+                                                   oo::GalaxyID g) {
   double distance;
   int n, i, j;
   double min_dist = 10000.0;
@@ -8853,21 +8937,24 @@ OOSystemID Universe::findConnectedSystemAtCoords(NSPoint coords, OOGalaxyID g) {
   // make list of connected systems
   bool connected[256];
   for (i = 0; i < 256; i++) connected[i] = false;
-  connected[0] =
-      true;  // system zero is always connected (true for galaxies 0..7)
-  for (n = 0; n < 3; n++)  // repeat three times for surety
-  {
-    for (i = 0; i < 256; i++)  // flood fill out from system zero
-    {
-      NSPoint ipos = (systemManager != nullptr
-                          ? systemManager->getCoordinatesForSystem(i, g)
-                          : NSMakePoint(0, 0));
+  // system zero is always connected (true for galaxies 0..7)
+  connected[0] = true;
+  for (n = 0; n < 3; n++) {
+    // repeat three times for surety
+    for (i = 0; i < 256; i++) {
+      // flood fill out from system zero
+      NSPoint ipos =
+          (systemManager != nullptr ? systemManager->getCoordinatesForSystem(
+                                          static_cast<oo::SystemID>(i), g)
+                                    : NSMakePoint(0, 0));
       for (j = 0; j < 256; j++) {
-        NSPoint jpos = (systemManager != nullptr
-                            ? systemManager->getCoordinatesForSystem(j, g)
-                            : NSMakePoint(0, 0));
-        double dist =
-            distanceBetweenPlanetPositions(ipos.x, ipos.y, jpos.x, jpos.y);
+        NSPoint jpos =
+            (systemManager != nullptr ? systemManager->getCoordinatesForSystem(
+                                            static_cast<oo::SystemID>(j), g)
+                                      : NSMakePoint(0, 0));
+        double dist = distanceBetweenPlanetPositions(
+            static_cast<int>(ipos.x), static_cast<int>(ipos.y),
+            static_cast<int>(jpos.x), static_cast<int>(jpos.y));
         if (dist <= MAX_JUMP_RANGE) {
           connected[j] |= connected[i];
           connected[i] |= connected[j];
@@ -8875,33 +8962,35 @@ OOSystemID Universe::findConnectedSystemAtCoords(NSPoint coords, OOGalaxyID g) {
       }
     }
   }
-  OOSystemID system = 0;
+  oo::SystemID system = 0;
   for (i = 0; i < 256; i++) {
     NSPoint ipos =
-        (systemManager != nullptr ? systemManager->getCoordinatesForSystem(i, g)
+        (systemManager != nullptr ? systemManager->getCoordinatesForSystem(
+                                        static_cast<oo::SystemID>(i), g)
                                   : NSMakePoint(0, 0));
     distance = distanceBetweenPlanetPositions(
-        static_cast<int>(coords.x), static_cast<int>(coords.y), ipos.x, ipos.y);
+        static_cast<int>(coords.x), static_cast<int>(coords.y),
+        static_cast<int>(ipos.x), static_cast<int>(ipos.y));
     if ((connected[i]) && (distance < min_dist)) {
       min_dist = distance;
-      system = i;
+      system = static_cast<oo::SystemID>(i);
     }
   }
 
   return system;
 }
 
-OOSystemID Universe::findSystemNumberAtCoords(NSPoint coords, OOGalaxyID g,
-                                              bool hidden) {
+oo::SystemID Universe::findSystemNumberAtCoords(NSPoint coords, oo::GalaxyID g,
+                                                bool hidden) {
   /*
           NOTE: this previously used oo::kNotFound as the default value, but
           returned an int, which would truncate on 64-bit systems. I assume
           no-one was using it in a context where the default value was returned.
           -- Ahruman 2012-08-25
   */
-  OOSystemID system = kOOMinimumSystemID;
+  oo::SystemID system = oo::kMinimumSystemID;
   unsigned distance, dx, dy;
-  OOSystemID i;
+  oo::SystemID i;
   unsigned min_dist = 10000;
 
   for (i = 0; i < 256; i++) {
@@ -8920,8 +9009,8 @@ OOSystemID Universe::findSystemNumberAtCoords(NSPoint coords, OOGalaxyID g,
     NSPoint ipos =
         (systemManager != nullptr ? systemManager->getCoordinatesForSystem(i, g)
                                   : NSMakePoint(0, 0));
-    dx = ABS(coords.x - ipos.x);
-    dy = ABS(coords.y - ipos.y);
+    dx = static_cast<unsigned int>(std::abs(coords.x - ipos.x));
+    dy = static_cast<unsigned int>(std::abs(coords.y - ipos.y));
 
     if (dx > dy)
       distance = (dx + dx + dy) / 2;
@@ -8935,10 +9024,9 @@ OOSystemID Universe::findSystemNumberAtCoords(NSPoint coords, OOGalaxyID g,
     // with coincident systems choose only if ABOVE
     if ((distance == min_dist) && (coords.y > ipos.y)) {
       system = i;
-    }
-    // or if EQUAL but already selected
-    else if ((distance == min_dist) && (coords.y == ipos.y) &&
-             (i == (PLAYER != nullptr ? PLAYER->targetSystemID() : 0))) {
+    } else if ((distance == min_dist) && (coords.y == ipos.y) &&
+               (i == (PLAYER != nullptr ? PLAYER->targetSystemID() : 0))) {
+      // or if EQUAL but already selected
       system = i;
     }
   }
@@ -8965,7 +9053,8 @@ NSPoint Universe::findSystemCoordinatesWithPrefix(const std::string& p_fix,
       /* Only used in player-based search routines */
       const oo::PList systemInfo =
           (systemManager != nullptr
-               ? systemManager->getPropertiesForSystem(i, galaxyID)
+               ? systemManager->getPropertiesForSystem(
+                     static_cast<oo::SystemID>(i), galaxyID)
                : oo::PList());
       std::ptrdiff_t concealment =
           systemInfo.get<int>("concealment", OO_SYSTEMCONCEALMENT_NONE);
@@ -8976,10 +9065,10 @@ NSPoint Universe::findSystemCoordinatesWithPrefix(const std::string& p_fix,
 
       system_found[i] = true;
       if (result < 0) {
-        system_coords =
-            (systemManager != nullptr
-                 ? systemManager->getCoordinatesForSystem(i, galaxyID)
-                 : NSMakePoint(0, 0));
+        system_coords = (systemManager != nullptr
+                             ? systemManager->getCoordinatesForSystem(
+                                   static_cast<oo::SystemID>(i), galaxyID)
+                             : NSMakePoint(0, 0));
         result = i;
       }
     }
@@ -8989,12 +9078,12 @@ NSPoint Universe::findSystemCoordinatesWithPrefix(const std::string& p_fix,
 
 bool* Universe::systemsFound() { return system_found; }
 
-std::optional<std::string> Universe::systemNameIndex(OOSystemID index) {
+std::optional<std::string> Universe::systemNameIndex(oo::SystemID index) {
   return system_names[index & 255];
 }
 
-oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal,
-                                    OORouteType optimizeBy) {
+oo::PList Universe::routeFromSystem(oo::SystemID start, oo::SystemID goal,
+                                    oo::RouteType optimizeBy) {
   /*
    time_cost = distance * distance
    jump_cost = jumps * max_total_distance + distance = max_total_tistance +
@@ -9012,8 +9101,8 @@ oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal,
 #ifdef CACHE_ROUTE_FROM_SYSTEM_RESULTS
 
   static oo::PList c_route;
-  static OOSystemID c_start, c_goal;
-  static OORouteType c_optimizeBy;
+  static oo::SystemID c_start, c_goal;
+  static oo::RouteType c_optimizeBy;
 
   if (!c_route.isNull() && c_start == start && c_goal == goal &&
       c_optimizeBy == optimizeBy) {
@@ -9026,13 +9115,13 @@ oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal,
 
   if (start > 255 || goal > 255) return oo::PList();
 
-  std::vector<OOSystemID> neighbours[256];
-  bool concealed[256];
+  std::vector<oo::SystemID> neighbours[256];
+  std::array<bool, 256> concealed;
   for (i = 0; i < 256; i++) {
     const oo::PList systemInfo =
-        (systemManager != nullptr
-             ? systemManager->getPropertiesForSystem(i, galaxyID)
-             : oo::PList());
+        (systemManager != nullptr ? systemManager->getPropertiesForSystem(
+                                        static_cast<oo::SystemID>(i), galaxyID)
+                                  : oo::PList());
     std::ptrdiff_t concealment =
         systemInfo.get<int>("concealment", OO_SYSTEMCONCEALMENT_NONE);
     if (concealment >= OO_SYSTEMCONCEALMENT_NOTHING) {
@@ -9040,7 +9129,7 @@ oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal,
       neighbours[i].clear();
       concealed[i] = true;
     } else {
-      neighbours[i] = neighboursToSystem(i);
+      neighbours[i] = neighboursToSystem(static_cast<oo::SystemID>(i));
       concealed[i] = false;
     }
   }
@@ -9049,7 +9138,7 @@ oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal,
       cheapest[256];  // keeps each element, as the autorelease pool did
 
   double maxCost =
-      optimizeBy == OORouteType::kTime ? 256 * (7 * 7) : 256 * (7 * 256 + 7);
+      optimizeBy == oo::RouteType::kTime ? 256 * (7 * 7) : 256 * (7 * 256 + 7);
 
   std::vector<std::shared_ptr<::RouteElement>> curr;
   curr.reserve(256);
@@ -9061,14 +9150,14 @@ oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal,
   while (curr.size() != 0) {
     for (i = 0; i < curr.size(); i++) {
       ::RouteElement* elemI = curr[i].get();
-      const std::vector<OOSystemID>& ns = neighbours[elemI->location()];
+      const std::vector<oo::SystemID>& ns = neighbours[elemI->location()];
       for (j = 0; j < ns.size(); j++) {
         ::RouteElement* ce = cheapest[elemI->location()].get();
-        OOSystemID n = ns[j];
-        if (concealed[n]) {
+        oo::SystemID n = ns[j];
+        if (concealed[static_cast<std::size_t>(n)]) {
           continue;
         }
-        OOSystemID c = ce->location();
+        oo::SystemID c = ce->location();
 
         NSPoint cpos =
             (systemManager != nullptr
@@ -9079,13 +9168,14 @@ oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal,
                  ? systemManager->getCoordinatesForSystem(n, galaxyID)
                  : NSMakePoint(0, 0));
 
-        double lastDistance =
-            distanceBetweenPlanetPositions(npos.x, npos.y, cpos.x, cpos.y);
+        double lastDistance = distanceBetweenPlanetPositions(
+            static_cast<int>(npos.x), static_cast<int>(npos.y),
+            static_cast<int>(cpos.x), static_cast<int>(cpos.y));
         double lastTime = lastDistance * lastDistance;
 
         double distance = ce->distance() + lastDistance;
         double time = ce->time() + lastTime;
-        double cost = ce->cost() + (optimizeBy == OORouteType::kTime
+        double cost = ce->cost() + (optimizeBy == oo::RouteType::kTime
                                         ? lastTime
                                         : 7 * 256 + lastDistance);
         int jumps = ce->jumps() + 1;
@@ -9136,14 +9226,14 @@ oo::PList Universe::routeFromSystem(OOSystemID start, OOSystemID goal,
 #endif
 }
 
-std::vector<OOSystemID> Universe::neighboursToSystem(OOSystemID s) {
+std::vector<oo::SystemID> Universe::neighboursToSystem(oo::SystemID s) {
   if (s == systemID && closeSystems.has_value()) {
     return *closeSystems;
   }
-  std::vector<OOSystemID> neighbours =
+  std::vector<oo::SystemID> neighbours =
       (systemManager != nullptr
            ? systemManager->getNeighbourIDsForSystem(s, galaxyID)
-           : std::vector<OOSystemID>());
+           : std::vector<oo::SystemID>());
 
   if (s == systemID) {
     closeSystems = neighbours;
@@ -9180,7 +9270,7 @@ std::vector<OOSystemID> Universe::neighboursToSystem(OOSystemID s) {
         http://www.aegidian.org/bb/viewtopic.php?f=3&t=12109
         -- Ahruman 2012-06-29
 */
-void Universe::preloadPlanetTexturesForSystem(OOSystemID /*s*/) {
+void Universe::preloadPlanetTexturesForSystem(oo::SystemID /*s*/) {
   // Disabled; see above.
 }
 
@@ -9192,7 +9282,7 @@ oo::PList Universe::getEquipmentDataOutfitting() {
   return equipmentDataOutfitting;
 }
 
-::OOCommodityMarket* Universe::getCommodityMarket() {
+::oo::CommodityMarket* Universe::getCommodityMarket() {
   return commodityMarket.get();
 }
 
@@ -9201,22 +9291,22 @@ std::optional<std::string> Universe::timeDescription(double interval) {
   std::string result;
 
   if (r_time > 86400) {
-    int days = floor(r_time / 86400);
+    int days = static_cast<int>(floor(r_time / 86400));
     r_time -= 86400 * days;
     result = std::format("{} {} day{}", result, days, (days > 1) ? "s" : "");
   }
   if (r_time > 3600) {
-    int hours = floor(r_time / 3600);
+    int hours = static_cast<int>(floor(r_time / 3600));
     r_time -= 3600 * hours;
     result = std::format("{} {} hour{}", result, hours, (hours > 1) ? "s" : "");
   }
   if (r_time > 60) {
-    int mins = floor(r_time / 60);
+    int mins = static_cast<int>(floor(r_time / 60));
     r_time -= 60 * mins;
     result = std::format("{} {} minute{}", result, mins, (mins > 1) ? "s" : "");
   }
   if (r_time > 0) {
-    int secs = floor(r_time);
+    int secs = static_cast<int>(floor(r_time));
     result = std::format("{} {} second{}", result, secs, (secs > 1) ? "s" : "");
   }
   return oo::str::trim(result, oo::str::CharacterSet::whitespace());
@@ -9229,37 +9319,37 @@ std::optional<std::string> Universe::shortTimeDescription(double interval) {
   std::string result;
   int parts = 0;
 
-  if (interval <= 0.0) return OOLookUpDescriptionPRIV("contracts-no-time");
+  if (interval <= 0.0) return oo::LookUpDescriptionPRIV("contracts-no-time");
 
   if (r_time > 86400) {
-    int days = floor(r_time / 86400);
+    int days = static_cast<int>(floor(r_time / 86400));
     r_time -= 86400 * days;
-    result =
-        std::format("{} {} {}", result, days,
-                    OOLookUpPluralDescriptionPRIV("contracts-day-word", days));
+    result = std::format(
+        "{} {} {}", result, days,
+        oo::LookUpPluralDescriptionPRIV("contracts-day-word", days));
     parts++;
   }
   if (r_time > 3600) {
-    int hours = floor(r_time / 3600);
+    int hours = static_cast<int>(floor(r_time / 3600));
     r_time -= 3600 * hours;
     result = std::format(
         "{} {} {}", result, hours,
-        OOLookUpPluralDescriptionPRIV("contracts-hour-word", hours));
+        oo::LookUpPluralDescriptionPRIV("contracts-hour-word", hours));
     parts++;
   }
   if (parts < 2 && r_time > 60) {
-    int mins = floor(r_time / 60);
+    int mins = static_cast<int>(floor(r_time / 60));
     r_time -= 60 * mins;
     result = std::format(
         "{} {} {}", result, mins,
-        OOLookUpPluralDescriptionPRIV("contracts-minute-word", mins));
+        oo::LookUpPluralDescriptionPRIV("contracts-minute-word", mins));
     parts++;
   }
   if (parts < 2 && r_time > 0) {
-    int secs = floor(r_time);
+    int secs = static_cast<int>(floor(r_time));
     result = std::format(
         "{} {} {}", result, secs,
-        OOLookUpPluralDescriptionPRIV("contracts-second-word", secs));
+        oo::LookUpPluralDescriptionPRIV("contracts-second-word", secs));
   }
   return oo::str::trim(result, oo::str::CharacterSet::whitespace());
 }
@@ -9305,8 +9395,8 @@ void Universe::loadStationMarkets(const oo::PList& marketData) {
   if (savedMarkets == nullptr) return;
   for (const oo::PList& savedMarket : *savedMarkets) {
     HPVector pos = HPVectorIn(savedMarket, "position", kZeroHPVector);
-    for (const oo::EntityHold& entry : stations())  // a snapshot
-    {
+    for (const oo::EntityHold& entry : stations()) {
+      // a snapshot
       ::StationEntity* station = oo::ToStation(entry.get());
       // must be deterministic and secondary
       if ((station != nullptr ? station->getAllowsSaving() : false) &&
@@ -9330,17 +9420,17 @@ void Universe::loadStationMarkets(const oo::PList& marketData) {
 oo::PList Universe::getStationMarkets() {
   oo::PList::Array markets;
 
-  ::OOCommodityMarket* stationMarket = nullptr;
+  ::oo::CommodityMarket* stationMarket = nullptr;
 
-  for (const oo::EntityHold& entry : stations())  // a snapshot
-  {
+  for (const oo::EntityHold& entry : stations()) {
+    // a snapshot
     ::StationEntity* station = oo::ToStation(entry.get());
     // must be deterministic and secondary
     if ((station != nullptr ? station->getAllowsSaving() : false) &&
         station != (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr)) {
       stationMarket =
           (station != nullptr ? station->getLocalMarket()
-                              : static_cast<OOCommodityMarket*>(nullptr));
+                              : static_cast<oo::CommodityMarket*>(nullptr));
       if (stationMarket != nullptr) {
         const HPVector position =
             (station != nullptr ? station->getPosition() : HPVector{});
@@ -9359,25 +9449,28 @@ oo::PList Universe::getStationMarkets() {
 
 // Ships for sale (shipsForSaleForSystem:withTL:atTime:).
 
-oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
-                                          OOTimeAbsolute current_time) {
+oo::PList Universe::shipsForSaleForSystem(oo::SystemID s,
+                                          oo::TechLevelID specialTL,
+                                          oo::TimeAbsolute current_time) {
   RANROTSeed saved_seed = RANROTGetFullSeed();
   Random_Seed ship_seed = marketSeed();
 
   std::map<std::string, oo::PList> resultDictionary;  // by ship ID
 
-  float tech_price_boost = (ship_seed.a + ship_seed.b) / 256.0;
+  float tech_price_boost =
+      static_cast<float>((ship_seed.a + ship_seed.b) / 256.0);
   unsigned i;
   ::PlayerEntity* player = PLAYER;
-  ::OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+  ::oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   RANROTSeed personalitySeed = RanrotSeedFromRandomSeed(ship_seed);
 
   for (i = 0; i < 256; i++) {
-    long long reference_time = 0x1000000 * floor(current_time / 0x1000000);
+    std::int64_t reference_time =
+        static_cast<std::int64_t>(0x1000000 * floor(current_time / 0x1000000));
 
-    long long c_time =
+    std::int64_t c_time =
         ship_seed.a * 0x10000 + ship_seed.b * 0x100 + ship_seed.c;
-    double ship_sold_time = reference_time + c_time;
+    double ship_sold_time = static_cast<double>(reference_time + c_time);
 
     if (ship_sold_time < 0) ship_sold_time += 0x1000000;  // wraparound
 
@@ -9401,9 +9494,8 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
           OptionalStringIn(dict, "condition_script");
       if (condition_script.has_value()) {
         ::OOScript* condScript = getConditionScript(*condition_script);
-        if (condScript !=
-            nullptr)  // should always be non-nil, but just in case
-        {
+        if (condScript != nullptr) {
+          // should always be non-nil, but just in case
           JSContext* context = OOJSAcquireContext();
           bool OK;
           bool allow_purchase = false;
@@ -9412,8 +9504,7 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
 
           OK = (condScript != nullptr
                     ? condScript->callMethod(OOJSID("allowOfferShip"), context,
-                                             args, sizeof args / sizeof *args,
-                                             &result)
+                                             args, std::size(args), &result)
                     : false);
 
           if (OK) allow_purchase = OOJSValueToBOOL(context, result);
@@ -9433,25 +9524,24 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
     }
 
     const oo::PList systemInfo = generateSystemData(s);
-    OOTechLevelID techlevel;
+    oo::TechLevelID techlevel;
     if (specialTL != oo::kNotFound) {
       // if we are passed a tech level use that
       techlevel = specialTL;
     } else {
       // otherwise use default for system
-      techlevel = systemInfo.get<unsigned int>(std::string(KEY_TECHLEVEL));
+      techlevel = systemInfo.get<unsigned int>(KEY_TECHLEVEL);
     }
     unsigned ship_index =
         (ship_seed.d * 0x100 + ship_seed.e) % keysForShips.size();
     const std::string ship_key = keysForShips[ship_index];
     const oo::PList ship_info = registry->shipyardInfoForKey(ship_key);
-    OOTechLevelID ship_techlevel =
-        ship_info.get<int>(std::string(KEY_TECHLEVEL));
+    oo::TechLevelID ship_techlevel =
+        static_cast<oo::TechLevelID>(ship_info.get<int>(KEY_TECHLEVEL));
 
-    double chance =
-        1.0 -
-        pow(1.0 - ship_info.get<double>(std::string(KEY_CHANCE)),
-            MAX(static_cast<OOTechLevelID>(1), techlevel - ship_techlevel));
+    double chance = 1.0 - pow(1.0 - ship_info.get<double>(KEY_CHANCE),
+                              std::max(static_cast<oo::TechLevelID>(1),
+                                       techlevel - ship_techlevel));
 
     // seed random number generator
     int superRand1 = ship_seed.a * 0x10000 + ship_seed.c * 0x100 + ship_seed.e;
@@ -9460,7 +9550,7 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
     ranrot_srand(superRand2);
 
     const oo::PList shipBaseDict =
-        OOShipRegistry::sharedRegistry()->shipInfoForKey(ship_key);
+        oo::ShipRegistry::sharedRegistry()->shipInfoForKey(ship_key);
 
     if ((days_until_sale > 0.0) && (days_until_sale < 30.0) &&
         (ship_techlevel <= techlevel) && (randf() < chance) &&
@@ -9470,16 +9560,14 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
       std::optional<std::string> shipName =
           OptionalStringIn(shipDict, "display_name");
       if (!shipName.has_value())
-        shipName = OptionalStringIn(shipDict, std::string(KEY_NAME));
-      OOCreditsQuantity price =
-          ship_info.get<unsigned int>(std::string(KEY_PRICE));
-      OOCreditsQuantity base_price = price;
+        shipName = OptionalStringIn(shipDict, KEY_NAME);
+      oo::CreditsQuantity price = ship_info.get<unsigned int>(KEY_PRICE);
+      oo::CreditsQuantity base_price = price;
       const oo::PList* standardEquipment =
-          ship_info.get<oo::PList::Dict>(std::string(KEY_STANDARD_EQUIPMENT));
+          ship_info.get<oo::PList::Dict>(KEY_STANDARD_EQUIPMENT);
       const oo::PList* standardExtras =
           (standardEquipment != nullptr)
-              ? standardEquipment->get<oo::PList::Array>(
-                    std::string(KEY_EQUIPMENT_EXTRAS))
+              ? standardEquipment->get<oo::PList::Array>(KEY_EQUIPMENT_EXTRAS)
               : nullptr;
       oo::PList::Array extras = (standardExtras != nullptr)
                                     ? *standardExtras->getIf<oo::PList::Array>()
@@ -9487,22 +9575,21 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
       std::optional<std::string> fwdWeaponString =
           (standardEquipment != nullptr)
               ? OptionalStringIn(*standardEquipment,
-                                 std::string(KEY_EQUIPMENT_FORWARD_WEAPON))
+                                 KEY_EQUIPMENT_FORWARD_WEAPON)
               : std::nullopt;
       std::optional<std::string> aftWeaponString =
           (standardEquipment != nullptr)
-              ? OptionalStringIn(*standardEquipment,
-                                 std::string(KEY_EQUIPMENT_AFT_WEAPON))
+              ? OptionalStringIn(*standardEquipment, KEY_EQUIPMENT_AFT_WEAPON)
               : std::nullopt;
 
       const oo::PList* optionalEquipment =
-          ship_info.get<oo::PList::Array>(std::string(KEY_OPTIONAL_EQUIPMENT));
+          ship_info.get<oo::PList::Array>(KEY_OPTIONAL_EQUIPMENT);
       std::vector<std::optional<std::string>> options;
       if (optionalEquipment != nullptr) {
         for (std::size_t k = 0; k < optionalEquipment->count(); k++)
           options.push_back(OptionalStringAt(*optionalEquipment, k));
       }
-      OOCargoQuantity maxCargo = shipDict.get<unsigned int>("max_cargo");
+      oo::CargoQuantity maxCargo = shipDict.get<unsigned int>("max_cargo");
 
       // more info for potential purchasers - how to reveal this I'm not yet
       // sure... std::optional<std::string> brochure_desc = [self
@@ -9512,23 +9599,21 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
 
       shortShipDescription += TextOrNull(shipName) + ":";
 
-      OOWeaponFacingSet availableFacings =
-          ship_info.get<unsigned int>(std::string(KEY_WEAPON_FACINGS),
-                                      kOOValidWeaponFacings) &
-          kOOValidWeaponFacings;
+      oo::WeaponFacingSet availableFacings =
+          ship_info.get<unsigned int>(KEY_WEAPON_FACINGS,
+                                      oo::kValidWeaponFacings) &
+          oo::kValidWeaponFacings;
 
-      OOWeaponType fwdWeapon = OOWeaponTypeFromEquipmentIdentifierSloppy(
+      oo::WeaponType fwdWeapon = oo::WeaponTypeFromEquipmentIdentifierSloppy(
           fwdWeaponString.value_or(""));
-      OOWeaponType aftWeapon = OOWeaponTypeFromEquipmentIdentifierSloppy(
+      oo::WeaponType aftWeapon = oo::WeaponTypeFromEquipmentIdentifierSloppy(
           aftWeaponString.value_or(""));
       // port and starboard weapons are not modified in the shipyard
       //  apply fwd and aft weapons to the ship
       if (fwdWeapon && fwdWeaponString)
-        SetInDict(shipDict, std::string(KEY_EQUIPMENT_FORWARD_WEAPON),
-                  *fwdWeaponString);
+        SetInDict(shipDict, KEY_EQUIPMENT_FORWARD_WEAPON, *fwdWeaponString);
       if (aftWeapon && aftWeaponString)
-        SetInDict(shipDict, std::string(KEY_EQUIPMENT_AFT_WEAPON),
-                  *aftWeaponString);
+        SetInDict(shipDict, KEY_EQUIPMENT_AFT_WEAPON, *aftWeaponString);
 
       int passengerBerthCount = 0;
       bool customised = false;
@@ -9541,40 +9626,47 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
       // for testing condition scripts
       std::shared_ptr<::ShipEntity> testshipHold =
           ::ProxyPlayerEntity::newProxyObject(ship_key, shipDict);
-      ::ShipEntity* testship =
-          testshipHold.get();  // customise the ship (if chance = 1, then ship
-                               // will get all possible add
+      // customise the ship (if chance = 1, then ship will get all possible add
+      ::ShipEntity* testship = testshipHold.get();
       // ons)
       while ((randf() < chance) && (options.size())) {
-        chance *= chance;  // decrease the chance of a further customisation
-                           // (unless it is 1, which might be a bug)
-        int optionIndex = Ranrot() % options.size();
-        const std::optional<std::string> equipmentKey = options[optionIndex];
-        ::OOEquipmentType* item =
+        // decrease the chance of a further customisation (unless it is 1, which
+        // might be a bug)
+        chance *= chance;
+        int optionIndex = static_cast<int>(Ranrot() % options.size());
+        const std::optional<std::string> equipmentKey =
+            options[static_cast<std::size_t>(optionIndex)];
+        ::oo::EquipmentType* item =
             equipmentKey.has_value()
-                ? OOEquipmentType::equipmentTypeWithIdentifier(*equipmentKey)
+                ? oo::EquipmentType::equipmentTypeWithIdentifier(*equipmentKey)
                       .get()
                 : nullptr;
 
         if (item != nullptr) {
-          OOTechLevelID eqTechLevel = (item != nullptr ? item->techLevel() : 0);
-          OOCreditsQuantity eqPrice = (item != nullptr ? item->price() : 0) /
-                                      10;  // all amounts are x/10 due to being
-                                           // represented in tenths of credits.
+          oo::TechLevelID eqTechLevel =
+              (item != nullptr ? item->techLevel() : 0);
+          // all amounts are x/10 due to being represented in tenths of credits.
+          oo::CreditsQuantity eqPrice =
+              (item != nullptr ? item->price() : 0) / 10;
           std::optional<std::string> eqShortDesc =
               (item != nullptr ? item->name() : std::optional<std::string>());
 
           if ((item != nullptr ? item->techLevel() : 0) > techlevel) {
             // Cap maximum tech level.
-            eqTechLevel = MIN(eqTechLevel, 15U);
+            eqTechLevel =
+                std::min(eqTechLevel, static_cast<oo::TechLevelID>(15));
 
             // Higher tech items are rarer!
-            if (randf() * (eqTechLevel - techlevel) < 1.0) {
+            if (randf() * (static_cast<float>(eqTechLevel - techlevel)) < 1.0) {
               // All included equip has a 10% discount.
-              eqPrice *=
-                  (tech_price_boost + eqTechLevel - techlevel) * 90 / 100;
-            } else
+              eqPrice = static_cast<oo::CreditsQuantity>(
+                  static_cast<float>(eqPrice) *
+                  ((tech_price_boost + static_cast<float>(eqTechLevel) -
+                    static_cast<float>(techlevel)) *
+                   90 / 100));
+            } else {
               break;  // Bar this upgrade.
+            }
           }
 
           if ((item != nullptr ? item->incompatibleEquipment()
@@ -9606,9 +9698,8 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
                                : std::optional<std::string>());
           if (condition_script.has_value()) {
             ::OOScript* condScript = getConditionScript(*condition_script);
-            if (condScript !=
-                nullptr)  // should always be non-nil, but just in case
-            {
+            if (condScript != nullptr) {
+              // should always be non-nil, but just in case
               JSContext* JScontext = OOJSAcquireContext();
               bool OK;
               bool allow_addition = false;
@@ -9619,9 +9710,9 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
                   OOJSValueFromPList(JScontext, oo::PList("newShip"))};
 
               OK = (condScript != nullptr
-                        ? condScript->callMethod(
-                              OOJSID("allowAwardEquipment"), JScontext, args,
-                              sizeof args / sizeof *args, &result)
+                        ? condScript->callMethod(OOJSID("allowAwardEquipment"),
+                                                 JScontext, args,
+                                                 std::size(args), &result)
                         : false);
 
               if (OK) allow_addition = OOJSValueToBOOL(JScontext, result);
@@ -9684,11 +9775,11 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
           }
 
           if (oo::str::hasPrefix(*equipmentKey, "EQ_WEAPON")) {
-            OOWeaponType new_weapon =
-                OOWeaponTypeFromEquipmentIdentifierSloppy(*equipmentKey);
+            oo::WeaponType new_weapon =
+                oo::WeaponTypeFromEquipmentIdentifierSloppy(*equipmentKey);
             // fit best weapon forward
-            if (OOWeaponFacingIsIn(availableFacings,
-                                   OOWeaponFacing::kForward) &&
+            if (oo::WeaponFacingIsIn(availableFacings,
+                                     oo::WeaponFacing::kForward) &&
                 (new_weapon != nullptr ? new_weapon->weaponThreatAssessment()
                                        : 0.0f) >
                     (fwdWeapon != nullptr ? fwdWeapon->weaponThreatAssessment()
@@ -9697,18 +9788,20 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
               // of credit
               price -=
                   (fwdWeaponString ? getEquipmentPriceForKey(*fwdWeaponString)
+                                   // 90% credits
                                    : 0) *
-                  90 / 1000;  // 90% credits
+                  90 / 1000;
               price += eqPrice;
               fwdWeaponString = equipmentKey;
               fwdWeapon = new_weapon;
-              SetInDict(shipDict, std::string(KEY_EQUIPMENT_FORWARD_WEAPON),
+              SetInDict(shipDict, KEY_EQUIPMENT_FORWARD_WEAPON,
                         *fwdWeaponString);
               weaponCustomized = true;
               fwdWeaponDesc = eqShortDesc;
             } else {
               // if less good than current forward, try fitting is to rear
-              if (OOWeaponFacingIsIn(availableFacings, OOWeaponFacing::kAft) &&
+              if (oo::WeaponFacingIsIn(availableFacings,
+                                       oo::WeaponFacing::kAft) &&
                   (isWeaponNone(aftWeapon) ||
                    (new_weapon != nullptr
                         ? new_weapon->weaponThreatAssessment()
@@ -9717,18 +9810,17 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
                                        : 0.0f))) {
                 price -=
                     (aftWeaponString ? getEquipmentPriceForKey(*aftWeaponString)
+                                     // 90% credits
                                      : 0) *
-                    90 / 1000;  // 90% credits
+                    90 / 1000;
                 price += eqPrice;
                 aftWeaponString = equipmentKey;
                 aftWeapon = new_weapon;
-                SetInDict(shipDict, std::string(KEY_EQUIPMENT_AFT_WEAPON),
-                          *aftWeaponString);
+                SetInDict(shipDict, KEY_EQUIPMENT_AFT_WEAPON, *aftWeaponString);
               } else {
                 RemoveOption(options, equipmentKey);  // dont try again
               }
             }
-
           } else {
             if (*equipmentKey == "EQ_PASSENGER_BERTH") {
               if ((maxCargo >= PASSENGER_BERTH_SPACE) && (randf() < chance)) {
@@ -9767,10 +9859,10 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
         std::string npb = (passengerBerthCount > 1)
                               ? std::format("{} ", passengerBerthCount)
                               : std::string();
-        std::string ppb = OOLookUpPluralDescriptionPRIV("passenger-berth",
-                                                        passengerBerthCount);
+        std::string ppb = oo::LookUpPluralDescriptionPRIV("passenger-berth",
+                                                          passengerBerthCount);
         std::string extraPassengerBerthsDescription = oo::str::formatRuntime(
-            OOLookUpDescriptionPRIV("extra-@-@-(passenger-berths)"),
+            oo::LookUpDescriptionPRIV("extra-@-@-(passenger-berths)"),
             {npb, ppb});
         shortShipDescription += ExpandKeyWith(
             shortExtrasKey, "item", oo::PList(extraPassengerBerthsDescription));
@@ -9790,7 +9882,9 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
                           weapon ? oo::PList(*weapon) : oo::PList());
       }
       if (price > base_price) {
-        price = base_price + cunningFee(price - base_price, 0.05);
+        price = static_cast<oo::CreditsQuantity>(
+            static_cast<double>(base_price) +
+            cunningFee(static_cast<double>(price - base_price), 0.05));
       }
 
       shortShipDescription +=
@@ -9814,8 +9908,8 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
       ship_info_dictionary[std::string(SHIPYARD_KEY_PERSONALITY)] =
           oo::PList(personality);
 
-      resultDictionary[shipID] = oo::PList(std::move(
-          ship_info_dictionary));  // should order them fairly randomly
+      // should order them fairly randomly
+      resultDictionary[shipID] = oo::PList(std::move(ship_info_dictionary));
     }
 
     // next contract
@@ -9853,14 +9947,14 @@ oo::PList Universe::shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
 // positions, beacons by code, script events to all ships, the GUIs, FPS and
 // autosave.
 
-OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
+oo::CreditsQuantity Universe::tradeInValueForCommanderDictionary(
     const oo::PList& dict) {
   // get basic information about the craft
-  OOCreditsQuantity base_price = 0ULL;
+  oo::CreditsQuantity base_price = 0ULL;
   std::optional<std::string> ship_desc = OptionalStringIn(dict, "ship_desc");
   const oo::PList shipyard_info =
       ship_desc.has_value()
-          ? OOShipRegistry::sharedRegistry()->shipyardInfoForKey(*ship_desc)
+          ? oo::ShipRegistry::sharedRegistry()->shipyardInfoForKey(*ship_desc)
           : oo::PList();
   // This checks a rare, but possible case. If the ship for which we are trying
   // to calculate a trade in value does not have a shipyard dictionary entry,
@@ -9872,8 +9966,7 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
         "calculation, but does not exist. Setting ship value to 0.",
         ship_desc.value_or("(null)"));
   } else {
-    base_price = shipyard_info.get<unsigned long long>(
-        std::string(SHIPYARD_KEY_PRICE), 0ULL);
+    base_price = shipyard_info.get<std::uint64_t>(SHIPYARD_KEY_PRICE, 0ULL);
   }
 
   if (base_price == 0ULL) return base_price;
@@ -9881,27 +9974,27 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
   // A missing key was priced as nothing ([UNIVERSE
   // getEquipmentPriceForKey:nil]).
   auto priceOf =
-      [](const std::optional<std::string>& key) -> OOCreditsQuantity {
+      [](const std::optional<std::string>& key) -> oo::CreditsQuantity {
     return key.has_value()
                ? (UNIVERSE != nullptr ? UNIVERSE->getEquipmentPriceForKey(*key)
                                       : 0)
                : 0;
   };
 
-  OOCreditsQuantity scrap_value = 351;  // translates to 250 cr.
+  oo::CreditsQuantity scrap_value = 351;  // translates to 250 cr.
 
-  auto weaponTypeForKey =
-      [&dict](std::string_view key) -> OOWeaponType  // nil for a missing key
-  {
+  auto weaponTypeForKey = [&dict](std::string_view key) -> oo::WeaponType {
+    // nil for a missing key
     const std::optional<std::string> identifier = OptionalStringIn(dict, key);
     return identifier.has_value()
-               ? OOEquipmentType::equipmentTypeWithIdentifier(*identifier).get()
+               ? oo::EquipmentType::equipmentTypeWithIdentifier(*identifier)
+                     .get()
                : nullptr;
   };
-  OOWeaponType ship_fwd_weapon = weaponTypeForKey("forward_weapon");
-  OOWeaponType ship_aft_weapon = weaponTypeForKey("aft_weapon");
-  OOWeaponType ship_port_weapon = weaponTypeForKey("port_weapon");
-  OOWeaponType ship_starboard_weapon = weaponTypeForKey("starboard_weapon");
+  oo::WeaponType ship_fwd_weapon = weaponTypeForKey("forward_weapon");
+  oo::WeaponType ship_aft_weapon = weaponTypeForKey("aft_weapon");
+  oo::WeaponType ship_port_weapon = weaponTypeForKey("port_weapon");
+  oo::WeaponType ship_starboard_weapon = weaponTypeForKey("starboard_weapon");
   unsigned ship_missiles = dict.get<unsigned int>("missiles");
   unsigned ship_max_passengers = dict.get<unsigned int>("max_passengers");
   std::vector<std::string> ship_extra_equipment;
@@ -9912,36 +10005,34 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
   }
 
   const oo::PList* basicInfoEntry =
-      shipyard_info.get<oo::PList::Dict>(std::string(KEY_STANDARD_EQUIPMENT));
+      shipyard_info.get<oo::PList::Dict>(KEY_STANDARD_EQUIPMENT);
   const oo::PList basic_info =
       (basicInfoEntry != nullptr) ? *basicInfoEntry : oo::PList();
-  unsigned base_missiles =
-      basic_info.get<unsigned int>(std::string(KEY_EQUIPMENT_MISSILES));
-  OOCreditsQuantity base_missiles_value =
+  unsigned base_missiles = basic_info.get<unsigned int>(KEY_EQUIPMENT_MISSILES);
+  oo::CreditsQuantity base_missiles_value =
       base_missiles *
       (UNIVERSE != nullptr ? UNIVERSE->getEquipmentPriceForKey("EQ_MISSILE")
                            : 0) /
       10;
   std::optional<std::string> base_weapon_key =
-      OptionalStringIn(basic_info, std::string(KEY_EQUIPMENT_FORWARD_WEAPON));
-  OOCreditsQuantity base_weapons_value = priceOf(base_weapon_key) / 10;
+      OptionalStringIn(basic_info, KEY_EQUIPMENT_FORWARD_WEAPON);
+  oo::CreditsQuantity base_weapons_value = priceOf(base_weapon_key) / 10;
   std::vector<std::optional<std::string>> base_extra_equipment;
   if (const oo::PList* baseExtras =
-          basic_info.get<oo::PList::Array>(std::string(KEY_EQUIPMENT_EXTRAS))) {
+          basic_info.get<oo::PList::Array>(KEY_EQUIPMENT_EXTRAS)) {
     for (std::size_t k = 0; k < baseExtras->count(); k++)
       base_extra_equipment.push_back(OptionalStringAt(*baseExtras, k));
   }
   std::string weapon_key;
 
   // was aft_weapon defined as standard equipment ?
-  base_weapon_key =
-      OptionalStringIn(basic_info, std::string(KEY_EQUIPMENT_AFT_WEAPON));
+  base_weapon_key = OptionalStringIn(basic_info, KEY_EQUIPMENT_AFT_WEAPON);
   if (base_weapon_key.has_value())
     base_weapons_value += priceOf(base_weapon_key) / 10;
 
-  OOCreditsQuantity ship_main_weapons_value = 0;
-  OOCreditsQuantity ship_other_weapons_value = 0;
-  OOCreditsQuantity ship_missiles_value = 0;
+  oo::CreditsQuantity ship_main_weapons_value = 0;
+  oo::CreditsQuantity ship_other_weapons_value = 0;
+  oo::CreditsQuantity ship_missiles_value = 0;
 
   // calculate the actual value for the missiles present on board.
   const oo::PList* missileRoles = dict.get<oo::PList::Array>("missile_roles");
@@ -9958,16 +10049,17 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
             10;
       }
     }
-  } else
+  } else {
     ship_missiles_value =
         ship_missiles *
         (UNIVERSE != nullptr ? UNIVERSE->getEquipmentPriceForKey("EQ_MISSILE")
                              : 0) /
         10;
+  }
 
   // needs to be a signed value, we can then subtract from the base price, if
   // less than standard equipment.
-  long long extra_equipment_value =
+  std::int64_t extra_equipment_value =
       ship_max_passengers *
       (UNIVERSE != nullptr
            ? UNIVERSE->getEquipmentPriceForKey("EQ_PASSENGER_BERTH")
@@ -9980,7 +10072,7 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
   // work out weapon values
   if (ship_fwd_weapon) {
     weapon_key =
-        OOEquipmentIdentifierFromWeaponType(ship_fwd_weapon).value_or("");
+        oo::EquipmentIdentifierFromWeaponType(ship_fwd_weapon).value_or("");
     ship_main_weapons_value =
         (UNIVERSE != nullptr ? UNIVERSE->getEquipmentPriceForKey(weapon_key)
                              : 0) /
@@ -9988,13 +10080,14 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
   }
   if (ship_aft_weapon) {
     weapon_key =
-        OOEquipmentIdentifierFromWeaponType(ship_aft_weapon).value_or("");
-    if (base_weapon_key.has_value())  // aft weapon was defined as a base weapon
-    {
+        oo::EquipmentIdentifierFromWeaponType(ship_aft_weapon).value_or("");
+    if (base_weapon_key.has_value()) {
+      // aft weapon was defined as a base weapon
       ship_main_weapons_value +=
           (UNIVERSE != nullptr ? UNIVERSE->getEquipmentPriceForKey(weapon_key)
+                               // take weapon downgrades into account
                                : 0) /
-          10;  // take weapon downgrades into account
+          10;
     } else {
       ship_other_weapons_value +=
           (UNIVERSE != nullptr ? UNIVERSE->getEquipmentPriceForKey(weapon_key)
@@ -10004,15 +10097,15 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
   }
   if (ship_port_weapon) {
     weapon_key =
-        OOEquipmentIdentifierFromWeaponType(ship_port_weapon).value_or("");
+        oo::EquipmentIdentifierFromWeaponType(ship_port_weapon).value_or("");
     ship_other_weapons_value +=
         (UNIVERSE != nullptr ? UNIVERSE->getEquipmentPriceForKey(weapon_key)
                              : 0) /
         10;
   }
   if (ship_starboard_weapon) {
-    weapon_key =
-        OOEquipmentIdentifierFromWeaponType(ship_starboard_weapon).value_or("");
+    weapon_key = oo::EquipmentIdentifierFromWeaponType(ship_starboard_weapon)
+                     .value_or("");
     ship_other_weapons_value +=
         (UNIVERSE != nullptr ? UNIVERSE->getEquipmentPriceForKey(weapon_key)
                              : 0) /
@@ -10031,7 +10124,7 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
   // (the search range 0..i-2 never looks at the entry just before)
   for (i = static_cast<std::ptrdiff_t>(base_extra_equipment.size()) - 1; i > 0;
        i--) {
-    eq_key = base_extra_equipment[i];
+    eq_key = base_extra_equipment[static_cast<std::size_t>(i)];
     const auto searchEnd = base_extra_equipment.begin() + (i - 1);
     if (eq_key.has_value() &&
         std::find(base_extra_equipment.begin(), searchEnd, eq_key) != searchEnd)
@@ -10041,22 +10134,24 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
   // do we at least have the same equipment as a standard ship?
   for (i = static_cast<std::ptrdiff_t>(base_extra_equipment.size()) - 1; i >= 0;
        i--) {
-    eq_key = base_extra_equipment[i];
+    eq_key = base_extra_equipment[static_cast<std::size_t>(i)];
     if (eq_key.has_value() &&
         std::find(ship_extra_equipment.begin(), ship_extra_equipment.end(),
                   *eq_key) != ship_extra_equipment.end())
       std::erase(ship_extra_equipment, *eq_key);
-    else  // if the ship has less equipment than standard, deduct the missing
-          // equipent's price
+    // if the ship has less equipment than standard, deduct the missing
+    // equipent's price
+    else
       extra_equipment_value -= (priceOf(eq_key) / 10);
   }
 
   // remove portable equipment from the totals
-  ::OOEquipmentType* item = nullptr;
+  ::oo::EquipmentType* item = nullptr;
 
   for (i = static_cast<std::ptrdiff_t>(ship_extra_equipment.size()) - 1; i >= 0;
        i--) {
-    item = OOEquipmentType::equipmentTypeWithIdentifier(ship_extra_equipment[i])
+    item = oo::EquipmentType::equipmentTypeWithIdentifier(
+               ship_extra_equipment[static_cast<std::size_t>(i)])
                .get();
     if ((item != nullptr ? item->isPortableBetweenShips() : false))
       ship_extra_equipment.erase(ship_extra_equipment.begin() + i);
@@ -10067,27 +10162,30 @@ OOCreditsQuantity Universe::tradeInValueForCommanderDictionary(
        i--)
     extra_equipment_value +=
         ((UNIVERSE != nullptr
-              ? UNIVERSE->getEquipmentPriceForKey(ship_extra_equipment[i])
+              ? UNIVERSE->getEquipmentPriceForKey(
+                    ship_extra_equipment[static_cast<std::size_t>(i)])
               : 0) /
          10);
 
   // 10% discount for second hand value, steeper reduction if worse than
   // standard.
-  extra_equipment_value *= extra_equipment_value < 0 ? 1.4 : 0.9;
+  extra_equipment_value =
+      static_cast<std::int64_t>(static_cast<double>(extra_equipment_value) *
+                                (extra_equipment_value < 0 ? 1.4 : 0.9));
 
   // we'll return at least the scrap value
   // TODO: calculate scrap value based on the size of the ship.
-  if (static_cast<long long>(scrap_value) >
-      static_cast<long long>(base_price) + extra_equipment_value)
+  if (static_cast<std::int64_t>(scrap_value) >
+      static_cast<std::int64_t>(base_price) + extra_equipment_value)
     return scrap_value;
 
-  return base_price + extra_equipment_value;
+  return base_price + static_cast<oo::CreditsQuantity>(extra_equipment_value);
 }
 
 std::optional<std::string> Universe::brochureDescriptionWithDictionary(
-    const oo::PList& dict, const std::vector<std::string>& extras,
-    const std::vector<std::string>& options) {
-  std::vector<std::string> mut_extras = extras;
+    const oo::PList& dict, std::span<const std::string> extras,
+    std::span<const std::string> options) {
+  std::vector<std::string> mut_extras(extras.begin(), extras.end());
   std::string allOptions;
   for (std::size_t k = 0; k < options.size(); k++) {
     if (k > 0) allOptions += " ";
@@ -10095,12 +10193,12 @@ std::optional<std::string> Universe::brochureDescriptionWithDictionary(
   }
 
   std::string desc =
-      "The " + TextOrNull(OptionalStringIn(dict, std::string(KEY_NAME))) + ".";
+      "The " + TextOrNull(OptionalStringIn(dict, KEY_NAME)) + ".";
 
   // cargo capacity and expansion
-  OOCargoQuantity max_cargo = dict.get<unsigned int>("max_cargo");
+  oo::CargoQuantity max_cargo = dict.get<unsigned int>("max_cargo");
   if (max_cargo) {
-    OOCargoQuantity extra_cargo = dict.get<unsigned int>("extra_cargo", 15);
+    oo::CargoQuantity extra_cargo = dict.get<unsigned int>("extra_cargo", 15);
     desc += std::format(" Cargo capacity {}t", static_cast<int>(max_cargo));
     bool canExpand = (allOptions.find("EQ_CARGO_BAY") != std::string::npos);
     if (canExpand)
@@ -10110,7 +10208,7 @@ std::optional<std::string> Universe::brochureDescriptionWithDictionary(
   }
 
   // speed
-  float top_speed = dict.get<int>("max_flight_speed");
+  float top_speed = static_cast<float>(dict.get<int>("max_flight_speed"));
   desc += std::format(" Top speed {:.3f}LS.", 0.001 * top_speed);
 
   // passenger berths
@@ -10205,9 +10303,9 @@ Quaternion Universe::getWitchspaceExitRotation() {
   //  - trying it without resetting the RNG for now
   //	seed_RNG_only_for_planet_description(system_seed);
 
-  q_result.x = (gen_rnd_number() - 128) / 1024.0;
-  q_result.y = (gen_rnd_number() - 128) / 1024.0;
-  q_result.z = (gen_rnd_number() - 128) / 1024.0;
+  q_result.x = static_cast<oo::Scalar>((gen_rnd_number() - 128) / 1024.0);
+  q_result.y = static_cast<oo::Scalar>((gen_rnd_number() - 128) / 1024.0);
+  q_result.z = static_cast<oo::Scalar>((gen_rnd_number() - 128) / 1024.0);
   q_result.w = 1.0;
   quaternion_normalize(&q_result);
 
@@ -10217,14 +10315,14 @@ Quaternion Universe::getWitchspaceExitRotation() {
 // FIXME: should use vector functions
 HPVector Universe::getSunSkimStartPositionForShip(::ShipEntity* ship) {
   if (!ship) {
-    OO_LOG(kOOLogParameterError, "{}",
+    OO_LOG(oo::kLogParameterError, "{}",
            "***** No ship set in Universe getSunSkimStartPositionForShip:");
     return kZeroHPVector;
   }
-  ::OOSunEntity* the_sun = sun();
+  ::oo::SunEntity* the_sun = sun();
   // get vector from sun position to ship
   if (!the_sun) {
-    OO_LOG(kOOLogInconsistentState, "{}",
+    OO_LOG(oo::kLogInconsistentState, "{}",
            "***** No sun set in Universe getSunSkimStartPositionForShip:");
     return kZeroHPVector;
   }
@@ -10233,12 +10331,13 @@ HPVector Universe::getSunSkimStartPositionForShip(::ShipEntity* ship) {
   v1.x -= v0.x;
   v1.y -= v0.y;
   v1.z -= v0.z;  // vector from sun to ship
-  if (v1.x || v1.y || v1.z)
+  if (static_cast<bool>(v1.x) || static_cast<bool>(v1.y) ||
+      static_cast<bool>(v1.z))
     v1 = HPvector_normal(v1);
   else
     v1.z = 1.0;
-  double radius = SUN_SKIM_RADIUS_FACTOR * the_sun->collision_radius -
-                  250.0;  // 250 m inside the skim radius
+  // 250 m inside the skim radius
+  double radius = SUN_SKIM_RADIUS_FACTOR * the_sun->collision_radius - 250.0;
   v1.x *= radius;
   v1.y *= radius;
   v1.z *= radius;
@@ -10251,15 +10350,15 @@ HPVector Universe::getSunSkimStartPositionForShip(::ShipEntity* ship) {
 
 // FIXME: should use vector functions
 HPVector Universe::getSunSkimEndPositionForShip(::ShipEntity* ship) {
-  ::OOSunEntity* the_sun = sun();
+  ::oo::SunEntity* the_sun = sun();
   if (!ship) {
-    OO_LOG(kOOLogParameterError, "{}",
+    OO_LOG(oo::kLogParameterError, "{}",
            "***** No ship set in Universe getSunSkimEndPositionForShip:");
     return kZeroHPVector;
   }
   // get vector from sun position to ship
   if (!the_sun) {
-    OO_LOG(kOOLogInconsistentState, "{}",
+    OO_LOG(oo::kLogInconsistentState, "{}",
            "***** No sun set in Universe getSunSkimEndPositionForShip:");
     return kZeroHPVector;
   }
@@ -10268,27 +10367,30 @@ HPVector Universe::getSunSkimEndPositionForShip(::ShipEntity* ship) {
   v1.x -= v0.x;
   v1.y -= v0.y;
   v1.z -= v0.z;
-  if (v1.x || v1.y || v1.z)
+  if (static_cast<bool>(v1.x) || static_cast<bool>(v1.y) ||
+      static_cast<bool>(v1.z))
     v1 = HPvector_normal(v1);
   else
     v1.z = 1.0;
-  double rx = randf() - 0.5;  // one draw per local, in the order Clang
-                              // evaluates the arguments
+  // one draw per local, in the order Clang evaluates the arguments
+  double rx = randf() - 0.5;
   double ry = randf() - 0.5;
   double rz = randf() - 0.5;
   HPVector v2 = make_HPvector(rx, ry, rz);  // random vector
-  if (v2.x || v2.y || v2.z)
+  if (static_cast<bool>(v2.x) || static_cast<bool>(v2.y) ||
+      static_cast<bool>(v2.z))
     v2 = HPvector_normal(v2);
   else
     v2.x = 1.0;
-  HPVector v3 = HPcross_product(
-      v1, v2);  // random vector at 90 degrees to v1 and v2 (random Vector)
-  if (v3.x || v3.y || v3.z)
+  // random vector at 90 degrees to v1 and v2 (random Vector)
+  HPVector v3 = HPcross_product(v1, v2);
+  if (static_cast<bool>(v3.x) || static_cast<bool>(v3.y) ||
+      static_cast<bool>(v3.z))
     v3 = HPvector_normal(v3);
   else
     v3.y = 1.0;
-  double radius = SUN_SKIM_RADIUS_FACTOR * the_sun->collision_radius -
-                  250.0;  // 250 m inside the skim radius
+  // 250 m inside the skim radius
+  double radius = SUN_SKIM_RADIUS_FACTOR * the_sun->collision_radius - 250.0;
   v1.x *= radius;
   v1.y *= radius;
   v1.z *= radius;
@@ -10301,7 +10403,8 @@ HPVector Universe::getSunSkimEndPositionForShip(::ShipEntity* ship) {
   v1.x -= v0.x;
   v1.y -= v0.y;
   v1.z -= v0.z;
-  if (v1.x || v1.y || v1.z)
+  if (static_cast<bool>(v1.x) || static_cast<bool>(v1.y) ||
+      static_cast<bool>(v1.z))
     v1 = HPvector_normal(v1);
   else
     v1.z = 1.0;
@@ -10333,7 +10436,7 @@ std::vector<oo::EntityHold> Universe::listBeaconsWithCode(
   std::stable_sort(result.begin(), result.end(),
                    [](const oo::EntityHold& a, const oo::EntityHold& b) {
                      return oo::CompareBeaconCodes(a.get(), b.get()) ==
-                            OOComparisonResult::kAscending;
+                            oo::ComparisonResult::kAscending;
                    });
   return result;
 }
@@ -10341,25 +10444,26 @@ std::vector<oo::EntityHold> Universe::listBeaconsWithCode(
 void Universe::allShipsDoScriptEvent(
     OOJSPropID event, const std::optional<std::string>& message) {
   int i;
-  int ent_count = n_entities;
+  int ent_count = static_cast<int>(n_entities);
   int ship_count = 0;
-  std::vector<::ShipEntity*> my_ships(ent_count);
+  std::vector<::ShipEntity*> my_ships(static_cast<std::size_t>(ent_count));
   std::vector<oo::EntityHold> ship_holds;  // my_ships[i]'s object, held
   for (i = 0; i < ent_count; i++) {
     if (sortedEntities[i]->isShip) {
-      my_ships[ship_count++] = oo::ToShip(
-          oo::HoldIn(ship_holds, sortedEntities[i]));  // retained (its object)
+      // retained (its object)
+      my_ships[static_cast<std::size_t>(ship_count++)] =
+          oo::ToShip(oo::HoldIn(ship_holds, sortedEntities[i]));
     }
   }
 
   for (i = 0; i < ship_count; i++) {
-    ::ShipEntity* se = my_ships[i];
+    ::ShipEntity* se = my_ships[static_cast<std::size_t>(i)];
     if (se != nullptr) se->doScriptEvent(event);
     if (message.has_value()) {
       if (se != nullptr && se->getAI() != nullptr)
         se->getAI()->reactToMessage(*message, "global message");
     }
-    ship_holds[i].reset();  //	released
+    ship_holds[static_cast<std::size_t>(i)].reset();  //	released
   }
 }
 
@@ -10377,12 +10481,12 @@ void Universe::clearGUIs() {
   if (comm_log_gui == nullptr) return;
   comm_log_gui->clear();
   comm_log_gui->printLongText(
-      OO_DESC("communications-log-string"), OOGUIAlignment::kCenter,
-      OOColor::yellowColor().get(), 0, std::nullopt, nullptr);
+      OO_DESC("communications-log-string"), oo::GUIAlignment::kCenter,
+      oo::Color::yellowColor().get(), 0, std::nullopt, nullptr);
 }
 
 void Universe::resetCommsLogColor() {
-  comm_log_gui->setTextColor(OOColor::whiteColor().get());
+  comm_log_gui->setTextColor(oo::Color::whiteColor().get());
 }
 
 void Universe::setDisplayText(bool value) { displayGUI = !!value; }
@@ -10415,24 +10519,24 @@ void Universe::setWireframeGraphics(bool value) {
 bool Universe::getWireframeGraphics() { return wireframeGraphics; }
 
 bool Universe::reducedDetail() {
-  return detailLevel == OOGraphicsDetail::kMinimum;
+  return detailLevel == oo::GraphicsDetail::kMinimum;
 }
 
 /* Only to be called directly at initialisation */
-void Universe::setDetailLevelDirectly(OOGraphicsDetail value) {
-  if (value >= kOOGraphicsDetailMaximum) {
-    value = kOOGraphicsDetailMaximum;
-  } else if (value <= OOGraphicsDetail::kMinimum) {
-    value = OOGraphicsDetail::kMinimum;
+void Universe::setDetailLevelDirectly(oo::GraphicsDetail value) {
+  if (value >= oo::kGraphicsDetailMaximum) {
+    value = oo::kGraphicsDetailMaximum;
+  } else if (value <= oo::GraphicsDetail::kMinimum) {
+    value = oo::GraphicsDetail::kMinimum;
   }
-  if (!OOOpenGLExtensionManager::sharedManager()->shadersSupported()) {
-    value = OOGraphicsDetail::kMinimum;
+  if (!oo::OpenGLExtensionManager::sharedManager()->shadersSupported()) {
+    value = oo::GraphicsDetail::kMinimum;
   }
   detailLevel = value;
 }
 
-void Universe::setDetailLevel(OOGraphicsDetail value) {
-  OOGraphicsDetail old = detailLevel;
+void Universe::setDetailLevel(oo::GraphicsDetail value) {
+  oo::GraphicsDetail old = detailLevel;
   setDetailLevelDirectly(value);
   oo::Defaults::standard().setInteger("detailLevel",
                                       oo::ToUnderlying(detailLevel));
@@ -10440,25 +10544,26 @@ void Universe::setDetailLevel(OOGraphicsDetail value) {
   // (some items now require this even if shader on/off mode unchanged)
   if (old != detailLevel) {
     OO_LOG("rendering.detail-level", "Detail level set to {}.",
-           OOStringFromGraphicsDetail(detailLevel));
-    ::OOGraphicsResetManager::sharedManager()->resetGraphicsState();
+           oo::StringFromGraphicsDetail(detailLevel));
+    ::oo::GraphicsResetManager::sharedManager()->resetGraphicsState();
   }
 }
 
-OOGraphicsDetail Universe::getDetailLevel() { return detailLevel; }
+oo::GraphicsDetail Universe::getDetailLevel() { return detailLevel; }
 
 bool Universe::useShaders() {
-  return detailLevel >= OOGraphicsDetail::kShaders;
+  return detailLevel >= oo::GraphicsDetail::kShaders;
 }
 
 void Universe::handleOoliteException(const oo::Exception* exception) {
   if (exception != nullptr) {
     const oo::CaughtOOException caught(exception);
-    if (std::string_view(caught.name()) == OOLITE_EXCEPTION_FATAL) {
+    if (std::string_view(caught.name()) == kOoliteExceptionFatal) {
       ::PlayerEntity* player = PLAYER;
-      if (player != nullptr) player->setStatus(OOEntityStatus::kHandlingError);
+      if (player != nullptr)
+        player->setStatus(oo::EntityStatus::kHandlingError);
 
-      OO_LOG(kOOLogException, "***** Handling Fatal : {} : {} *****",
+      OO_LOG(oo::kLogException, "***** Handling Fatal : {} : {} *****",
              caught.name(), caught.reason());
       std::string exception_msg = std::format(
           "Exception : {} : {} Please take a screenshot and/or press esc or Q "
@@ -10467,7 +10572,7 @@ void Universe::handleOoliteException(const oo::Exception* exception) {
       addMessage(exception_msg, 30.0);
       if (gameController() != nullptr) gameController()->setGamePaused(true);
     } else {
-      OO_LOG(kOOLogException, "***** Handling Non-fatal : {} : {} *****",
+      OO_LOG(oo::kLogException, "***** Handling Non-fatal : {} : {} *****",
              caught.name(), caught.reason());
     }
   }
@@ -10476,78 +10581,39 @@ void Universe::handleOoliteException(const oo::Exception* exception) {
 GLfloat Universe::getAirResistanceFactor() { return airResistanceFactor; }
 
 void Universe::setAirResistanceFactor(GLfloat newFactor) {
-  airResistanceFactor = OOClamp_0_1_f(newFactor);
+  airResistanceFactor = oo::Clamp_0_1_f(newFactor);
 }
 
-// The speech arms. The Mac's is not built.
-#if OOLITE_ESPEAK
-
+// Speech: oo::SpeechSynthesizer's, forwarded.
 void Universe::startSpeakingString(const std::string& text) {
-  // the UTF-8 bytes of the text, up to its first NUL (as strlen measured it)
-  espeak_Synth(
-      text.c_str(), std::string_view(text.c_str()).size() + 1 /* inc. NULL */,
-      0, POS_CHARACTER, 0, espeakCHARS_UTF8 | espeakPHONEMES | espeakENDPAUSE,
-      nullptr, nullptr);
+  oo::SpeechSynthesizer::shared().speak(text);
 }
 
-void Universe::stopSpeaking() { espeak_Cancel(); }
+void Universe::stopSpeaking() { oo::SpeechSynthesizer::shared().stop(); }
 
-bool Universe::isSpeaking() { return espeak_IsPlaying(); }
+bool Universe::isSpeaking() {
+  return oo::SpeechSynthesizer::shared().isSpeaking();
+}
 
 std::optional<std::string> Universe::voiceName(unsigned int index) {
-  if (index >= espeak_voice_count) return std::string("-");
-  return std::string(espeak_voices[index]->name);
+  return oo::SpeechSynthesizer::shared().voiceName(index);
 }
 
 unsigned int Universe::voiceNumber(const std::string& name) {
-  // clang-tidy's own fixes (bugprone-inc-dec-in-conditions,
-  // bugprone-suspicious-string-compare), as the line changed: the same search
-  // from the first voice.
-  unsigned int index = 0;
-  while (espeak_voices[index] &&
-         std::string_view(espeak_voices[index]->name) != name)
-    ++index;
-  return (index < espeak_voice_count) ? index : UINT_MAX;
+  return oo::SpeechSynthesizer::shared().voiceNumber(name);
 }
 
 unsigned int Universe::nextVoice(unsigned int index) {
-  if (++index >= espeak_voice_count) index = 0;
-  return index;
+  return oo::SpeechSynthesizer::shared().nextVoice(index);
 }
 
 unsigned int Universe::prevVoice(unsigned int index) {
-  if (--index >= espeak_voice_count) index = espeak_voice_count - 1;
-  return index;
+  return oo::SpeechSynthesizer::shared().prevVoice(index);
 }
 
 unsigned int Universe::setVoice(unsigned int index, bool isMale) {
-  if (index == UINT_MAX)
-    index = voiceNumber(OOLookUpDescriptionPRIV("espeak-default-voice"));
-
-  if (index < espeak_voice_count) {
-    espeak_VOICE voice = {espeak_voices[index]->name,
-                          nullptr,
-                          nullptr,
-                          static_cast<unsigned char>(isMale ? 1 : 2),
-                          0,
-                          0,
-                          0,
-                          0,
-                          nullptr};
-    espeak_SetVoiceByProperties(&voice);
-  }
-
-  return index;
+  return oo::SpeechSynthesizer::shared().setVoice(index, isMale);
 }
-
-#else
-
-void Universe::startSpeakingString(const std::string& /*text*/) {}
-
-void Universe::stopSpeaking() {}
-
-bool Universe::isSpeaking() { return false; }
-#endif
 
 bool Universe::pauseMessageVisible() { return _pauseMessage; }
 
@@ -10594,10 +10660,10 @@ void Universe::setUpSettings() {
   gui = oo::makeShared<GuiDisplayGen>();
   const oo::PList guiSettings = gui->userSettings();
   const oo::PList* defaultTextColor = guiSettings.find(kGuiDefaultTextColor);
-  gui->setTextColor(OOColor::colorWithDescription((defaultTextColor != nullptr)
-                                                      ? *defaultTextColor
-                                                      : oo::PList())
-                        .get());
+  gui->setTextColor(
+      oo::Color::colorWithDescription(
+          (defaultTextColor != nullptr) ? *defaultTextColor : oo::PList())
+          .get());
 
   // message_gui and comm_log_gui defaults are set up inside [hud resetGuis:] (
   // via [player deferredInit], called from the code that calls this method).
@@ -10635,7 +10701,7 @@ void Universe::setUpSettings() {
 #endif
 
   replacedCommodities = std::move(commodities);  // [commodities autorelease]
-  commodities = oo::makeShared<OOCommodities>();
+  commodities = oo::makeShared<oo::Commodities>();
 
   loadDescriptions();
 
@@ -10647,10 +10713,10 @@ void Universe::setUpSettings() {
 
   globalSettings = ResourceManager::dictionaryFromFilesNamed(
       "global-settings.plist", std::string("Config"),
-      OOResourceMergeMode::kSmart, true);
+      oo::ResourceMergeMode::kSmart, true);
 
-  replacedSystemManager =
-      std::move(systemManager);  // [systemManager autorelease]
+  // [systemManager autorelease]
+  replacedSystemManager = std::move(systemManager);
   systemManager = ResourceManager::systemDescriptionManager();
 
   screenBackgrounds = ResourceManager::dictionaryFromFilesNamed(
@@ -10677,7 +10743,7 @@ void Universe::setUpSettings() {
   equipmentData = oo::PList(std::move(sortedEquipment));
   equipmentDataOutfitting = oo::PList(std::move(sortedOutfitting));
 
-  OOEquipmentType::loadEquipment();
+  oo::EquipmentType::loadEquipment();
 
   explosionSettings = ResourceManager::dictionaryFromFilesNamed(
       "explosions.plist", std::string("Config"), true);
@@ -10690,7 +10756,7 @@ void Universe::setUpCargoPods() {
                                : std::vector<std::string>())) {
     std::shared_ptr<::ShipEntity> container =
         newShipWithRole("oolite-template-cargopod");
-    if (container != nullptr) container->setScanClass(OOScanClass::kCargo);
+    if (container != nullptr) container->setScanClass(oo::ScanClass::kCargo);
     if (container != nullptr) container->setCommodity(type, 1);
     if (container != nullptr) {
       tmp[type] = container;
@@ -10734,18 +10800,18 @@ bool Universe::reinitAndShowDemo(bool showDemo) {
   ::PlayerEntity* player = PLAYER;
   assert(player != nullptr);
 
-  if (JSResetFlags != 0)  // JS reset failed, remember previous settings
-  {
+  if (JSResetFlags != 0) {
+    // JS reset failed, remember previous settings
     showDemo = (JSResetFlags & 2) > 0;  // binary 10, a.k.a. 1 << 1
   } else {
     JSResetFlags = (showDemo << 1);
   }
 
   removeAllEntitiesExceptPlayer();
-  OOTexture::clearCache();
+  oo::Texture::clearCache();
 
-  _sessionID++;  // Must be after removing old entities and before adding new
-                 // ones.
+  // Must be after removing old entities and before adding new ones.
+  _sessionID++;
 
   ResourceManager::setUseAddOns(useAddOns);  // also logs the paths
   // ResourceManager::loadScripts(); // initialised inside [player setUp]!
@@ -10754,7 +10820,7 @@ bool Universe::reinitAndShowDemo(bool showDemo) {
   //       reloaded. Ideally anything using the sharedCache should
   //       be aware of cache flushes so it can automatically
   //       reinitialize itself - mwerle 20081107.
-  OOShipRegistry::reload();
+  oo::ShipRegistry::reload();
   if (gameController() != nullptr) gameController()->setGamePaused(false);
   if (gameController() != nullptr)
     gameController()->setMouseInteractionModeForUIWithMouseInteraction(false);
@@ -10767,7 +10833,7 @@ bool Universe::reinitAndShowDemo(bool showDemo) {
       "missiontext.plist", std::string("Config"), true);
 
   if (showDemo) {
-    demo_ships = OOShipRegistry::sharedRegistry()->demoShipKeys();
+    demo_ships = oo::ShipRegistry::sharedRegistry()->demoShipKeys();
     demo_ship_index = 0;
     demo_ship_subindex = 0;
   }
@@ -10804,7 +10870,7 @@ bool Universe::reinitAndShowDemo(bool showDemo) {
   if (station() != nullptr) station()->initialiseLocalMarket();
 
   if (showDemo) {
-    if (player != nullptr) player->setStatus(OOEntityStatus::kStartGame);
+    if (player != nullptr) player->setStatus(oo::EntityStatus::kStartGame);
     // re-read keyconfig.plist just in case we've loaded a keyboard
     // configuration expansion
     if (player != nullptr) player->initControls();
@@ -10842,14 +10908,14 @@ void Universe::setUpInitialUniverse() {
   OO_DEBUG_PUSH_PROGRESS("Wormhole and character reset");
   AutoreleaseAll(activeWormholes);  // the old list was autoreleased
   activeWormholes.reserve(16);
-  replacedCharacterPool =
-      std::move(characterPool);  // the old pool was autoreleased
+  // the old pool was autoreleased
+  replacedCharacterPool = std::move(characterPool);
   characterPool.clear();
   characterPool.reserve(256);
   OO_DEBUG_POP_PROGRESS();
 
   OO_DEBUG_PUSH_PROGRESS("Galaxy reset");
-  setGalaxyTo((player != nullptr ? player->galaxyNumber() : OOGalaxyID{}),
+  setGalaxyTo((player != nullptr ? player->galaxyNumber() : oo::GalaxyID{}),
               true);
   systemID = (player != nullptr ? player->systemID() : 0);
   OO_DEBUG_POP_PROGRESS();
@@ -10857,13 +10923,13 @@ void Universe::setUpInitialUniverse() {
   OO_DEBUG_PUSH_PROGRESS("Player init: setUpShipFromDictionary");
   if (player != nullptr)
     player->setUpShipFromDictionary(
-        OOShipRegistry::sharedRegistry()->shipInfoForKey(
+        oo::ShipRegistry::sharedRegistry()->shipInfoForKey(
             (player != nullptr ? player->shipDataKey()
                                : std::optional<std::string>())
                 .value_or(std::string())));  // the standard cobra at this point
   if (player != nullptr)
-    player->baseMass();  // bootstrap the base mass used in all fuel charge
-                         // calculations.
+    // bootstrap the base mass used in all fuel charge calculations.
+    player->baseMass();
   OO_DEBUG_POP_PROGRESS();
 
   // Player init above finishes initialising all standard player ship
@@ -10881,14 +10947,18 @@ void Universe::setUpInitialUniverse() {
 }
 
 float Universe::randomDistanceWithinScanner() {
-  return SCANNER_MAX_RANGE * ((Ranrot() & 255) / 256.0 - 0.5);
+  return static_cast<float>(SCANNER_MAX_RANGE *
+                            ((Ranrot() & 255) / 256.0 - 0.5));
 }
 
 Vector Universe::randomPlaceWithinScannerFrom(Vector pos, Vector route,
                                               double offset) {
-  pos.x += offset * route.x + randomDistanceWithinScanner();
-  pos.y += offset * route.y + randomDistanceWithinScanner();
-  pos.z += offset * route.z + randomDistanceWithinScanner();
+  pos.x +=
+      static_cast<oo::Scalar>(offset * route.x + randomDistanceWithinScanner());
+  pos.y +=
+      static_cast<oo::Scalar>(offset * route.y + randomDistanceWithinScanner());
+  pos.z +=
+      static_cast<oo::Scalar>(offset * route.z + randomDistanceWithinScanner());
 
   return pos;
 }
@@ -10898,7 +10968,7 @@ HPVector Universe::fractionalPositionFrom(HPVector point0, HPVector point1,
   if (routeFraction == static_cast<double>(oo::kNotFound))
     routeFraction = randf();
 
-  point1 = OOHPVectorInterpolate(point0, point1, routeFraction);
+  point1 = oo::HPVectorInterpolate(point0, point1, routeFraction);
 
   point1.x += 2 * SCANNER_MAX_RANGE * (randf() - 0.5);
   point1.y += 2 * SCANNER_MAX_RANGE * (randf() - 0.5);
@@ -10909,8 +10979,8 @@ HPVector Universe::fractionalPositionFrom(HPVector point0, HPVector point1,
 
 bool Universe::doRemoveEntity(Entity* entity) {
   // remove reference to entity in linked lists
-  if (entity->canCollide())  // filter only collidables disappearing
-  {
+  if (entity->canCollide()) {
+    // filter only collidables disappearing
     doLinkedListMaintenanceThisUpdate = true;
   }
 
@@ -10929,23 +10999,24 @@ bool Universe::doRemoveEntity(Entity* entity) {
   int n = 1;
   if (index >= 0) {
     if (sortedEntities[index] != entity) {
-      OO_LOG(kOOLogInconsistentState,
+      OO_LOG(oo::kLogInconsistentState,
              "DEBUG: Universe removeEntity:{} ENTITY IS NOT IN THE RIGHT PLACE "
              "IN THE ZERO_DISTANCE SORTED LIST -- FIXING...",
              oo::EntityDescription(entity));
       unsigned i;
       index = -1;
       for (i = 0; (i < n_entities) && (index == -1); i++)
-        if (sortedEntities[i] == entity) index = i;
+        if (sortedEntities[i] == entity) index = static_cast<int>(i);
       if (index == -1)
-        OO_LOG(kOOLogInconsistentState,
+        OO_LOG(oo::kLogInconsistentState,
                "DEBUG: Universe removeEntity:{} ENTITY IS NOT IN THE "
                "ZERO_DISTANCE SORTED LIST -- CONTINUING...",
                oo::EntityDescription(entity));
     }
     if (index != -1) {
       while (static_cast<unsigned>(index) < n_entities) {
-        while ((static_cast<unsigned>(index) + n < n_entities) &&
+        while ((static_cast<unsigned>(index) + static_cast<unsigned int>(n) <
+                n_entities) &&
                (sortedEntities[index + n] == entity)) {
           n++;  // ie there's a duplicate entry for this entity
         }
@@ -10963,18 +11034,17 @@ bool Universe::doRemoveEntity(Entity* entity) {
                 it isn't aligned, and the end of it is only live in
                 degenerate cases.
                 -- Ahruman 2012-07-11
+        // copy entity[index + n] -> entity[index] (preserves sort order)
         */
-        sortedEntities[index] =
-            sortedEntities[index + n];  // copy entity[index + n] ->
-                                        // entity[index] (preserves sort order)
+        sortedEntities[index] = sortedEntities[index + n];
         if (sortedEntities[index]) {
-          sortedEntities[index]->zero_index =
-              index;  // give it its correct position
+          // give it its correct position
+          sortedEntities[index]->zero_index = index;
         }
         index++;
       }
       if (n > 1)
-        OO_LOG(kOOLogInconsistentState,
+        OO_LOG(oo::kLogInconsistentState,
                "DEBUG: Universe removeEntity: REMOVED {} EXTRA COPIES OF {} "
                "FROM THE ZERO_DISTANCE SORTED LIST",
                n - 1, oo::EntityDescription(entity));
@@ -10989,7 +11059,7 @@ bool Universe::doRemoveEntity(Entity* entity) {
   // remove from the definitive list
   if (oo::FindHold(entities, entity) != entities.end()) {
     // FIXME: better approach needed for core break patterns - CIM
-    if (dynamic_cast<OOBreakPatternEntity*>(entity) != nullptr) {
+    if (dynamic_cast<oo::BreakPatternEntity*>(entity) != nullptr) {
       breakPatternCounter--;
     }
 
@@ -11060,7 +11130,7 @@ void Universe::populateSpaceFromActiveWormholes() {
       } catch (...) {
         const auto exception = oo::CurrentOOException();
         if (!exception) throw;  // not an OOException: it goes on up, as before
-        OO_LOG(kOOLogException,
+        OO_LOG(oo::kLogException,
                "Squashing exception during wormhole unpickling ({}: {}).",
                exception->name(), exception->reason());
       }
@@ -11115,7 +11185,7 @@ void Universe::dumpSystemDescriptionGraphViz() {
 
   // Add system-description-string as special node (it's the one thing that ties
   // [14] to everything else).
-  descLine = OOLookUpDescriptionPRIV("system-description-string");
+  descLine = oo::LookUpDescriptionPRIV("system-description-string");
   graphViz +=
       std::format("\tsystem_description_string [label=\"{}\" shape=ellipse]\n",
                   StringifiedLabel(descLine, keyMap));
@@ -11220,7 +11290,7 @@ void Universe::addNumericRefsInString(const std::string& string,
     remaining = end;
 
     const std::string index = string.substr(start, end - start);
-    i = oo::str::intValue(index);
+    i = static_cast<unsigned int>(oo::str::intValue(index));
 
     // Each node gets a colour for its incoming edges. The multiplication and
     // mod shuffle them to avoid adjacent nodes having similar colours.
@@ -11282,12 +11352,13 @@ void Universe::runLocalizationTools() {
 
 // See notes at preloadPlanetTexturesForSystem:.
 void Universe::prunePreloadingPlanetMaterials() {
-  OOAsyncWorkManager::sharedAsyncWorkManager()->completePendingTasks();
+  oo::AsyncWorkManager::sharedAsyncWorkManager()->completePendingTasks();
 
   std::size_t i = _preloadingPlanetMaterials.size();
   while (i--) {
     if (_preloadingPlanetMaterials[i]->isFinishedLoading()) {
-      _preloadingPlanetMaterials.erase(_preloadingPlanetMaterials.begin() + i);
+      _preloadingPlanetMaterials.erase(_preloadingPlanetMaterials.begin() +
+                                       static_cast<std::ptrdiff_t>(i));
     }
   }
 }
@@ -11323,7 +11394,7 @@ void Universe::addConditionScripts(const std::vector<std::string>& scripts) {
 // flags, add-ons, the entity list.
 
 bool Universe::bloom() {
-  return _bloom && getDetailLevel() >= OOGraphicsDetail::kExtras;
+  return _bloom && getDetailLevel() >= oo::GraphicsDetail::kExtras;
 }
 
 void Universe::setBloom(bool newBloom) { _bloom = !!newBloom; }
@@ -11364,7 +11435,7 @@ int Universe::prevColorblindMode(int index) {
 int Universe::colorblindMode() { return _colorblindMode; }
 
 void Universe::initTargetFramebufferWithViewSize(NSSize viewSize) {
-  if (!OOGraphicsAvailable()) return;  // headless: no framebuffer to make
+  if (!oo::GraphicsAvailable()) return;  // headless: no framebuffer to make
   // liberate us from the 0.0 to 1.0 rgb range!
   OOGL(glClampColor(GL_CLAMP_VERTEX_COLOR, GL_FALSE));
   OOGL(glClampColor(GL_CLAMP_READ_COLOR, GL_FALSE));
@@ -11462,7 +11533,7 @@ void Universe::initTargetFramebufferWithViewSize(NSSize viewSize) {
                "***** Error: Framebuffer not complete");
   }
 
-  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, defaultDrawFBO));
+  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(defaultDrawFBO)));
 
   targetFramebufferSize = viewSize;
 
@@ -11500,7 +11571,7 @@ void Universe::initTargetFramebufferWithViewSize(NSSize viewSize) {
     OO_LOG_ERR("initTargetFramebufferWithViewSize.result", "{}",
                "***** Error: Passthrough framebuffer not complete");
   }
-  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, defaultDrawFBO));
+  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(defaultDrawFBO)));
 
   // ping-pong-framebuffer for blurring
   OOGL(glGenFramebuffers(2, pingpongFBO));
@@ -11513,10 +11584,10 @@ void Universe::initTargetFramebufferWithViewSize(NSSize viewSize) {
         static_cast<GLsizei>(viewSize.height), 0, GL_RGBA, GL_FLOAT, nullptr));
     OOGL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR));
     OOGL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR));
-    OOGL(glTexParameteri(
-        GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
-        GL_CLAMP_TO_EDGE));  // we clamp to the edge as the blur filter would
-                             // otherwise sample repeated texture values!
+    OOGL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+                         // we clamp to the edge as the blur filter would
+                         // otherwise sample repeated texture values!
+                         GL_CLAMP_TO_EDGE));
     OOGL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE));
     OOGL(glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                                 GL_TEXTURE_2D, pingpongColorbuffers[i], 0));
@@ -11526,9 +11597,9 @@ void Universe::initTargetFramebufferWithViewSize(NSSize viewSize) {
                  "***** Error: Pingpong framebuffers not complete");
     }
   }
-  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, defaultDrawFBO));
+  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(defaultDrawFBO)));
 
-  _bloom = getDetailLevel() >= OOGraphicsDetail::kExtras;
+  _bloom = getDetailLevel() >= oo::GraphicsDetail::kExtras;
   _currentPostFX = _colorblindMode = OO_POSTFX_NONE;
 
   /* TODO (upstream; OOEnvironmentCubeMap.m was never built and was deleted as
@@ -11542,18 +11613,18 @@ void Universe::initTargetFramebufferWithViewSize(NSSize viewSize) {
 
   // shader for drawing a textured quad on the passthrough framebuffer and
   // preparing it for bloom using MRT
-  if (!OOOpenGLExtensionManager::sharedManager()->shadersForceDisabled()) {
-    textureProgram = OOShaderProgram::shaderProgramWithVertexShaderName(
+  if (!oo::OpenGLExtensionManager::sharedManager()->shadersForceDisabled()) {
+    textureProgram = oo::ShaderProgram::shaderProgramWithVertexShaderName(
         "oolite-texture.vertex", "oolite-texture.fragment", "#version 330\n",
         oo::PList(oo::PList::Dict{}));
     // shader for blurring the over-threshold brightness image generated from
     // the previous step using Gaussian filter
-    blurProgram = OOShaderProgram::shaderProgramWithVertexShaderName(
+    blurProgram = oo::ShaderProgram::shaderProgramWithVertexShaderName(
         "oolite-blur.vertex", "oolite-blur.fragment", "#version 330\n",
         oo::PList(oo::PList::Dict{}));
     // shader for applying bloom and any necessary post-proc fx, tonemapping and
     // gamma correction
-    finalProgram = OOShaderProgram::shaderProgramWithVertexShaderName(
+    finalProgram = oo::ShaderProgram::shaderProgramWithVertexShaderName(
         "oolite-final.vertex",
 #if OOLITE_WINDOWS
         (UNIVERSE != nullptr && UNIVERSE->getGameView() != nullptr
@@ -11591,15 +11662,16 @@ void Universe::initTargetFramebufferWithViewSize(NSSize viewSize) {
                              reinterpret_cast<void*>(2 * sizeof(float))));
 
   // restoring previous bindings
-  OOGL(glUseProgram(previousProgramID));
-  OOGL(glBindTexture(GL_TEXTURE_2D, previousTextureID));
-  OOGL(glBindVertexArray(previousVAO));
-  OOGL(glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, previousElementBuffer));
-  OOGL(glBindBuffer(GL_ARRAY_BUFFER, previousArrayBuffer));
+  OOGL(glUseProgram(static_cast<GLuint>(previousProgramID)));
+  OOGL(glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTextureID)));
+  OOGL(glBindVertexArray(static_cast<GLuint>(previousVAO)));
+  OOGL(glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,
+                    static_cast<GLuint>(previousElementBuffer)));
+  OOGL(glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previousArrayBuffer)));
 }
 
 void Universe::deleteOpenGLObjects() {
-  if (!OOGraphicsAvailable()) return;  // headless: none were made
+  if (!oo::GraphicsAvailable()) return;  // headless: none were made
 #if OO_MSAA_COLOR_RENDERBUFFER
   OOGL(glDeleteRenderbuffers(1, &msaaTextureID));
 #else
@@ -11698,9 +11770,9 @@ void Universe::drawTargetTextureIntoDefaultFramebuffer() {
   // fixes transparency issue for some reason
   OOGL(glDisable(GL_BLEND));
 
-  GLuint program = OOGLProgramName(textureProgram->program());
-  GLuint blur = OOGLProgramName(blurProgram->program());
-  GLuint final = OOGLProgramName(finalProgram->program());
+  GLuint program = oo::GLProgramName(textureProgram->program());
+  GLuint blur = oo::GLProgramName(blurProgram->program());
+  GLuint final = oo::GLProgramName(finalProgram->program());
   NSSize viewSize =
       (gameView != nullptr ? gameView->backingViewSize() : NSSize{});
   float fboResolution[2] = {static_cast<float>(viewSize.width),
@@ -11717,7 +11789,7 @@ void Universe::drawTargetTextureIntoDefaultFramebuffer() {
   OOGL(glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr));
   OOGL(glBindVertexArray(0));
 
-  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, defaultDrawFBO));
+  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(defaultDrawFBO)));
 
   bool horizontal = true, firstIteration = true;
   unsigned int amount =
@@ -11739,7 +11811,7 @@ void Universe::drawTargetTextureIntoDefaultFramebuffer() {
     horizontal = !horizontal;
     firstIteration = false;
   }
-  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, defaultDrawFBO));
+  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(defaultDrawFBO)));
 
   OOGL(glUseProgram(final));
 
@@ -11747,7 +11819,8 @@ void Universe::drawTargetTextureIntoDefaultFramebuffer() {
   OOGL(glBindTexture(GL_TEXTURE_2D, passthroughTextureID[0]));
   OOGL(glUniform1i(glGetUniformLocation(final, "scene"), 0));
   OOGL(glUniform1i(glGetUniformLocation(final, "bloom"), bloom()));
-  OOGL(glUniform1f(glGetUniformLocation(final, "uTime"), getTime()));
+  OOGL(glUniform1f(glGetUniformLocation(final, "uTime"),
+                   static_cast<GLfloat>(getTime())));
   OOGL(glUniform2fv(glGetUniformLocation(final, "uResolution"), 1,
                     fboResolution));
   OOGL(glUniform1i(glGetUniformLocation(final, "uPostFX"), currentPostFX()));
@@ -11762,13 +11835,13 @@ void Universe::drawTargetTextureIntoDefaultFramebuffer() {
     OOGL(glUniform1i(
         glGetUniformLocation(final, "uHDRToneMapper"),
         oo::ToUnderlying(gameView != nullptr ? gameView->hdrToneMapper()
-                                             : OOHDRToneMapper{})));
+                                             : oo::HDRToneMapper{})));
   }
 #endif
   OOGL(glUniform1i(
       glGetUniformLocation(final, "uSDRToneMapper"),
       oo::ToUnderlying(gameView != nullptr ? gameView->sdrToneMapper()
-                                           : OOSDRToneMapper{})));
+                                           : oo::SDRToneMapper{})));
 
   OOGL(glActiveTexture(GL_TEXTURE1));
   OOGL(glBindTexture(GL_TEXTURE_2D, pingpongColorbuffers[!horizontal]));
@@ -11784,11 +11857,11 @@ void Universe::drawTargetTextureIntoDefaultFramebuffer() {
   OOGL(glBindTexture(GL_TEXTURE_2D, 0));
 
   // restore previous bindings
-  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, previousFBO));
-  OOGL(glActiveTexture(previousActiveTexture));
-  OOGL(glBindTexture(GL_TEXTURE_2D, previousTextureID));
-  OOGL(glUseProgram(previousProgramID));
-  OOGL(glBindVertexArray(previousVAO));
+  OOGL(glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFBO)));
+  OOGL(glActiveTexture(static_cast<GLenum>(previousActiveTexture)));
+  OOGL(glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTextureID)));
+  OOGL(glUseProgram(static_cast<GLuint>(previousProgramID)));
+  OOGL(glBindVertexArray(static_cast<GLuint>(previousVAO)));
   OOGL(glEnable(GL_BLEND));
 }
 
@@ -11815,9 +11888,10 @@ bool Universe::setUseAddOns(const std::string& newUse, bool saveGame) {
 bool Universe::setUseAddOns(const std::string& requestedUse, bool saveGame,
                             bool force) {
   // A game made with no add-ons reads none, whatever a scenario asks for.
-  const std::string newUse = _options.addOns == OOHeadlessOptions::AddOns::kNone
-                                 ? std::string(SCENARIO_OXP_DEFINITION_NONE)
-                                 : requestedUse;
+  const std::string newUse =
+      _options.addOns == oo::HeadlessOptions::AddOns::kNone
+          ? std::string(SCENARIO_OXP_DEFINITION_NONE)
+          : requestedUse;
   if (!force && newUse == useAddOns) {
     return true;
   }
@@ -11831,7 +11905,7 @@ std::size_t Universe::entityCount() { return entities.size(); }
 #ifdef OO_DEBUG_MONITOR_ENABLED
 void Universe::debugDumpEntities() {
   int i;
-  int show_count = n_entities;
+  int show_count = static_cast<int>(n_entities);
 
   if (!oo::log::willDisplay("universe.objectDump")) return;
 
@@ -11840,12 +11914,13 @@ void Universe::debugDumpEntities() {
          static_cast<size_t>(entities.size()),
          static_cast<unsigned>(n_entities));
 
-  OOLogIndent();
-  for (i = 0; i < show_count; i++) {
-    OO_LOG("universe.objectDump", "Ent:{:4}  {}", static_cast<unsigned>(i),
-           sortedEntities[i]->descriptionForObjDump().value_or("(null)"));
+  {
+    const oo::LogIndentScope indent;
+    for (i = 0; i < show_count; i++) {
+      OO_LOG("universe.objectDump", "Ent:{:4}  {}", static_cast<unsigned>(i),
+             sortedEntities[i]->descriptionForObjDump().value_or("(null)"));
+    }
   }
-  OOLogOutdent();
 
   if (entities.size() != n_entities) {
     OO_LOG("universe.objectDump", "entities = {}",

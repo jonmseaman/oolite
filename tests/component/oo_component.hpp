@@ -15,15 +15,19 @@
    defaults) is pointed into it. It is removed when every case passed and kept
    when one failed.
 
+            #include <gtest/gtest.h>
             #include "oo_component.hpp"
-            #include "oo_test.hpp"
             using namespace std::chrono_literals;
-            OO_TEST(time_moves) {
+            TEST(time, moves) {
               oo::component::Game game = oo::component::Game::scenario(1);
               game.simulate(10s);
-              OO_CHECK(game.time() >= 10.0);
+              EXPECT_TRUE(game.time() >= 10.0);
             }
             OO_COMPONENT_MAIN()
+
+        The cases are Google Test's, run in source order. One case alone:
+   --gtest_filter=<Suite>.<case> on the program, or through meson,
+   meson test -C build/meson_<type> <test> --test-args=--gtest_filter=...
 */
 
 #pragma once
@@ -41,7 +45,7 @@
 #include <string_view>
 #include <vector>
 
-#include "OOHPVector.h"
+#include "HPVector.h"
 
 // <windows.h> (through the game's headers) defines near and far as empty
 // macros for 16-bit pointers; ShipWithKey::near is the interface's name.
@@ -52,11 +56,21 @@
 class Entity;
 class GameController;
 class MyOpenGLView;
-struct OOHeadlessOptions;
+namespace oo {
+
+struct HeadlessOptions;
+
+}  // namespace oo
+
 class PlayerEntity;
 class ShipEntity;
 class Universe;
-struct OOPresentationRecord;
+namespace oo {
+
+struct PresentationRecord;
+
+}  // namespace oo
+
 
 namespace oo::component {
 class ShipHandle;
@@ -356,7 +370,7 @@ class Game {
   // The errors from entry <mark> on (mark: an earlier events().size()).
   std::vector<Event> errorsSince(std::size_t mark) const;
   // What the game would have drawn and played.
-  const OOPresentationRecord& presentation() const;
+  const oo::PresentationRecord& presentation() const;
   // The log lines so far that contain text: the scenario step "no ERROR
   // appears in the log" is logLinesContaining("ERROR").empty().
   std::vector<std::string> logLinesContaining(std::string_view text) const;
@@ -388,8 +402,8 @@ class Game {
 
  private:
   Game() = default;
-  static bool start(const OOHeadlessOptions& options, const Settings& settings = {});
-  static Game clearedScenario(const OOHeadlessOptions& options, const Settings& settings);
+  static bool start(const oo::HeadlessOptions& options, const Settings& settings = {});
+  static Game clearedScenario(const oo::HeadlessOptions& options, const Settings& settings);
 };
 
 // The program's arguments after the name, for options such as --digest-out,
@@ -425,8 +439,9 @@ void checkNoErrors(const Game& game, const char* file, int line);
 // exit code are its own (the census).
 [[noreturn]] void exitProgram(int code);
 
-// main(): runs the cases, then removes the scratch directory if every case
-// passed, or says where it was kept.
+// main(): runs the cases on Google Test (after a failed case, the game's
+// state), then removes the scratch directory if every case passed, or says
+// where it was kept.
 int runMain(int argc, char** argv, const char* file);
 
 }  // namespace oo::component

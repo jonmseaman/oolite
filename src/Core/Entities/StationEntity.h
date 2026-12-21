@@ -30,22 +30,13 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
 #include "OOJSInterfaceDefinition.h"
@@ -53,25 +44,30 @@ MA 02110-1301, USA.
 #include "Universe.h"
 #include "oofnd/PList.hpp"
 
-enum class OOStationAlertLevel : std::int32_t {
-  kGreen = oo::ToUnderlying(OOAlertCondition::kGreen),
-  kYellow = oo::ToUnderlying(OOAlertCondition::kYellow),
-  kRed = oo::ToUnderlying(OOAlertCondition::kRed)
+namespace oo {
+
+enum class StationAlertLevel : std::int32_t {
+  kGreen = oo::ToUnderlying(AlertCondition::kGreen),
+  kYellow = oo::ToUnderlying(AlertCondition::kYellow),
+  kRed = oo::ToUnderlying(AlertCondition::kRed)
 };
+
+}  // namespace oo
+
 // The numbers JS's alertLevel sees.
-static_assert(oo::ToUnderlying(OOStationAlertLevel::kGreen) == 1);
-static_assert(oo::ToUnderlying(OOStationAlertLevel::kYellow) == 2);
-static_assert(oo::ToUnderlying(OOStationAlertLevel::kRed) == 3);
+static_assert(oo::ToUnderlying(oo::StationAlertLevel::kGreen) == 1);
+static_assert(oo::ToUnderlying(oo::StationAlertLevel::kYellow) == 2);
+static_assert(oo::ToUnderlying(oo::StationAlertLevel::kRed) == 3);
 
-#define STATION_MAX_POLICE 8
+inline constexpr int STATION_MAX_POLICE = 8;
 
-#define STATION_DELAY_BETWEEN_LAUNCHES 6.0
+inline constexpr double STATION_DELAY_BETWEEN_LAUNCHES = 6.0;
 
-#define STATION_LAUNCH_RETRY_INTERVAL 2.0
+inline constexpr double STATION_LAUNCH_RETRY_INTERVAL = 2.0;
 
 #define MAX_DOCKING_STAGES 16
 
-#define DOCKING_CLEARANCE_WINDOW 126.0
+inline constexpr double DOCKING_CLEARANCE_WINDOW = 126.0;
 
 /*	The station's state and members.
 
@@ -100,24 +96,24 @@ class StationEntity : public ShipEntity {
   std::optional<std::string> jsClassName() override;
   // The ship's answer.
   bool isVisibleToScripts() override;
-  OOTechLevelID getEquivalentTechLevel();
-  void setEquivalentTechLevel(OOTechLevelID value);
+  oo::TechLevelID getEquivalentTechLevel();
+  void setEquivalentTechLevel(oo::TechLevelID value);
   Vector virtualPortDimensions();
   ::DockEntity* playerReservedDock();
   HPVector beaconPosition();
   float getEquipmentPriceFactor();
-  OOCargoQuantity getMarketCapacity();
+  oo::CargoQuantity getMarketCapacity();
   oo::PList getMarketDefinition();  // null: none
   std::optional<std::string> getMarketScriptName();
   bool getMarketMonitored();
   bool getMarketBroadcast();
-  OOCreditsQuantity legalStatusOfManifest(::OOCommodityMarket* manifest,
-                                          bool isExport);
-  ::OOCommodityMarket* getLocalMarket();
+  oo::CreditsQuantity legalStatusOfManifest(::oo::CommodityMarket* manifest,
+                                            bool isExport);
+  ::oo::CommodityMarket* getLocalMarket();
   void setLocalMarket(const oo::PList& some_market);
   oo::PList localMarketForScripting();
-  void setPrice(OOCreditsQuantity price, const std::string& commodity);
-  void setQuantity(OOCargoQuantity quantity, const std::string& commodity);
+  void setPrice(oo::CreditsQuantity price, const std::string& commodity);
+  void setQuantity(oo::CargoQuantity quantity, const std::string& commodity);
   std::vector<oo::PList>* getLocalShipyard();
   void setLocalShipyard(const std::vector<oo::PList>& some_market);
   std::map<std::string, std::shared_ptr<::OOJSInterfaceDefinition>,
@@ -125,9 +121,9 @@ class StationEntity : public ShipEntity {
   getLocalInterfaces();
   void setInterfaceDefinition(::OOJSInterfaceDefinition* definition,
                               const std::string& key);
-  ::OOCommodityMarket* initialiseLocalMarket();
-  void setPlanet(::OOPlanetEntity* planet_entity);
-  ::OOPlanetEntity* getPlanet();
+  ::oo::CommodityMarket* initialiseLocalMarket();
+  void setPlanet(::oo::PlanetEntity* planet_entity);
+  ::oo::PlanetEntity* getPlanet();
   unsigned countOfDockedContractors();
   unsigned countOfDockedPolice();
   unsigned countOfDockedDefenders();
@@ -149,7 +145,7 @@ class StationEntity : public ShipEntity {
   std::optional<std::string> marketOverrideName();
   bool hasShipyard();
   void generateShipyard();
-  void generateShipyard(OOTechLevelID stationTechLevel);
+  void generateShipyard(oo::TechLevelID stationTechLevel);
   bool suppressArrivalReports();
   void setSuppressArrivalReports(bool newValue);
   bool getHasBreakPattern();
@@ -174,7 +170,7 @@ class StationEntity : public ShipEntity {
   void pullInShipIfPermitted(::ShipEntity* ship);
   bool dockingCorridorIsEmpty();
   void clearDockingCorridor();
-  void update(OOTimeDelta delta_t) override;
+  void update(oo::TimeDelta delta_t) override;
   void clear();
   bool hasMultipleDocks();
   bool hasClearDock();
@@ -198,8 +194,8 @@ class StationEntity : public ShipEntity {
   void takeHeatDamage(double amount) override;
   std::optional<std::string> getAllegiance();
   void setAllegiance(const std::optional<std::string>& newAllegiance);
-  OOStationAlertLevel getAlertLevel();
-  void setAlertLevel(OOStationAlertLevel level, bool signallingScript);
+  oo::StationAlertLevel getAlertLevel();
+  void setAlertLevel(oo::StationAlertLevel level, bool signallingScript);
   void increaseAlertLevel();
   void decreaseAlertLevel();
   void becomeExplosion() override;
@@ -214,9 +210,8 @@ class StationEntity : public ShipEntity {
   // NPC launchers. Not overrides: ShipEntity's same-named members are
   // not virtual (the ship's answer "not a station"); a
   // station's part is asked first.
-  oo::PList launchIndependentShip(
-      const std::string&
-          role);  // the ship launched, as an Object node (null: none)
+  // the ship launched, as an Object node (null: none)
+  oo::PList launchIndependentShip(const std::string& role);
   oo::PList launchPolice();  // the ships launched, as Object nodes
   ::ShipEntity* launchDefenseShip();
   ::ShipEntity* launchScavenger();
@@ -232,7 +227,7 @@ class StationEntity : public ShipEntity {
   ::DockEntity* player_reserved_dock = {};
   double last_launch_time = {};
   double approach_spacing = {};
-  OOStationAlertLevel alertLevel = {};
+  oo::StationAlertLevel alertLevel = {};
 
   unsigned max_police = {};         // max no. of police ships allowed
   unsigned max_defense_ships = {};  // max no. of defense ships allowed
@@ -241,7 +236,7 @@ class StationEntity : public ShipEntity {
   unsigned max_scavengers = {};  // max no. of scavenger ships allowed
   unsigned scavengers_launched = {};
 
-  OOTechLevelID equivalentTechLevel = {};
+  oo::TechLevelID equivalentTechLevel = {};
   float equipmentPriceFactor = {};
 
   Vector port_dimensions = {};
@@ -250,16 +245,16 @@ class StationEntity : public ShipEntity {
   unsigned no_docking_while_launching : 1 = 0, hasNPCTraffic : 1 = 0;
   bool hasPatrolShips = {};
 
-  OOUniversalID planet = {};
+  oo::UniversalID planet = {};
 
   std::optional<std::string> allegiance;  // nullopt: none (was nil)
 
-  std::shared_ptr<OOCommodityMarket> localMarket;
-  OOCargoQuantity marketCapacity = {};
+  std::shared_ptr<oo::CommodityMarket> localMarket;
+  oo::CargoQuantity marketCapacity = {};
   oo::PList marketDefinition;  // an array; null: none (was nil)
   std::optional<std::string> marketScriptName;  // nullopt: none (was nil)
-  std::optional<std::vector<oo::PList>>
-      localShipyard;  // nullopt: not generated yet (was nil)
+  // nullopt: not generated yet (was nil)
+  std::optional<std::vector<oo::PList>> localShipyard;
 
   std::map<std::string, std::shared_ptr<::OOJSInterfaceDefinition>, std::less<>>
       localInterfaces;
@@ -300,8 +295,12 @@ inline ::StationEntity* ToStation(Entity* entity) {
 // A mixed configuration: "station" is an Object
 // node holding the station's weak reference; ai_message / comms_message absent
 // when nullopt.
-oo::PList OOMakeDockingInstructions(
+namespace oo {
+
+oo::PList MakeDockingInstructions(
     StationEntity* station, HPVector coords, float speed, float range,
     const std::optional<std::string>& ai_message,
     const std::optional<std::string>& comms_message, bool match_rotation,
     int docking_stage);
+
+}  // namespace oo

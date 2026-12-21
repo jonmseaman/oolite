@@ -23,18 +23,22 @@ MA 02110-1301, USA.
 
 #include "OOJSFlasher.h"
 
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "Color.h"
 #include "EntityOOJavaScriptExtensions.h"
-#include "OOColor.h"
-#include "OOFlasherEntity.h"
+#include "FlasherEntity.h"
 #include "OOJSEntity.h"
 #include "OOJavaScriptEngine.h"
-#include "OOVisualEffectEntity.h"
 #include "ShipEntity.h"
+#include "VisualEffectEntity.h"
 
 static JSClassID sFlasherClassID;
 
 static bool JSFlasherGetFlasherEntity(JSContext* context, JSValueConst jsobj,
-                                      OOFlasherEntity** outEntity);
+                                      oo::FlasherEntity** outEntity);
 
 static JSValue FlasherGetProperty(OOJS_GETTER_ARGS);
 static JSValue FlasherSetProperty(OOJS_SETTER_ARGS);
@@ -45,7 +49,7 @@ namespace {
 
 // A colour's components as its -normalizedArray gave them to JavaScript:
 // floats, null for no colour.
-oo::PList NormalizedColorComponents(OOColor* color) {
+oo::PList NormalizedColorComponents(oo::Color* color) {
   if (color == nullptr) return oo::PList();
   oo::PList::Array components;
   for (float component : color->normalizedArray())
@@ -57,8 +61,8 @@ oo::PList NormalizedColorComponents(OOColor* color) {
 
 static JSClassDef sFlasherClass = {
     .class_name = "Flasher",
-    .finalizer =
-        OOJSCxxObjectWrapperFinalize,  // the slot holds an OOJSEntityHolder
+    // the slot holds an OOJSEntityHolder
+    .finalizer = OOJSCxxObjectWrapperFinalize,
 };
 
 namespace {
@@ -115,8 +119,8 @@ void InitOOJSFlasher(JSContext* context, JSValueConst global) {
 JSClassID JSFlasherClassID() { return sFlasherClassID; }
 
 static bool JSFlasherGetFlasherEntity(JSContext* context, JSValueConst jsobj,
-                                      OOFlasherEntity** outEntity) {
-  OOJS_PROFILE_ENTER
+                                      oo::FlasherEntity** outEntity) {
+  OOJS_PROFILE_SCOPE();
 
   bool result;
   Entity* entity = nullptr;  // the slot holds the C++ entity
@@ -128,13 +132,11 @@ static bool JSFlasherGetFlasherEntity(JSContext* context, JSValueConst jsobj,
   if (!result) return false;
 
   // A flasher is an OOFlasherEntity.
-  OOFlasherEntity* flasher = dynamic_cast<OOFlasherEntity*>(entity);
+  oo::FlasherEntity* flasher = dynamic_cast<oo::FlasherEntity*>(entity);
   if (flasher == nullptr) return false;
 
   *outEntity = flasher;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // The bodies of OOFlasherEntity (OOJavaScriptExtensions), which the C++ class's
@@ -148,7 +150,7 @@ bool OOJSFlasherIsVisibleToScripts() { return true; }
 static JSValue FlasherGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOFlasherEntity* entity = nullptr;
+  oo::FlasherEntity* entity = nullptr;
   oo::PList result;  // null: nil
 
   if (!JSFlasherGetFlasherEntity(context, thisObj, &entity))
@@ -192,10 +194,10 @@ static JSValue FlasherGetProperty(OOJS_GETTER_ARGS) {
 static JSValue FlasherSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOFlasherEntity* entity = nullptr;
+  oo::FlasherEntity* entity = nullptr;
   double fValue;
   int bValue;
-  std::shared_ptr<OOColor> colorForScript;
+  std::shared_ptr<oo::Color> colorForScript;
 
   if (!JSFlasherGetFlasherEntity(context, thisObj, &entity))
     return OOJSNativeFailure(context);
@@ -212,7 +214,7 @@ static JSValue FlasherSetProperty(OOJS_SETTER_ARGS) {
 
     case kColor:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         entity->setColor(colorForScript.get());
         return JS_UNDEFINED;
@@ -222,7 +224,7 @@ static JSValue FlasherSetProperty(OOJS_SETTER_ARGS) {
     case kFrequency:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
         if (fValue >= 0.0) {
-          entity->setFrequency(fValue);
+          entity->setFrequency(static_cast<float>(fValue));
           return JS_UNDEFINED;
         }
       }
@@ -231,7 +233,7 @@ static JSValue FlasherSetProperty(OOJS_SETTER_ARGS) {
     case kFraction:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
         if (fValue > 0.0 && fValue <= 1.0) {
-          entity->setFraction(fValue);
+          entity->setFraction(static_cast<float>(fValue));
           return JS_UNDEFINED;
         }
       }
@@ -239,7 +241,7 @@ static JSValue FlasherSetProperty(OOJS_SETTER_ARGS) {
 
     case kPhase:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        entity->setPhase(fValue);
+        entity->setPhase(static_cast<float>(fValue));
         return JS_UNDEFINED;
       }
       break;
@@ -247,7 +249,7 @@ static JSValue FlasherSetProperty(OOJS_SETTER_ARGS) {
     case kSize:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
         if (fValue > 0.0) {
-          entity->setDiameter(fValue);
+          entity->setDiameter(static_cast<float>(fValue));
           return JS_UNDEFINED;
         }
       }
@@ -270,16 +272,17 @@ static JSValue FlasherSetProperty(OOJS_SETTER_ARGS) {
 
 #define GET_THIS_FLASHER(THISENT)                                           \
   do {                                                                      \
-    if (EXPECT_NOT(                                                         \
-            !JSFlasherGetFlasherEntity(context, OOJS_THIS, &(THISENT))))    \
+    if (!JSFlasherGetFlasherEntity(context, OOJS_THIS, &(THISENT)))         \
+        [[unlikely]]                                                        \
       return OOJSNativeFailure(context);            /* Exception */         \
     if (OOIsStaleEntity(THISENT)) OOJS_RETURN_VOID; /* the C++ flasher's */ \
   } while (0)
 
-static JSValue FlasherRemove(OOJS_NATIVE_ARGS) {
+static JSValue FlasherRemove(JSContext* context, JSValueConst oojsThis,
+                             int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  OOFlasherEntity* thisEnt = nullptr;
+  oo::FlasherEntity* thisEnt = nullptr;
   GET_THIS_FLASHER(thisEnt);
 
   Entity* parent = thisEnt->owner();  // the C++ member
@@ -287,7 +290,7 @@ static JSValue FlasherRemove(OOJS_NATIVE_ARGS) {
     if (oo::ToShip(parent) != nullptr)
       oo::ToShip(parent)->removeFlasher(thisEnt);
   } else {
-    if (OOVisualEffectEntity* effect = oo::ToEffect(parent))
+    if (oo::VisualEffectEntity* effect = oo::ToEffect(parent))
       effect->removeSubEntity(thisEnt);  // the C++ flasher
   }
 

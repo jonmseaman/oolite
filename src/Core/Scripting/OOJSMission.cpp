@@ -25,18 +25,24 @@ MA 02110-1301, USA.
 
 #include "OOJSMission.h"
 
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "DebugStandards.h"
 #include "GuiDisplayGen.h"
+#include "MusicController.h"
 #include "OOConstToJSString.h"
-#include "OODebugStandards.h"
 #include "OOJSPlayer.h"
 #include "OOJSScript.h"
 #include "OOJSVector.h"
 #include "OOJavaScriptEngine.h"
-#include "OOMusicController.h"
-#include "OOStringExpander.h"
 #include "PlayerEntityScriptMethods.h"
+#include "StringExpander.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/Notification.hpp"
-#include "oofnd/objc/OOException.h"
 
 static JSValue MissionGetProperty(OOJS_GETTER_ARGS);
 static JSValue MissionSetProperty(OOJS_SETTER_ARGS);
@@ -60,6 +66,7 @@ static JSValue MissionSetInstructionsInternal(JSContext* context, int argc,
 */
 static JSValue sCallbackFunction;
 static JSValue sCallbackThis;
+
 // The script that set the callback, shared. The holder is never deleted, so
 // exit(0) runs no script's destructor after the engine has gone.
 static std::shared_ptr<OOJSScript>& CallbackScript() {
@@ -119,8 +126,8 @@ static oo::PList MarkerFromJSObject(JSContext* context, JSValueConst value,
                                     const char* method) {
   oo::PList marker = OOJSPListFromJSObject(context, value);
   if (!marker.isNull() && !marker.isDict()) {
-    OORaiseException(OOInvalidArgumentException,
-                     "Mission.%s: the marker is not a dictionary", method);
+    oo::RaiseException(oo::InvalidArgumentException,
+                       "Mission.%s: the marker is not a dictionary", method);
   }
   return marker;
 }
@@ -130,8 +137,9 @@ static void SetOwnedValue(JSContext* context, JSValue* slot,
                           JSValueConst value) {
   JSValue old = *slot;
   *slot = JS_DupValue(context, value);
-  JS_FreeValue(context, old);  // Zero-filled (integer) values need no freeing,
-                               // and JS_FreeValue() ignores them.
+  // Zero-filled (integer) values need no freeing, and JS_FreeValue() ignores
+  // them.
+  JS_FreeValue(context, old);
 }
 
 static void ClearPendingCallback() {
@@ -229,7 +237,7 @@ void MissionRunCallback() {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
     // Squash any exception, allow cleanup to happen and so forth.
-    OO_LOG(kOOLogException,
+    OO_LOG(oo::kLogException,
            "Ignoring exception {}:{} during handling of mission screen "
            "completion callback.",
            exception->name(), exception->reason());
@@ -280,8 +288,8 @@ static JSValue MissionGetProperty(OOJS_GETTER_ARGS) {
 
     case kExitScreen:
       return OOJSValueFromGUIScreenID(
-          context,
-          (player != nullptr ? player->missionExitScreen() : OOGUIScreenID{}));
+          context, (player != nullptr ? player->missionExitScreen()
+                                      : oo::GUIScreenID{}));
 
     default:
       OOJSReportBadPropertySelector(context, thisObj, magic, sMissionProperties,
@@ -297,7 +305,7 @@ static JSValue MissionGetProperty(OOJS_GETTER_ARGS) {
 static JSValue MissionSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOGUIScreenID exitScreen;
+  oo::GUIScreenID exitScreen;
   PlayerEntity* player = OOPlayerForScripting();
 
   switch (static_cast<MissionProperty>(magic)) {
@@ -328,15 +336,15 @@ static bool ValueToInt32NoError(JSContext* context, JSValueConst value,
                                 int32_t* outValue) {
   if (OOJSValueToInt32(context, value, outValue)) return true;
   if (JS_HasException(context))
-    JS_FreeValue(
-        context,
-        JS_GetException(
-            context));  // or JS_ValueToInt32 exception crashes JS engine
+    JS_FreeValue(context,
+                 // or JS_ValueToInt32 exception crashes JS engine
+                 JS_GetException(context));
   return false;
 }
 
 // markSystem(integer+)
-static JSValue MissionMarkSystem(OOJS_NATIVE_ARGS) {
+static JSValue MissionMarkSystem(JSContext* context, JSValueConst /*oojsThis*/,
+                                 int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -349,8 +357,9 @@ static JSValue MissionMarkSystem(OOJS_NATIVE_ARGS) {
       // (JSVAL_IS_OBJECT() was also true for null, which converts to 0 and so
       // never gets here.)
       if (!JS_IsObject(OOJS_ARGV[i])) {
-        OOJSReportBadArguments(context, "Mission", "markSystem", MIN(argc, 1),
-                               OOJS_ARGV, std::nullopt, "numbers or objects");
+        OOJSReportBadArguments(context, "Mission", "markSystem",
+                               std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                               "numbers or objects");
         return JS_EXCEPTION;
       }
     }
@@ -358,18 +367,21 @@ static JSValue MissionMarkSystem(OOJS_NATIVE_ARGS) {
 
   for (i = 0; i < argc; i++) {
     if (ValueToInt32NoError(context, OOJS_ARGV[i], &dest)) {
-      OOStandardsDeprecated(
+      oo::StandardsDeprecated(
           "Use of numbers for mission.markSystem is deprecated");
-      if (!OOEnforceStandards()) {
+      if (!oo::EnforceStandards()) {
         if (player != nullptr)
           player->addMissionDestinationMarker(
-              (player != nullptr ? player->defaultMarker(dest) : oo::PList()));
+              (player != nullptr
+                   ? player->defaultMarker(static_cast<oo::SystemID>(dest))
+                   : oo::PList()));
       }
-    } else  // must be object, from above
-    {
+    } else {
+      // must be object, from above
       oo::PList marker =
           MarkerFromJSObject(context, OOJS_ARGV[i], "markSystem");
-      OOSystemID system = marker.get<int>("system", -1);
+      oo::SystemID system =
+          static_cast<oo::SystemID>(marker.get<int>("system", -1));
       if (system >= 0) {
         if (player != nullptr) player->addMissionDestinationMarker(marker);
       }
@@ -381,7 +393,9 @@ static JSValue MissionMarkSystem(OOJS_NATIVE_ARGS) {
 }
 
 // unmarkSystem(integer+)
-static JSValue MissionUnmarkSystem(OOJS_NATIVE_ARGS) {
+static JSValue MissionUnmarkSystem(JSContext* context,
+                                   JSValueConst /*oojsThis*/, int argc,
+                                   JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -392,8 +406,9 @@ static JSValue MissionUnmarkSystem(OOJS_NATIVE_ARGS) {
   for (i = 0; i < argc; i++) {
     if (!ValueToInt32NoError(context, OOJS_ARGV[i], &dest)) {
       if (!JS_IsObject(OOJS_ARGV[i])) {
-        OOJSReportBadArguments(context, "Mission", "unmarkSystem", MIN(argc, 1),
-                               OOJS_ARGV, std::nullopt, "numbers or objects");
+        OOJSReportBadArguments(context, "Mission", "unmarkSystem",
+                               std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                               "numbers or objects");
         return JS_EXCEPTION;
       }
     }
@@ -402,22 +417,24 @@ static JSValue MissionUnmarkSystem(OOJS_NATIVE_ARGS) {
   bool result = true;
   for (i = 0; i < argc; i++) {
     if (ValueToInt32NoError(context, OOJS_ARGV[i], &dest)) {
-      OOStandardsDeprecated(
+      oo::StandardsDeprecated(
           "Use of numbers for mission.unmarkSystem is deprecated");
-      if (!OOEnforceStandards()) {
+      if (!oo::EnforceStandards()) {
         if (!(player != nullptr
-                  ? player->removeMissionDestinationMarker(
-                        (player != nullptr ? player->defaultMarker(dest)
-                                           : oo::PList()))
+                  ? player->removeMissionDestinationMarker((
+                        player != nullptr ? player->defaultMarker(
+                                                static_cast<oo::SystemID>(dest))
+                                          : oo::PList()))
                   : false)) {
           result = false;
         }
       }
-    } else  // must be object, from above
-    {
+    } else {
+      // must be object, from above
       oo::PList marker =
           MarkerFromJSObject(context, OOJS_ARGV[i], "unmarkSystem");
-      OOSystemID system = marker.get<int>("system", -1);
+      oo::SystemID system =
+          static_cast<oo::SystemID>(marker.get<int>("system", -1));
       if (system >= 0) {
         if (!(player != nullptr ? player->removeMissionDestinationMarker(marker)
                                 : false)) {
@@ -433,13 +450,15 @@ static JSValue MissionUnmarkSystem(OOJS_NATIVE_ARGS) {
 }
 
 // addMessageText(text : String)
-static JSValue MissionAddMessageText(OOJS_NATIVE_ARGS) {
+static JSValue MissionAddMessageText(JSContext* context,
+                                     JSValueConst /*oojsThis*/, int argc,
+                                     JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
   std::optional<std::string> text;
 
-  if (EXPECT_NOT(argc == 0)) {
+  if (argc == 0) [[unlikely]] {
     OOJS_RETURN_VOID;
   }
 
@@ -457,12 +476,16 @@ static JSValue MissionAddMessageText(OOJS_NATIVE_ARGS) {
 }
 
 // setInstructionsKey(instructionsKey: String [, missionKey : String])
-static JSValue MissionSetInstructionsKey(OOJS_NATIVE_ARGS) {
+static JSValue MissionSetInstructionsKey(JSContext* context,
+                                         JSValueConst /*oojsThis*/, int argc,
+                                         JSValueConst* oojsArgv) {
   return MissionSetInstructionsInternal(context, argc, OOJS_ARGV, true);
 }
 
 // setInstructions(instructions: String [, missionKey : String])
-static JSValue MissionSetInstructions(OOJS_NATIVE_ARGS) {
+static JSValue MissionSetInstructions(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int argc,
+                                      JSValueConst* oojsArgv) {
   return MissionSetInstructionsInternal(context, argc, OOJS_ARGV, false);
 }
 
@@ -475,14 +498,14 @@ static JSValue MissionSetInstructionsInternal(JSContext* context, int argc,
   oo::PList texts;
   std::optional<std::string> missionKey;
 
-  if (EXPECT_NOT(argc == 0)) {
+  if (argc == 0) [[unlikely]] {
     OOJSReportWarning(
         context,
         "Usage error: mission.%s() called with no arguments. Treating as "
         "Mission.%s(null). This call may fail in a future version of Oolite.",
         (isKey ? "setInstructionsKey" : "setInstructions"),
         (isKey ? "setInstructionsKey" : "setInstructions"));
-  } else if (EXPECT_NOT(JS_IsUndefined(argv[0]))) {
+  } else if (JS_IsUndefined(argv[0])) [[unlikely]] {
     OOJSReportBadArguments(
         context, "Mission",
         std::string(isKey ? "setInstructionsKey" : "setInstructions"), 1, argv,
@@ -601,7 +624,8 @@ static void GetParameterBool(JSContext* context, JSValueConst object,
 
 // runScreen(params: dict, callBack:function) - if the callback function is
 // null, emulate the old style runMissionScreen
-static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
+static JSValue MissionRunScreen(JSContext* context, JSValueConst /*oojsThis*/,
+                                int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -610,8 +634,8 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
   JSValue params = JS_UNDEFINED;
 
   // No mission screens during intro.
-  if ((player != nullptr ? player->status() : OOEntityStatus{}) ==
-      OOEntityStatus::kStartGame) {
+  if ((player != nullptr ? player->status() : oo::EntityStatus{}) ==
+      oo::EntityStatus::kStartGame) {
     // (though no JS should be loaded at this stage, so this
     // check may be obsolete - CIM)
     OOJS_RETURN_BOOL(false);
@@ -628,7 +652,7 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
     }
   }
   if (!JS_IsObject(params)) {
-    OOJSReportBadArguments(context, "mission", "runScreen", MIN(argc, 1),
+    OOJSReportBadArguments(context, "mission", "runScreen", std::min(argc, 1),
                            &OOJS_ARGV[0], std::nullopt, "parameter object");
     return JS_EXCEPTION;
   }
@@ -676,8 +700,9 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
     if (titleKey.has_value()) {
       const oo::PList missionText =
           (UNIVERSE != nullptr ? UNIVERSE->getMissiontext() : oo::PList());
+      // -objectForKey:
       std::optional<std::string> message =
-          StringFromPList(missionText.find(*titleKey));  // -objectForKey:
+          StringFromPList(missionText.find(*titleKey));
       if (message.has_value()) {
         if (player != nullptr) player->setMissionTitle(OOExpand(*message));
       } else {
@@ -690,7 +715,7 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
   }
   JS_FreeValue(context, value);
 
-  OOMusicController::sharedController()->setMissionMusic(
+  oo::MusicController::sharedController()->setMissionMusic(
       GetParameterString(context, params, "music"));
   if (player != nullptr)
     player->setMissionOverlayDescriptor(
@@ -707,7 +732,8 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
     double zoom;
     if (JS_ToFloat64(context, &zoom, value) == 0) {
       if (zoom >= 1 && zoom <= CHART_MAX_ZOOM) {
-        if (player != nullptr) player->setCustomChartZoom(zoom);
+        if (player != nullptr)
+          player->setCustomChartZoom(static_cast<oo::Scalar>(zoom));
       } else {
         OOJSReportWarning(
             context,
@@ -723,16 +749,18 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
   value = GetParameter(context, params, "customChartCentre");
   if (!JS_IsUndefined(value)) {
     Vector vValue;
-    if (JSValueToVector(context, value, &vValue)) {
+    if (const std::optional<Vector> converted =
+            JSValueToVector(context, value)) {
+      vValue = *converted;
       NSPoint coords = {vValue.x, vValue.y};
       if (player != nullptr) player->setCustomChartCentre(coords);
     } else {
       if (player != nullptr)
         player->setCustomChartCentre(
-            (player != nullptr
-                 ? player->PlayerEntity::getGalaxy_coordinates()
-                 : NSPoint{}));  // qualified: the final overrider, so the
-                                 // binding test stands in for it
+            (player != nullptr ? player->PlayerEntity::getGalaxy_coordinates()
+                               // qualified: the final overrider, so the binding
+                               // test stands in for it
+                               : NSPoint{}));
       OOJSReportWarning(
           context,
           "Mission.runScreen: invalid value for customChartCentre. Must be "
@@ -744,16 +772,18 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
   value = GetParameter(context, params, "customChartCentreInLY");
   if (!JS_IsUndefined(value)) {
     Vector vValue;
-    if (JSValueToVector(context, value, &vValue)) {
-      NSPoint coords = OOInternalCoordinatesFromGalactic(vValue);
+    if (const std::optional<Vector> converted =
+            JSValueToVector(context, value)) {
+      vValue = *converted;
+      NSPoint coords = oo::InternalCoordinatesFromGalactic(vValue);
       if (player != nullptr) player->setCustomChartCentre(coords);
     } else {
       if (player != nullptr)
         player->setCustomChartCentre(
-            (player != nullptr
-                 ? player->PlayerEntity::getGalaxy_coordinates()
-                 : NSPoint{}));  // qualified: the final overrider, so the
-                                 // binding test stands in for it
+            (player != nullptr ? player->PlayerEntity::getGalaxy_coordinates()
+                               // qualified: the final overrider, so the binding
+                               // test stands in for it
+                               : NSPoint{}));
       OOJSReportWarning(
           context,
           "Mission.runScreen: invalid value for customChartCentreInLY. Must be "
@@ -763,14 +793,15 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
   JS_FreeValue(context, value);
 
   if (UNIVERSE != nullptr)
-    UNIVERSE->removeDemoShips();  // remove any demoship or miniature planet
-                                  // that may be remaining from previous screens
+    // remove any demoship or miniature planet that may be remaining from
+    // previous screens
+    UNIVERSE->removeDemoShips();
 
   ShipEntity* demoShip = nullptr;
   value = GetParameter(context, params, "model");
   if (!JS_IsUndefined(value)) {
-    if ((player != nullptr ? player->status() : OOEntityStatus{}) ==
-            OOEntityStatus::kInFlight &&
+    if ((player != nullptr ? player->status() : oo::EntityStatus{}) ==
+            oo::EntityStatus::kInFlight &&
         JS_IsString(value)) {
       OOJSReportWarning(
           context,
@@ -799,12 +830,12 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
           JS_HasException(context)) {
         JS_FreeValue(context, JS_GetException(context));
       }
-      demoShip->setEntityPersonalityInt(personality);
+      demoShip->setEntityPersonalityInt(static_cast<uint16_t>(personality));
     }
     JS_FreeValue(context, value);
 
-    JSValue demoShipVal =
-        OOJSValueFromCxxObject(context, demoShip);  // the C++ ship's JS value
+    // the C++ ship's JS value
+    JSValue demoShipVal = OOJSValueFromCxxObject(context, demoShip);
     if (JS_SetPropertyStr(context, sMissionObject, "displayModel",
                           demoShipVal) < 0) {
       OOJSReportPendingException(context);
@@ -818,8 +849,8 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
 
   bool allowInterrupt = false;
   // force the allowInterrupt to be YES while in flight
-  if ((player != nullptr ? player->status() : OOEntityStatus{}) ==
-      OOEntityStatus::kInFlight) {
+  if ((player != nullptr ? player->status() : oo::EntityStatus{}) ==
+      oo::EntityStatus::kInFlight) {
     allowInterrupt = true;
   } else {
     GetParameterBool(context, params, "allowInterrupt", &allowInterrupt);
@@ -830,7 +861,8 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
     if (player != nullptr)
       player->setMissionExitScreen(OOGUIScreenIDFromJSValue(context, value));
   } else {
-    if (player != nullptr) player->setMissionExitScreen(OOGUIScreenID::kStatus);
+    if (player != nullptr)
+      player->setMissionExitScreen(oo::GUIScreenID::kStatus);
   }
   JS_FreeValue(context, value);
 
@@ -897,7 +929,7 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
   std::optional<std::string> firstKey =
       GetParameterString(context, params, "initialChoicesKey");
   if (firstKey.has_value()) {
-    OOGUIRow row = UNIVERSE->getGui()->rowForKey(firstKey);
+    oo::GUIRow row = UNIVERSE->getGui()->rowForKey(firstKey);
     if (row != -1) {
       UNIVERSE->getGui()->setSelectedRow(row);
     }
@@ -919,13 +951,15 @@ static JSValue MissionRunScreen(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue MissionRunShipLibrary(OOJS_NATIVE_ARGS) {
+static JSValue MissionRunShipLibrary(JSContext* context,
+                                     JSValueConst /*oojsThis*/, int /*argc*/,
+                                     JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
   bool OK = true;
-  if ((player != nullptr ? player->status() : OOEntityStatus{}) !=
-      OOEntityStatus::kDocked) {
+  if ((player != nullptr ? player->status() : oo::EntityStatus{}) !=
+      oo::EntityStatus::kDocked) {
     OOJSReportWarning(context, "Mission.runShipLibrary: must be docked.");
     OK = false;
   } else {

@@ -22,20 +22,26 @@
 #include <fstream>
 #include <sstream>
 
-#include "OOOXPVerifierStage.h"
-#include "OOPixMap.h"
-#include "OOTexture.h"
-#include "OOTextureLoader.h"
-#include "OOTextureVerifierStage.h"
-#include "oo_test.hpp"
+#include <gtest/gtest.h>
+
+#include "OXPVerifierStage.h"
+#include "PixMap.h"
+#include "Texture.h"
+#include "TextureLoader.h"
+#include "TextureVerifierStage.h"
 #include "oofnd/Log.hpp"
 
 /*	The game's OOLogging.mm reaches the resource manager, so it is not
    linked; the base calls this one function of it (a subclass responsibility).
 */
-void OOLogGenericSubclassResponsibilityForFunction(const char* inFunction) {
+namespace oo {
+
+void LogGenericSubclassResponsibilityForFunction(const char* inFunction) {
   (void)inFunction;
 }
+
+}  // namespace oo
+
 
 /*	The verifier and the resource manager are not linked either (they reach
    the whole game). The stages talk to the verifier through its interface only,
@@ -59,63 +65,68 @@ std::optional<std::string> ResourceManager::pathForFileNamed(
 */
 namespace {
 
-OOTextureFlags gLoaderOptions = OOTextureFlags::kNone;
+oo::TextureFlags gLoaderOptions = oo::TextureFlags::kNone;
 int gPixMapsFreed = 0;
 
 }  // namespace
 
-void OOFreePixMap(OOPixMap* ioPixMap) {
+namespace oo {
+
+void FreePixMap(PixMap* ioPixMap) {
   gPixMapsFreed++;
-  *ioPixMap = OOPixMap{};
+  *ioPixMap = PixMap{};
 }
+
+}  // namespace oo
+
 
 /*	The loader factory and a loader of the file's contents: C++. The root's
    members are defined here (no texture
    loader is linked); the stand-in's subclass answers the result.
 */
-OOTextureLoader::OOTextureLoader() {}
-OOTextureLoader::~OOTextureLoader() {}
-bool OOTextureLoader::getResult(OOPixMap*, OOTextureDataFormat*, uint32_t*,
-                                uint32_t*) {
-  return false;
-}
-std::optional<std::string> OOTextureLoader::cacheKey() { return std::nullopt; }
-std::optional<std::string> OOTextureLoader::descriptionComponents() const {
-  return std::nullopt;
-}
-std::optional<std::string> OOTextureLoader::shortDescriptionComponents() const {
-  return std::nullopt;
-}
-void OOTextureLoader::loadTexture() {}
-// The work manager's task (its vtable): never queued here.
-void OOTextureLoader::performAsyncTask() { std::abort(); }
-void OOTextureLoader::completeAsyncTask() { std::abort(); }
+oo::TextureLoader::TextureLoader() {}
+namespace oo {
 
-class StandInLoader final : public OOTextureLoader {
+TextureLoader::~TextureLoader() {}
+
+}  // namespace oo
+
+std::optional<oo::TextureLoader::Result> oo::TextureLoader::getResult() {
+  return std::nullopt;
+}
+std::optional<std::string> oo::TextureLoader::cacheKey() { return std::nullopt; }
+std::optional<std::string> oo::TextureLoader::descriptionComponents() const {
+  return std::nullopt;
+}
+std::optional<std::string> oo::TextureLoader::shortDescriptionComponents() const {
+  return std::nullopt;
+}
+void oo::TextureLoader::loadTexture() {}
+// The work manager's task (its vtable): never queued here.
+void oo::TextureLoader::performAsyncTask() { std::abort(); }
+void oo::TextureLoader::completeAsyncTask() { std::abort(); }
+
+class StandInLoader final : public oo::TextureLoader {
  public:
   explicit StandInLoader(std::string contents)
       : _contents(std::move(contents)) {}
 
-  bool getResult(OOPixMap* result, OOTextureDataFormat* outFormat,
-                 uint32_t* outWidth, uint32_t* outHeight) override {
-    (void)outFormat;
-    (void)outWidth;
-    (void)outHeight;
+  std::optional<Result> getResult() override {
     unsigned width = 0, height = 0;
     if (std::sscanf(_contents.c_str(), "%ux%u", &width, &height) != 2)
-      return false;
-    *result = OOPixMap{};
-    result->width = width;
-    result->height = height;
-    return true;
+      return std::nullopt;
+    Result result{};
+    result.pixMap.width = width;
+    result.pixMap.height = height;
+    return result;
   }
 
  private:
   std::string _contents;
 };
 
-std::shared_ptr<OOTextureLoader> OOTextureLoader::loaderWithPath(
-    const std::optional<std::string>& path, OOTextureFlags options) {
+std::shared_ptr<oo::TextureLoader> oo::TextureLoader::loaderWithPath(
+    const std::optional<std::string>& path, oo::TextureFlags options) {
   gLoaderOptions = options;
   std::ifstream file(path.value_or(""), std::ios::binary);
   std::stringstream bytes;
@@ -125,7 +136,7 @@ std::shared_ptr<OOTextureLoader> OOTextureLoader::loaderWithPath(
 }
 
 // A texture-handling stage, as the ship data and model stages are.
-class TestTextureUser : public OOTextureHandlingStage {
+class TestTextureUser : public oo::TextureHandlingStage {
  public:
   std::optional<std::string> name() override { return "Using textures"; }
 };
@@ -175,9 +186,9 @@ void WriteFile(const std::filesystem::path& path, const char* contents) {
 
 // The scanner, registered with the verifier and run over its OXP, as the
 // verifier runs it first.
-void RunScanner(OOOXPVerifier* verifier) {
-  OOFileScannerVerifierStage::nameForDependencyForVerifier(verifier);
-  verifier->stageWithName(OOFileScannerVerifierStage::kName)->run();
+void RunScanner(oo::OXPVerifier* verifier) {
+  oo::FileScannerVerifierStage::nameForDependencyForVerifier(verifier);
+  verifier->stageWithName(oo::FileScannerVerifierStage::kName)->run();
 }
 
 const std::vector<std::string> kScannerName = {"Scanning files"};
@@ -190,12 +201,12 @@ const std::vector<std::string> kTextureUserDependents = {
 
 // An OXP with the given files (path, contents), and its verifier with the
 // scanner run over it.
-OOOXPVerifier* MakeVerifier(
+oo::OXPVerifier* MakeVerifier(
     std::initializer_list<std::pair<const char*, const char*>> files) {
   std::filesystem::remove_all(kBase);
   std::filesystem::create_directories(kBase);
   for (const auto& [name, contents] : files) WriteFile(kBase / name, contents);
-  OOOXPVerifier* verifier =
+  oo::OXPVerifier* verifier =
       OOOXPVerifierTestAccess::Make(kBase.generic_string(), kConfiguration);
   RunScanner(verifier);
   StartLog();
@@ -204,46 +215,46 @@ OOOXPVerifier* MakeVerifier(
 
 }  // namespace
 
-OO_TEST(nameAndNeighbours) {
+TEST(OOTextureVerifierStage, nameAndNeighbours) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({});
-    OO_CHECK(OOTextureVerifierStage::nameForReverseDependencyForVerifier(
+    oo::OXPVerifier* verifier = MakeVerifier({});
+    EXPECT_TRUE(oo::TextureVerifierStage::nameForReverseDependencyForVerifier(
                  verifier) == "Testing textures and images");
 
-    const std::shared_ptr<OOTextureVerifierStage> stage =
-        oo::makeShared<OOTextureVerifierStage>();
+    const std::shared_ptr<oo::TextureVerifierStage> stage =
+        oo::makeShared<oo::TextureVerifierStage>();
     stage->setVerifier(verifier);
-    OO_CHECK(stage->name() ==
+    EXPECT_TRUE(stage->name() ==
              std::optional<std::string>("Testing textures and images"));
-    OO_CHECK(stage->dependencies() == kScannerName);
-    OO_CHECK(stage->dependents() == kUnusedName);
-    OO_CHECK(!stage->shouldRun());  // nothing named, no Images
+    EXPECT_TRUE(stage->dependencies() == kScannerName);
+    EXPECT_TRUE(stage->dependents() == kUnusedName);
+    EXPECT_TRUE(!stage->shouldRun());  // nothing named, no Images
     stage->run();
-    OO_CHECK(gLog.empty());
+    EXPECT_TRUE(gLog.empty());
 
     stage->setVerifier(MakeVerifier({{"Images/a.png", "8x8"}}));
-    OO_CHECK(stage->shouldRun());
+    EXPECT_TRUE(stage->shouldRun());
   }
   std::filesystem::remove_all(kBase);
 }
 
-OO_TEST(stagesNameTextures) {
+TEST(OOTextureVerifierStage, stagesNameTextures) {
   {
-    const std::shared_ptr<OOTextureVerifierStage> stage =
-        oo::makeShared<OOTextureVerifierStage>();
+    const std::shared_ptr<oo::TextureVerifierStage> stage =
+        oo::makeShared<oo::TextureVerifierStage>();
     stage->setVerifier(MakeVerifier({{"Textures/hull.png", "8x8"}}));
 
     stage->textureNamed("", "nowhere");
-    OO_CHECK(!stage->shouldRun() && gLog.empty());  // an empty name is ignored
+    EXPECT_TRUE(!stage->shouldRun() && gLog.empty());  // an empty name is ignored
 
     stage->textureNamed("hull.png", "ship.dat");
     stage->textureNamed("builtin.png", "ship.dat");
-    OO_CHECK(stage->shouldRun() && gLog.empty());
+    EXPECT_TRUE(stage->shouldRun() && gLog.empty());
 
     stage->textureNamed("missing.png", "shipdata.plist entry \"a\"");
     stage->textureNamed("missing.png", "shipdata.plist entry \"b\"");
-    OO_CHECK(gLog.size() == 1);
-    OO_CHECK(
+    EXPECT_TRUE(gLog.size() == 1);
+    EXPECT_TRUE(
         LogLinesContaining("----- WARNING: texture \"missing.png\" referenced "
                            "in shipdata.plist entry \"a\" could not be found "
                            "in Test.oxp or in Oolite.") == 1);
@@ -251,10 +262,10 @@ OO_TEST(stagesNameTextures) {
   std::filesystem::remove_all(kBase);
 }
 
-OO_TEST(runLoadsTexturesAndImages) {
+TEST(OOTextureVerifierStage, runLoadsTexturesAndImages) {
   {
-    const std::shared_ptr<OOTextureVerifierStage> stage =
-        oo::makeShared<OOTextureVerifierStage>();
+    const std::shared_ptr<oo::TextureVerifierStage> stage =
+        oo::makeShared<oo::TextureVerifierStage>();
     stage->setVerifier(MakeVerifier({
         {"Textures/pot.png", "64x32"},
         {"Textures/npot.png", "100x30"},
@@ -272,121 +283,119 @@ OO_TEST(runLoadsTexturesAndImages) {
     gPixMapsFreed = 0;
     stage->run();
 
-    OO_CHECK(gLoaderOptions ==
-             (OOTextureFlags::kMinFilterNearest | OOTextureFlags::kNoShrink |
-              OOTextureFlags::kNoFNFMessage | OOTextureFlags::kNeverScale));
-    OO_CHECK(LogLinesContaining("- Textures/pot.png (64x32 px) OK.") == 1);
-    OO_CHECK(LogLinesContaining(
+    EXPECT_TRUE(gLoaderOptions ==
+             (oo::TextureFlags::kMinFilterNearest | oo::TextureFlags::kNoShrink |
+              oo::TextureFlags::kNoFNFMessage | oo::TextureFlags::kNeverScale));
+    EXPECT_TRUE(LogLinesContaining("- Textures/pot.png (64x32 px) OK.") == 1);
+    EXPECT_TRUE(LogLinesContaining(
                  "----- WARNING: image Textures/npot.png has non-power-of-two "
                  "dimensions; it will have to be rescaled (from 100x30 pixels "
                  "to 128x32 pixels) at runtime.") == 1);
-    OO_CHECK(
+    EXPECT_TRUE(
         LogLinesContaining(
             "***** ERROR: image Textures/unreadable.png could not be read.") ==
         1);
-    OO_CHECK(
+    EXPECT_TRUE(
         LogLinesContaining(
             "***** ERROR: texture loader failed to load Textures/fail.png.") ==
         1);
-    OO_CHECK(LogLinesContaining("unused.png") == 0 &&
+    EXPECT_TRUE(LogLinesContaining("unused.png") == 0 &&
              LogLinesContaining("builtin.png") == 0 &&
              LogLinesContaining("missing.png") == 0);
 
     // Every image is checked, named textures first (byte order), then Images
     // (as listed).
-    OO_CHECK(LogLinesContaining("- Images/A.png (3x3 px) OK.") == 0);
-    OO_CHECK(LogLinesContaining(
+    EXPECT_TRUE(LogLinesContaining("- Images/A.png (3x3 px) OK.") == 0);
+    EXPECT_TRUE(LogLinesContaining(
                  "image Images/A.png has non-power-of-two dimensions; it will "
                  "have to be rescaled (from 3x3 pixels to 2x2 pixels)") == 1);
-    OO_CHECK(LogLinesContaining("- Images/b.png (16x16 px) OK.") == 1);
-    OO_CHECK(gLog.size() == 6 &&
+    EXPECT_TRUE(LogLinesContaining("- Images/b.png (16x16 px) OK.") == 1);
+    EXPECT_TRUE(gLog.size() == 6 &&
              gLog.front().find("fail.png") != std::string::npos &&
              gLog.back().find("Images/b.png") != std::string::npos);
-    OO_CHECK(gPixMapsFreed == 4);
+    EXPECT_TRUE(gPixMapsFreed == 4);
 
     // The named textures are forgotten after the run; the images are not.
     gLog.clear();
     stage->run();
-    OO_CHECK(gLog.size() == 2);
-    OO_CHECK(stage->shouldRun());
+    EXPECT_TRUE(gLog.size() == 2);
+    EXPECT_TRUE(stage->shouldRun());
   }
   std::filesystem::remove_all(kBase);
 }
 
-OO_TEST(textureHandlingStage) {
+TEST(OOTextureVerifierStage, textureHandlingStage) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({});
+    oo::OXPVerifier* verifier = MakeVerifier({});
     const std::shared_ptr<TestTextureUser> user = oo::makeShared<TestTextureUser>();
     user->setVerifier(verifier);
-    OO_CHECK(user->name() == std::optional<std::string>("Using textures"));
-    OO_CHECK(user->dependencies() == kScannerName);
-    OO_CHECK(user->dependents() == kTextureUserDependents);
-    OO_CHECK(user->dependents() ==
+    EXPECT_TRUE(user->name() == std::optional<std::string>("Using textures"));
+    EXPECT_TRUE(user->dependencies() == kScannerName);
+    EXPECT_TRUE(user->dependents() == kTextureUserDependents);
+    EXPECT_TRUE(user->dependents() ==
              kTextureUserDependents);  // asked again: no duplicate
 
     const std::shared_ptr<TestSuperCallingTextureUser> superCalling =
         oo::makeShared<TestSuperCallingTextureUser>();
     superCalling->setVerifier(verifier);
-    OO_CHECK(superCalling->dependents() ==
+    EXPECT_TRUE(superCalling->dependents() ==
              (std::vector<std::string>{"Checking for unused files",
                                        "Testing textures and images",
                                        "Extra dependent"}));
 
-    OOOXPVerifierStage* stage = user.get();
-    OO_CHECK(dynamic_cast<OOTextureHandlingStage*>(stage) != nullptr &&
-             dynamic_cast<OOFileHandlingVerifierStage*>(stage) != nullptr);
+    oo::OXPVerifierStage* stage = user.get();
+    EXPECT_TRUE(dynamic_cast<oo::TextureHandlingStage*>(stage) != nullptr &&
+             dynamic_cast<oo::FileHandlingVerifierStage*>(stage) != nullptr);
   }
 }
 
 // A converted texture-handling stage: a C++ subclass of the intermediate class.
 // Global, as the ship data and model stages are.
-class TestCxxTextureUser : public OOTextureHandlingStage {
+class TestCxxTextureUser : public oo::TextureHandlingStage {
  public:
   std::optional<std::string> name() override { return "Using textures in C++"; }
 };
 
-OO_TEST(cxxTextureUserBehindTheFacade) {
+TEST(OOTextureVerifierStage, cxxTextureUserBehindTheFacade) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({});
+    oo::OXPVerifier* verifier = MakeVerifier({});
     const std::shared_ptr<TestCxxTextureUser> user = oo::makeShared<TestCxxTextureUser>();
     user->setVerifier(verifier);
-    OO_CHECK(user->dependents() == kTextureUserDependents);
+    EXPECT_TRUE(user->dependents() == kTextureUserDependents);
 
-    OO_CHECK(user->name() ==
+    EXPECT_TRUE(user->name() ==
              std::optional<std::string>("Using textures in C++"));
-    OO_CHECK(user->dependents() == kTextureUserDependents);
-    OO_CHECK(user->description().starts_with("<TestCxxTextureUser 0x"));
+    EXPECT_TRUE(user->dependents() == kTextureUserDependents);
+    EXPECT_TRUE(user->description().starts_with("<TestCxxTextureUser 0x"));
   }
 }
 
 // The texture stage is global: the verifier's stage lookup by the texture
 // stage's name answers it once it is registered.
-OO_TEST(textureStageFacade) {
+TEST(OOTextureVerifierStage, textureStageFacade) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({{"Images/a.png", "8x8"}});
-    const std::shared_ptr<OOTextureVerifierStage> stage =
-        oo::makeShared<OOTextureVerifierStage>();
-    OO_CHECK(stage->description().starts_with("<OOTextureVerifierStage 0x"));
+    oo::OXPVerifier* verifier = MakeVerifier({{"Images/a.png", "8x8"}});
+    const std::shared_ptr<oo::TextureVerifierStage> stage =
+        oo::makeShared<oo::TextureVerifierStage>();
+    EXPECT_TRUE(stage->description().starts_with("<OOTextureVerifierStage 0x"));
 
-    OO_CHECK(verifier->stageWithName(
-                 OOTextureVerifierStage::nameForReverseDependencyForVerifier(
+    EXPECT_TRUE(verifier->stageWithName(
+                 oo::TextureVerifierStage::nameForReverseDependencyForVerifier(
                      verifier)) == nullptr);
     verifier->registerStage(stage.get());
-    OO_CHECK(verifier->stageWithName(
-                 OOTextureVerifierStage::nameForReverseDependencyForVerifier(
+    EXPECT_TRUE(verifier->stageWithName(
+                 oo::TextureVerifierStage::nameForReverseDependencyForVerifier(
                      verifier)) == stage.get());
-    OO_CHECK(stage->name() ==
+    EXPECT_TRUE(stage->name() ==
              std::optional<std::string>("Testing textures and images"));
-    OO_CHECK(stage->dependencies() == kScannerName);
-    OO_CHECK(stage->dependents() == kUnusedName);
-    OO_CHECK(stage->shouldRun());
+    EXPECT_TRUE(stage->dependencies() == kScannerName);
+    EXPECT_TRUE(stage->dependents() == kUnusedName);
+    EXPECT_TRUE(stage->shouldRun());
     gLog.clear();
     stage->dependencyRegistrationComplete();
     stage->performRun();
-    OO_CHECK(gLog.size() == 1 &&
+    EXPECT_TRUE(gLog.size() == 1 &&
              LogLinesContaining("- Images/a.png (8x8 px) OK.") == 1);
   }
   std::filesystem::remove_all(kBase);
 }
-
-OO_TEST_MAIN()

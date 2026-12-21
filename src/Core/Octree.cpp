@@ -26,18 +26,21 @@ MA 02110-1301, USA.
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <string>
+#include <utility>
 
-#include "OODebugFlags.h"
-#include "OODebugGLDrawing.h"
-#include "OOMacroOpenGL.h"
-#include "OOMaths.h"
-#include "oofnd/objc/OOAssert.h"
+#include "DebugFlags.h"
+#include "DebugGLDrawing.h"
+#include "MacroOpenGL.h"
+#include "Maths.h"
+#include "oofnd/objc/Assert.h"
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-#define OctreeDebugLog(format, ...)                                \
-  do {                                                             \
-    if (EXPECT_NOT(OODebugFlagIsOn(OODebugFlags::kOctreeLogging))) \
-      OO_LOG("octree.debug", format, ##__VA_ARGS__);               \
+#define OctreeDebugLog(format, ...)                                     \
+  do {                                                                  \
+    if (oo::DebugFlagIsOn(oo::DebugFlags::kOctreeLogging)) [[unlikely]] \
+      OO_LOG("octree.debug", format __VA_OPT__(, ) __VA_ARGS__);        \
   } while (0)
 #else
 #define OctreeDebugLog(...) \
@@ -45,7 +48,7 @@ MA 02110-1301, USA.
   } while (0)
 #endif
 
-using Octree_details = struct Octree_details {
+struct Octree_details {
   GLfloat radius;
   const int* octree;
   unsigned char* octree_collision;
@@ -138,7 +141,7 @@ static Vector offsetForOctant(int oct, GLfloat r) {
 #ifndef OODEBUGLDRAWING_DISABLE
 
 void Octree::drawOctree() {
-  OODebugWFState state = OODebugBeginWireframe(false);
+  oo::DebugWFState state = oo::DebugBeginWireframe(false);
 
   OO_ENTER_OPENGL();
   OOGL(glEnable(GL_BLEND));
@@ -150,8 +153,8 @@ void Octree::drawOctree() {
 
   OOGLEND();
 
-  OODebugEndWireframe(state);
-  OOCheckOpenGLErrors([&]() -> std::string {
+  oo::DebugEndWireframe(state);
+  oo::CheckOpenGLErrors([&]() -> std::string {
     return "Octree after drawing " +
            std::format("<Octree {}>", static_cast<const void*>(this));
   });
@@ -173,8 +176,8 @@ void Octree::drawOctreeFromLocation(uint32_t loc, GLfloat scale,
 
   OO_ENTER_OPENGL();
 
-  if (_octree[loc] == -1)  // full
-  {
+  if (_octree[loc] == -1) {
+    // full
     // draw a cube
     glVertex3f(-scale + offset.x, -scale + offset.y, -scale + offset.z);
     glVertex3f(-scale + offset.x, scale + offset.y, -scale + offset.z);
@@ -209,35 +212,35 @@ void Octree::drawOctreeFromLocation(uint32_t loc, GLfloat scale,
     GLfloat sc = 0.5f * scale;
     OCTREE_COLOR(0.4f, 0.4f, 0.4f, 0.5f);
     drawOctreeFromLocation(
-        loc + _octree[loc] + 0, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 0, sc,
         make_vector(offset.x - sc, offset.y - sc, offset.z - sc));
     OCTREE_COLOR(0.0f, 0.0f, 1.0f, 0.5f);
     drawOctreeFromLocation(
-        loc + _octree[loc] + 1, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 1, sc,
         make_vector(offset.x - sc, offset.y - sc, offset.z + sc));
     OCTREE_COLOR(0.0f, 1.0f, 0.0f, 0.5f);
     drawOctreeFromLocation(
-        loc + _octree[loc] + 2, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 2, sc,
         make_vector(offset.x - sc, offset.y + sc, offset.z - sc));
     OCTREE_COLOR(0.0f, 1.0f, 1.0f, 0.5f);
     drawOctreeFromLocation(
-        loc + _octree[loc] + 3, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 3, sc,
         make_vector(offset.x - sc, offset.y + sc, offset.z + sc));
     OCTREE_COLOR(1.0f, 0.0f, 0.0f, 0.5f);
     drawOctreeFromLocation(
-        loc + _octree[loc] + 4, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 4, sc,
         make_vector(offset.x + sc, offset.y - sc, offset.z - sc));
     OCTREE_COLOR(1.0f, 0.0f, 1.0f, 0.5f);
     drawOctreeFromLocation(
-        loc + _octree[loc] + 5, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 5, sc,
         make_vector(offset.x + sc, offset.y - sc, offset.z + sc));
     OCTREE_COLOR(1.0f, 1.0f, 0.0f, 0.5f);
     drawOctreeFromLocation(
-        loc + _octree[loc] + 6, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 6, sc,
         make_vector(offset.x + sc, offset.y + sc, offset.z - sc));
     OCTREE_COLOR(1.0f, 1.0f, 1.0f, 0.5f);
     drawOctreeFromLocation(
-        loc + _octree[loc] + 7, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 7, sc,
         make_vector(offset.x + sc, offset.y + sc, offset.z + sc));
   }
 }
@@ -245,7 +248,7 @@ void Octree::drawOctreeFromLocation(uint32_t loc, GLfloat scale,
 static bool drawTestForCollisions;
 
 void Octree::drawOctreeCollisions() {
-  OODebugWFState state = OODebugBeginWireframe(false);
+  oo::DebugWFState state = oo::DebugBeginWireframe(false);
 
   // it's a series of cubes
   drawTestForCollisions = false;
@@ -254,8 +257,8 @@ void Octree::drawOctreeCollisions() {
   }
   _hasCollision = drawTestForCollisions;
 
-  OODebugEndWireframe(state);
-  OOCheckOpenGLErrors([&]() -> std::string {
+  oo::DebugEndWireframe(state);
+  oo::CheckOpenGLErrors([&]() -> std::string {
     return "Octree after drawing collisions for " +
            std::format("<Octree {}>", static_cast<const void*>(this));
   });
@@ -268,11 +271,12 @@ void Octree::drawOctreeCollisionFromLocation(uint32_t loc, GLfloat scale,
   }
 
   if ((_octree[loc] != 0) &&
-      (_collisionOctree[loc] != static_cast<unsigned char>(0)))  // full - draw
-  {
+      (_collisionOctree[loc] != static_cast<unsigned char>(0))) {
+    // full - draw
     OO_ENTER_OPENGL();
 
-    GLfloat red = static_cast<GLfloat>(_collisionOctree[loc]) / 255.0;
+    GLfloat red = static_cast<GLfloat>(
+        static_cast<GLfloat>(_collisionOctree[loc]) / 255.0);
     glColor4f(1.0, 0.0, 0.0, red);  // 50% translucent
 
     drawTestForCollisions = true;
@@ -318,28 +322,28 @@ void Octree::drawOctreeCollisionFromLocation(uint32_t loc, GLfloat scale,
   if (_octree[loc] > 0) {
     GLfloat sc = 0.5f * scale;
     drawOctreeCollisionFromLocation(
-        loc + _octree[loc] + 0, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 0, sc,
         make_vector(offset.x - sc, offset.y - sc, offset.z - sc));
     drawOctreeCollisionFromLocation(
-        loc + _octree[loc] + 1, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 1, sc,
         make_vector(offset.x - sc, offset.y - sc, offset.z + sc));
     drawOctreeCollisionFromLocation(
-        loc + _octree[loc] + 2, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 2, sc,
         make_vector(offset.x - sc, offset.y + sc, offset.z - sc));
     drawOctreeCollisionFromLocation(
-        loc + _octree[loc] + 3, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 3, sc,
         make_vector(offset.x - sc, offset.y + sc, offset.z + sc));
     drawOctreeCollisionFromLocation(
-        loc + _octree[loc] + 4, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 4, sc,
         make_vector(offset.x + sc, offset.y - sc, offset.z - sc));
     drawOctreeCollisionFromLocation(
-        loc + _octree[loc] + 5, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 5, sc,
         make_vector(offset.x + sc, offset.y - sc, offset.z + sc));
     drawOctreeCollisionFromLocation(
-        loc + _octree[loc] + 6, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 6, sc,
         make_vector(offset.x + sc, offset.y + sc, offset.z - sc));
     drawOctreeCollisionFromLocation(
-        loc + _octree[loc] + 7, sc,
+        loc + static_cast<uint32_t>(_octree[loc]) + 7, sc,
         make_vector(offset.x + sc, offset.y + sc, offset.z + sc));
   }
 }
@@ -352,12 +356,14 @@ static bool isHitByLineSub(const int* octbuffer, unsigned char* collbuffer,
     Vector moveLine = offsetForOctant(octantMask, rad);
     return isHitByLine(octbuffer, collbuffer, nextLevel + octantMask, rd2, v0,
                        v1, moveLine, 0);
-  } else
+  } else {
     return false;
+  }
 }
 
 static bool hasCollided = false;
 static GLfloat hit_dist = 0.0;
+
 static bool isHitByLine(const int* octbuffer, unsigned char* collbuffer,
                         int level, GLfloat rad, Vector v0, Vector v1,
                         Vector off, int face_hit) {
@@ -432,8 +438,9 @@ static bool isHitByLine(const int* octbuffer, unsigned char* collbuffer,
 
   // first test the intersected octant, then the three adjacent, then the next
   // three adjacent, the finally the diagonal octant
-  int oct0, oct1, oct2, oct3;  // test oct0 then oct1, oct2, oct3 then (7 -
-                               // oct1), (7 - oct2), (7 - oct3) then (7 - oct0)
+  // test oct0 then oct1, oct2, oct3 then (7 - oct1), (7 - oct2), (7 - oct3)
+  // then (7 - oct0)
+  int oct0, oct1, oct2, oct3;
   oct0 = octantIntersected;
   oct1 = oct0 ^ 0x01;  // adjacent x
   oct2 = oct0 ^ 0x02;  // adjacent y
@@ -521,8 +528,8 @@ static bool isHitByOctree(Octree_details axialDetails,
   GLfloat axialRadius = axialDetails.radius;
   GLfloat otherRadius = otherDetails.radius;
 
-  if (otherRadius < axialRadius)  // test axial cube against other sphere
-  {
+  if (otherRadius < axialRadius) {
+    // test axial cube against other sphere
     // 'crude and simple' - test sphere against cube...
     if ((otherPosition.x + otherRadius < -axialRadius) ||
         (otherPosition.x - otherRadius > axialRadius) ||
@@ -533,8 +540,8 @@ static bool isHitByOctree(Octree_details axialDetails,
       OctreeDebugLog("{}", "----> Other sphere does not intersect axial cube");
       return false;
     }
-  } else  // test axial sphere against other cube
-  {
+  } else {
+    // test axial sphere against other cube
     Vector d2 = vector_flip(otherPosition);
     Vector axialPosition = resolveVectorInIJK(d2, other_ijk);
     if ((axialPosition.x + axialRadius < -otherRadius) ||
@@ -583,13 +590,15 @@ static bool isHitByOctree(Octree_details axialDetails,
 
     nextDetails.radius = 0.5f * otherRadius;
     for (i = 0; i < 8; i++) {
-      oct = nearest_oct ^ change_oct[i];  // work from nearest to furthest
-      if (nextBuffer[oct])                // don't test empty octants
-      {
+      // work from nearest to furthest
+      oct = static_cast<unsigned int>(nearest_oct ^ change_oct[i]);
+      if (nextBuffer[oct]) {
+        // don't test empty octants
         nextDetails.octree = &nextBuffer[oct];
         nextDetails.octree_collision = &nextCollisionBuffer[oct];
 
-        voff = resolveVectorInIJK(offsetForOctant(oct, otherRadius), other_ijk);
+        voff = resolveVectorInIJK(
+            offsetForOctant(static_cast<int>(oct), otherRadius), other_ijk);
         nextPosition = vector_subtract(otherPosition, voff);
         if (isHitByOctree(axialDetails, nextDetails, nextPosition,
                           other_ijk))  // test octant
@@ -621,14 +630,15 @@ static bool isHitByOctree(Octree_details axialDetails,
 
   nextDetails.radius = 0.5f * axialRadius;
   for (i = 0; i < 8; i++) {
-    oct = nearest_oct ^ change_oct[i];  // work from nearest to furthest
-    if (nextBuffer[oct])                // don't test empty octants
-    {
+    // work from nearest to furthest
+    oct = static_cast<unsigned int>(nearest_oct ^ change_oct[i]);
+    if (nextBuffer[oct]) {
+      // don't test empty octants
       nextDetails.octree = &nextBuffer[oct];
       nextDetails.octree_collision = &nextCollisionBuffer[oct];
 
-      nextPosition =
-          vector_add(otherPosition, offsetForOctant(oct, axialRadius));
+      nextPosition = vector_add(
+          otherPosition, offsetForOctant(static_cast<int>(oct), axialRadius));
       if (isHitByOctree(nextDetails, otherDetails, nextPosition, other_ijk)) {
         return true;  // test octant
       }
@@ -702,8 +712,8 @@ static GLfloat volumeOfOctree(Octree_details octree_details,
   nextDetails.octree_collision = nullptr;  // Placate static analyzer
 
   for (i = 0; i < 8; i++) {
-    if (nextBuffer[i])  // don't test empty octants
-    {
+    if (nextBuffer[i]) {
+      // don't test empty octants
       nextDetails.octree = &nextBuffer[i];
       sumVolume += volumeOfOctree(nextDetails, depthLimit);
     }
@@ -743,9 +753,9 @@ static Vector randomFullNodeFrom(Octree_details details, Vector offset) {
   oct = Ranrot() & 7;
 
   for (i = 0; i < 8; i++) {
-    int octant = oct ^ i;
-    if (nextBuffer[octant])  // don't test empty octants
-    {
+    int octant = static_cast<int>(oct ^ i);
+    if (nextBuffer[octant]) {
+      // don't test empty octants
       nextDetails.octree = &nextBuffer[octant];
       Vector voff = vector_add(offset, offsetForOctant(octant, octRadius));
       return randomFullNodeFrom(nextDetails, voff);
@@ -776,13 +786,13 @@ size_t Octree::totalSize() {
 constexpr int kMinimumBuilderCapacity = 16 << 10;
 
 // Extract top of state stack.
-OOINLINE OOOctreeBuilder::OOOctreeBuildState* OOOctreeBuilder::State(
-    OOOctreeBuilder* self) {
+inline oo::OctreeBuilder::OctreeBuildState* oo::OctreeBuilder::State(
+    oo::OctreeBuilder* self) {
   return &self->_stateStack[self->_level];
 }
 
 // SetNode(): set the value of an entry in _octree, making space if needed.
-OOINLINE void OOOctreeBuilder::SetNode(OOOctreeBuilder* self, uint32_t index,
+inline void oo::OctreeBuilder::SetNode(oo::OctreeBuilder* self, uint32_t index,
                                        int value) {
   if (index < self->_octree.size()) {
     self->_octree[index] = value;
@@ -793,7 +803,7 @@ OOINLINE void OOOctreeBuilder::SetNode(OOOctreeBuilder* self, uint32_t index,
 
 // InsertNode(): set the node at the current insertion point, and increment
 // insertion point.
-OOINLINE void OOOctreeBuilder::InsertNode(OOOctreeBuilder* self, int value) {
+inline void oo::OctreeBuilder::InsertNode(oo::OctreeBuilder* self, int value) {
   OOCAssert(State(self)->remaining > 0,
             "Attempt to add node to a full parent in octree builder.");
   State(self)->remaining--;
@@ -801,7 +811,7 @@ OOINLINE void OOOctreeBuilder::InsertNode(OOOctreeBuilder* self, int value) {
   SetNode(self, State(self)->insertionPoint++, value);
 }
 
-OOOctreeBuilder::OOOctreeBuilder() {
+oo::OctreeBuilder::OctreeBuilder() {
   {
     _octree.resize(kMinimumBuilderCapacity);
 
@@ -814,9 +824,14 @@ OOOctreeBuilder::OOOctreeBuilder() {
   }
 }
 
-OOOctreeBuilder::~OOOctreeBuilder() = default;
+namespace oo {
 
-std::shared_ptr<Octree> OOOctreeBuilder::buildOctreeWithRadius(GLfloat radius) {
+OctreeBuilder::~OctreeBuilder() = default;
+
+}  // namespace oo
+
+std::shared_ptr<Octree> oo::OctreeBuilder::buildOctreeWithRadius(
+    GLfloat radius) {
   OOCAssert(State(this)->remaining == 0 && _level == 0,
             "Attempt to produce octree from an octree builder in an incomplete "
             "state.");
@@ -830,17 +845,19 @@ std::shared_ptr<Octree> OOOctreeBuilder::buildOctreeWithRadius(GLfloat radius) {
   return Octree::initWithData(data, radius);
 }
 
-void OOOctreeBuilder::writeSolid() { InsertNode(this, -1); }
+void oo::OctreeBuilder::writeSolid() { InsertNode(this, -1); }
 
-void OOOctreeBuilder::writeEmpty() { InsertNode(this, 0); }
+void oo::OctreeBuilder::writeEmpty() { InsertNode(this, 0); }
 
-void OOOctreeBuilder::beginInnerNode() {
+void oo::OctreeBuilder::beginInnerNode() {
   OOCAssert(_level < kMaxOctreeDepth,
             "Attempt to build octree exceeding maximum depth.");
 
   // Insert relative offset to next free space.
   uint32_t newInsertionPoint = _nodeCount;
-  InsertNode(this, static_cast<int>(_nodeCount) - State(this)->insertionPoint);
+  InsertNode(this, static_cast<int>(
+                       static_cast<uint32_t>(static_cast<int>(_nodeCount)) -
+                       State(this)->insertionPoint));
 
   /*
           Leave space for eight nodes.
@@ -857,7 +874,7 @@ void OOOctreeBuilder::beginInnerNode() {
   State(this)->remaining = 8;
 }
 
-void OOOctreeBuilder::endInnerNode() {
+void oo::OctreeBuilder::endInnerNode() {
   OOCAssert(
       State(this)->remaining == 0,
       "Attempt to end an inner octree node with fewer than eight children.");
@@ -890,8 +907,8 @@ void OOOctreeBuilder::endInnerNode() {
 
 // Slow path for SetNode() when writing beyond the capacity: expand, then
 // perform set.
-void OOOctreeBuilder::SetNode_slow(OOOctreeBuilder* self, uint32_t index,
-                                   int value) {
+void oo::OctreeBuilder::SetNode_slow(oo::OctreeBuilder* self, uint32_t index,
+                                     int value) {
   std::size_t newCapacity =
       std::max(self->_octree.size() * 2, std::size_t{kMinimumBuilderCapacity});
   newCapacity = std::max(newCapacity, std::size_t{index} + 1);

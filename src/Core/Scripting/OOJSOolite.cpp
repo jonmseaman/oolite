@@ -27,8 +27,13 @@ MA 02110-1301, USA.
 
 #include "OOJSOolite.h"
 
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "ConstToString.h"
 #include "MyOpenGLView.h"
-#include "OOConstToString.h"
 #include "OOJavaScriptEngine.h"
 #include "ResourceManager.h"
 #include "oofnd/FileSystem.hpp"
@@ -212,9 +217,9 @@ static JSValue OoliteGetProperty(OOJS_GETTER_ARGS) {
       std::optional<std::string> toneMapperStr = "OOHDR_TONEMAPPER_UNDEFINED";
 #if OOLITE_WINDOWS
       if ((gameView != nullptr ? gameView->hdrOutput() : false)) {
-        toneMapperStr = OOStringFromHDRToneMapper(
+        toneMapperStr = oo::StringFromHDRToneMapper(
             (gameView != nullptr ? gameView->hdrToneMapper()
-                                 : OOHDRToneMapper{}));
+                                 : oo::HDRToneMapper{}));
       }
 #endif
       if (toneMapperStr.has_value()) result = oo::PList(*toneMapperStr);
@@ -224,9 +229,9 @@ static JSValue OoliteGetProperty(OOJS_GETTER_ARGS) {
     case kSdrToneMapper: {
       std::optional<std::string> toneMapperStr = "OOSDR_TONEMAPPER_UNDEFINED";
       if (!(gameView != nullptr ? gameView->hdrOutput() : false)) {
-        toneMapperStr = OOStringFromSDRToneMapper(
+        toneMapperStr = oo::StringFromSDRToneMapper(
             (gameView != nullptr ? gameView->sdrToneMapper()
-                                 : OOSDRToneMapper{}));
+                                 : oo::SDRToneMapper{}));
       }
       if (toneMapperStr.has_value()) result = oo::PList(*toneMapperStr);
       break;
@@ -266,14 +271,15 @@ static JSValue OoliteSetProperty(OOJS_SETTER_ARGS) {
         float currentColorSaturation =
             (gameView != nullptr ? gameView->colorSaturation() : 0.0f);
         if (gameView != nullptr)
-          gameView->adjustColorSaturation(fValue - currentColorSaturation);
+          gameView->adjustColorSaturation(
+              static_cast<float>(fValue - currentColorSaturation));
         return JS_UNDEFINED;
       }
       break;
 
     case kPostFX:
       if (OOJSValueToInt32(context, value, &iValue)) {
-        iValue = MAX(iValue, 0);
+        iValue = std::max(iValue, 0);
         if (UNIVERSE != nullptr) UNIVERSE->setCurrentPostFX(iValue);
         return JS_UNDEFINED;
       }
@@ -285,12 +291,14 @@ static JSValue OoliteSetProperty(OOJS_SETTER_ARGS) {
       if (sValue.has_value()) {
 #if OOLITE_WINDOWS
         if ((gameView != nullptr ? gameView->hdrOutput() : false)) {
-          if (gameView != nullptr)
-            gameView->setHDRToneMapper(OOHDRToneMapperFromString(*sValue));
-        } else
+          if (gameView != nullptr) {
+            gameView->setHDRToneMapper(oo::HDRToneMapperFromString(*sValue));
+          }
+        } else {
           OOJSReportWarning(
               context,
               "hdrToneMapper cannot be set if not running in HDR mode");
+        }
 #endif
         return JS_UNDEFINED;
       }
@@ -301,12 +309,14 @@ static JSValue OoliteSetProperty(OOJS_SETTER_ARGS) {
       sValue = OOStringFromJSValue(context, value);
       if (sValue.has_value()) {
         if (!(gameView != nullptr ? gameView->hdrOutput() : false)) {
-          if (gameView != nullptr)
-            gameView->setSDRToneMapper(OOSDRToneMapperFromString(*sValue));
-        } else
+          if (gameView != nullptr) {
+            gameView->setSDRToneMapper(oo::SDRToneMapperFromString(*sValue));
+          }
+        } else {
           OOJSReportWarning(
               context,
               "sdrToneMapper cannot be set if not running in SDR mode");
+        }
         return JS_UNDEFINED;
       }
       break;
@@ -363,7 +373,9 @@ static unsigned UnsignedIntValue(const oo::PList& number) {
         if (0 < oolite.compareVersion("1.70"))  log("Old version of Oolite!")
         else  this.doStuffThatRequires170()
 */
-static JSValue OoliteCompareVersion(OOJS_NATIVE_ARGS) {
+static JSValue OoliteCompareVersion(JSContext* context,
+                                    JSValueConst /*oojsThis*/, int argc,
+                                    JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   oo::PList components;

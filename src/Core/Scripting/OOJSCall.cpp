@@ -28,17 +28,18 @@ MA 02110-1301, USA.
 
 #include "OOJSCall.h"
 
+#include <string>
+
+#include "CallByName.h"
+#include "Color.h"               // a colour result (kMethodTypeColorVoid)
+#include "EntityCalledByName.h"  // the entities' by-name methods
 #include "EntityPListForeign.h"  // oo::EntityObjectNode, oo::EntityShortDescription
-#include "OOCallByName.h"
-#include "OOColor.h"               // a colour result (kMethodTypeColorVoid)
-#include "OOEntityCalledByName.h"  // the entities' by-name methods
-#include "OOFunctionAttributes.h"
 #include "OOJSCallEntityMethods.h"  // callObjC()'s names for an entity (generated)
 #include "OOJSQuaternion.h"
 #include "OOJSVector.h"
 #include "OOJavaScriptEngine.h"
-#include "OOShaderUniformMethodType.h"
 #include "PlayerEntity.h"  // the script target (a C++ member)
+#include "ShaderUniformMethodType.h"
 #include "ShipEntity.h"
 #include "oofnd/PListGet.hpp"
 #include "oofnd/String.hpp"
@@ -46,35 +47,36 @@ MA 02110-1301, USA.
 // The by-name call kinds: the uniform type numbers and the ones after them,
 // so typed constants as they are.
 using MethodType = int;
-constexpr MethodType kMethodTypeInvalid = kOOShaderUniformTypeInvalid;
-constexpr MethodType kMethodTypeCharVoid = kOOShaderUniformTypeChar;
+constexpr MethodType kMethodTypeInvalid = oo::kShaderUniformTypeInvalid;
+constexpr MethodType kMethodTypeCharVoid = oo::kShaderUniformTypeChar;
 constexpr MethodType kMethodTypeUnsignedCharVoid =
-    kOOShaderUniformTypeUnsignedChar;
-constexpr MethodType kMethodTypeShortVoid = kOOShaderUniformTypeShort;
+    oo::kShaderUniformTypeUnsignedChar;
+constexpr MethodType kMethodTypeShortVoid = oo::kShaderUniformTypeShort;
 constexpr MethodType kMethodTypeUnsignedShortVoid =
-    kOOShaderUniformTypeUnsignedShort;
-constexpr MethodType kMethodTypeIntVoid = kOOShaderUniformTypeInt;
+    oo::kShaderUniformTypeUnsignedShort;
+constexpr MethodType kMethodTypeIntVoid = oo::kShaderUniformTypeInt;
 constexpr MethodType kMethodTypeUnsignedIntVoid =
-    kOOShaderUniformTypeUnsignedInt;
-constexpr MethodType kMethodTypeLongVoid = kOOShaderUniformTypeLong;
+    oo::kShaderUniformTypeUnsignedInt;
+constexpr MethodType kMethodTypeLongVoid = oo::kShaderUniformTypeLong;
 constexpr MethodType kMethodTypeUnsignedLongVoid =
-    kOOShaderUniformTypeUnsignedLong;
-constexpr MethodType kMethodTypeFloatVoid = kOOShaderUniformTypeFloat;
-constexpr MethodType kMethodTypeDoubleVoid = kOOShaderUniformTypeDouble;
-constexpr MethodType kMethodTypeVectorVoid = kOOShaderUniformTypeVector;
-constexpr MethodType kMethodTypeQuaternionVoid = kOOShaderUniformTypeQuaternion;
-constexpr MethodType kMethodTypeMatrixVoid = kOOShaderUniformTypeMatrix;
-constexpr MethodType kMethodTypePointVoid = kOOShaderUniformTypePoint;
-constexpr MethodType kMethodTypeColorVoid =
-    kOOShaderUniformTypeColor;  // a colour (OOColor *)
-constexpr MethodType kMethodTypeObjectVoid = kOOShaderUniformTypeObject;
+    oo::kShaderUniformTypeUnsignedLong;
+constexpr MethodType kMethodTypeFloatVoid = oo::kShaderUniformTypeFloat;
+constexpr MethodType kMethodTypeDoubleVoid = oo::kShaderUniformTypeDouble;
+constexpr MethodType kMethodTypeVectorVoid = oo::kShaderUniformTypeVector;
+constexpr MethodType kMethodTypeQuaternionVoid =
+    oo::kShaderUniformTypeQuaternion;
+constexpr MethodType kMethodTypeMatrixVoid = oo::kShaderUniformTypeMatrix;
+constexpr MethodType kMethodTypePointVoid = oo::kShaderUniformTypePoint;
+// a colour (OOColor *)
+constexpr MethodType kMethodTypeColorVoid = oo::kShaderUniformTypeColor;
+constexpr MethodType kMethodTypeObjectVoid = oo::kShaderUniformTypeObject;
 constexpr MethodType kMethodTypeObjectObject = kMethodTypeObjectVoid + 1;
 constexpr MethodType kMethodTypeVoidVoid = kMethodTypeObjectObject + 1;
 constexpr MethodType kMethodTypeVoidObject = kMethodTypeVoidVoid + 1;
 constexpr MethodType kMethodTypePListVoid = kMethodTypeVoidObject + 1;
 
 namespace {
-OOINLINE bool MethodExpectsParameter(MethodType type) {
+bool MethodExpectsParameter(MethodType type) {
   return type == kMethodTypeVoidObject || type == kMethodTypeObjectObject;
 }
 }  // namespace
@@ -103,8 +105,7 @@ MethodType MethodTypeOfRow(const OOJSCallEntityMethodRow& row) {
     case OOJSCallEntityMethodForm::kPListVoid:
       return kMethodTypePListVoid;
     case OOJSCallEntityMethodForm::kTyped:
-      return static_cast<MethodType>(
-          OOShaderUniformTypeFromEncoding(row.encoding));
+      return static_cast<MethodType>(oo::ShaderUniformTypeOf(row.type));
   }
   return kMethodTypeInvalid;
 }
@@ -119,7 +120,7 @@ MethodType MethodTypeOfRow(const OOJSCallEntityMethodRow& row) {
 */
 bool CallMethod(JSContext* context, const std::string& oo_jsClassName, int argc,
                 JSValueConst* argv, JSValue* outResult, Entity* entity) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   std::optional<std::string> selectorString;
   std::optional<std::string> paramString;
@@ -139,9 +140,8 @@ bool CallMethod(JSContext* context, const std::string& oo_jsClassName, int argc,
           : nullptr;  // the C++ entity's; no other object is a ship
   if (ship != nullptr) {
     if (PLAYER != nullptr)
-      PLAYER->PlayerEntity::setScriptTarget(
-          ship);  // qualified: the final overrider, so the binding test stands
-                  // in for it
+      // qualified: the final overrider, so the binding test stands in for it
+      PLAYER->PlayerEntity::setScriptTarget(ship);
   }
 
   selectorString = OOStringFromJSValue(context, argv[0]);
@@ -175,7 +175,7 @@ bool CallMethod(JSContext* context, const std::string& oo_jsClassName, int argc,
     } else {
       // An entity's method with a numeric, vector, quaternion, colour or object
       // result is called on its C++ part, its result read as the method's was.
-      OOEntityByNameValue typed;
+      oo::EntityByNameValue typed;
       switch (type) {
         case kMethodTypeCharVoid:
         case kMethodTypeUnsignedCharVoid:
@@ -207,11 +207,11 @@ bool CallMethod(JSContext* context, const std::string& oo_jsClassName, int argc,
 
         case kMethodTypeColorVoid:
           // A colour result is its PList::Object node.
-          result = OOColorObjectNode(typed.color);
+          result = oo::ColorObjectNode(typed.color);
           if (selectorString.has_value() &&
               oo::str::hasSuffix(*selectorString, "_bool"))
-            result = oo::PList(
-                false);  // a colour answered neither -boolValue nor -intValue
+            // a colour answered neither -boolValue nor -intValue
+            result = oo::PList(false);
           break;
 
         case kMethodTypeObjectVoid:
@@ -252,12 +252,13 @@ bool CallMethod(JSContext* context, const std::string& oo_jsClassName, int argc,
           break;
 
         case kMethodTypeUnsignedLongVoid:
-          result = oo::PList::unsignedInteger(typed.integer);
+          result = oo::PList::unsignedInteger(
+              static_cast<std::uint64_t>(typed.integer));
           break;
 
         case kMethodTypeFloatVoid:
         case kMethodTypeDoubleVoid:
-          result = oo::PList(static_cast<double>(typed.real));
+          result = oo::PList(typed.real);
           break;
 
         case kMethodTypeVectorVoid: {
@@ -294,8 +295,8 @@ bool CallMethod(JSContext* context, const std::string& oo_jsClassName, int argc,
           break;
       }
       if (!result.isNull()) {
-        *outResult = OOJSValueFromPList(
-            context, result);  // a Foundation result's PList form
+        // a Foundation result's PList form
+        *outResult = OOJSValueFromPList(context, result);
       }
     }
   } else {
@@ -312,8 +313,6 @@ bool CallMethod(JSContext* context, const std::string& oo_jsClassName, int argc,
   }
 
   return !error;
-
-  OOJS_PROFILE_EXIT
 }
 }  // namespace
 

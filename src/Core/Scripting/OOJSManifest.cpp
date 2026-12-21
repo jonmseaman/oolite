@@ -24,8 +24,11 @@ MA 02110-1301, USA.
 
 #include "OOJSManifest.h"
 
-#include "OOCommodities.h"
-#include "OOCommodityMarket.h"
+#include <algorithm>
+#include <string>
+
+#include "Commodities.h"
+#include "CommodityMarket.h"
 #include "OOJSPlayer.h"
 #include "OOJSPlayerShip.h"
 #include "OOJavaScriptEngine.h"
@@ -76,8 +79,9 @@ static JSClassDef sManifestClass = {
 namespace {
 
 enum class ManifestProperty : std::int16_t {
-  kList  // manifest list, array of commodities: name, unit, quantity,
-         // displayName - read-only
+  // manifest list, array of commodities: name, unit, quantity, displayName -
+  // read-only
+  kList
 };
 
 }  // namespace
@@ -157,10 +161,11 @@ static JSValue ManifestGetProperty(OOJS_GETTER_ARGS) {
   switch (static_cast<ManifestProperty>(magic)) {
     using enum ManifestProperty;
     case kList:
-      result = (entity != nullptr
-                    ? entity->PlayerEntity::cargoListForScripting()
-                    : oo::PList());  // qualified: the final overrider, so the
-                                     // binding test stands in for it
+      result =
+          (entity != nullptr ? entity->PlayerEntity::cargoListForScripting()
+                             // qualified: the final overrider, so the binding
+                             // test stands in for it
+                             : oo::PList());
       break;
 
     default:
@@ -178,8 +183,7 @@ static JSValue ManifestGetProperty(OOJS_GETTER_ARGS) {
 static int ManifestGetOwnProperty(JSContext* context,
                                   JSPropertyDescriptor* desc,
                                   JSValueConst object, JSAtom propID) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   try {
     PlayerEntity* entity = OOPlayerForScripting();
 
@@ -188,7 +192,7 @@ static int ManifestGetOwnProperty(JSContext* context,
      * compatible-ish with 1.80 and earlier except that
      * alienItems and similar aliases don't work */
     std::optional<std::string> key = NameForPropertyID(context, propID);
-    OOCommodities* commodities =
+    oo::Commodities* commodities =
         (UNIVERSE != nullptr
              ? UNIVERSE->getCommodities()
              : nullptr);  // null: no good is defined, as a message to nil
@@ -198,7 +202,9 @@ static int ManifestGetOwnProperty(JSContext* context,
         desc->flags = JS_PROP_C_W_E;
         desc->value = JS_NewInt32(
             context,
-            (entity != nullptr ? entity->cargoQuantityForType(*key) : 0));
+            (entity != nullptr
+                 ? static_cast<int32_t>(entity->cargoQuantityForType(*key))
+                 : 0));
         desc->getter = JS_UNDEFINED;
         desc->setter = JS_UNDEFINED;
       }
@@ -211,8 +217,6 @@ static int ManifestGetOwnProperty(JSContext* context,
     OOJSReportCurrentException(context);
     return -1;
   }
-
-  OOJS_PROFILE_EXIT
 }
 
 // Returns false with an exception pending on failure.
@@ -221,20 +225,21 @@ static bool ManifestSetProperty(JSContext* context, JSValueConst thisObj,
   PlayerEntity* entity = OOPlayerForScripting();
   int32_t iValue;
 
-  OOCommodityMarket* market =
+  oo::CommodityMarket* market =
       (UNIVERSE != nullptr ? UNIVERSE->getCommodityMarket() : nullptr);
-  OOMassUnit unit = (market != nullptr)
-                        ? market->massUnitForGood(key)
-                        : OOMassUnit::kTons;  // OOMassUnit::kTons (0): what a
-                                              // message to nil answered
+  oo::MassUnit unit =
+      (market != nullptr)
+          ? market->massUnitForGood(key)
+          // OOMassUnit::kTons (0): what a message to nil answered
+          : oo::MassUnit::kTons;
   // we can always change gold, platinum & gem-stones quantities, even with
   // special cargo
-  if (unit == OOMassUnit::kTons &&
+  if (unit == oo::MassUnit::kTons &&
       (entity != nullptr ? entity->PlayerEntity::getSpecialCargo()
                          : std::optional<std::string>())
-          .has_value())  // qualified: the final overrider, so the binding test
-                         // stands in for it
-  {
+          .has_value()) {
+    // qualified: the final overrider, so the binding test
+    // stands in for it
     OOJSReportWarning(context,
                       "PlayerShip.manifest['foo'] - cannot modify cargo "
                       "tonnage when Special Cargo is in use.");
@@ -243,7 +248,9 @@ static bool ManifestSetProperty(JSContext* context, JSValueConst thisObj,
 
   if (OOJSValueToInt32(context, value, &iValue)) {
     if (iValue < 0) iValue = 0;
-    if (entity != nullptr) entity->setCargoQuantityForType(key, iValue);
+    if (entity != nullptr)
+      entity->setCargoQuantityForType(key,
+                                      static_cast<oo::CargoQuantity>(iValue));
   } else {
     // OOJSReportBadPropertyValue() takes a tinyid; this is the same message for
     // a named property.
@@ -262,8 +269,7 @@ static bool ManifestSetProperty(JSContext* context, JSValueConst thisObj,
 static int ManifestSetPropertyExotic(JSContext* context, JSValueConst object,
                                      JSAtom propID, JSValueConst value,
                                      JSValueConst receiver, int flags) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   try {
     std::optional<std::string> key = NameForPropertyID(context, propID);
     if (!key.has_value()) {
@@ -306,7 +312,7 @@ static int ManifestSetPropertyExotic(JSContext* context, JSValueConst object,
             get hook overrode it; for other names, it was what later reads
             returned.
     */
-    OOCommodities* commodities =
+    oo::Commodities* commodities =
         (UNIVERSE != nullptr
              ? UNIVERSE->getCommodities()
              : nullptr);  // null: no good is defined, as a message to nil
@@ -319,14 +325,11 @@ static int ManifestSetPropertyExotic(JSContext* context, JSValueConst object,
     OOJSReportCurrentException(context);
     return -1;
   }
-
-  OOJS_PROFILE_EXIT
 }
 
 static int ManifestDeleteProperty(JSContext* context, JSValueConst object,
                                   JSAtom propID) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   try {
     // As before, deleting is setting to undefined.
     std::optional<std::string> key = NameForPropertyID(context, propID);
@@ -336,11 +339,10 @@ static int ManifestDeleteProperty(JSContext* context, JSValueConst object,
     OOJSReportCurrentException(context);
     return -1;
   }
-
-  OOJS_PROFILE_EXIT
 }
 
-static JSValue ManifestComment(OOJS_NATIVE_ARGS) {
+static JSValue ManifestComment(JSContext* context, JSValueConst /*oojsThis*/,
+                               int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> good;
@@ -350,16 +352,15 @@ static JSValue ManifestComment(OOJS_NATIVE_ARGS) {
     good = OOStringFromJSValue(context, OOJS_ARGV[0]);
   }
   if (!good.has_value()) {
-    OOJSReportBadArguments(context, "Manifest", "comment", MIN(argc, 1),
+    OOJSReportBadArguments(context, "Manifest", "comment", std::min(argc, 1),
                            OOJS_ARGV, std::nullopt, "good");
     return JS_EXCEPTION;
   }
 
-  OOCommodityMarket* market =
-      (PLAYER != nullptr
-           ? PLAYER->getShipCommodityData()
-           : static_cast<OOCommodityMarket*>(nullptr));  // null: no comment,
-                                                         // as a message to nil
+  oo::CommodityMarket* market =
+      (PLAYER != nullptr ? PLAYER->getShipCommodityData()
+                         // null: no comment, as a message to nil
+                         : static_cast<oo::CommodityMarket*>(nullptr));
   if (market != nullptr) information = market->commentForGood(*good);
 
   OOJS_RETURN_STRING_OR_NULL(information);
@@ -367,7 +368,8 @@ static JSValue ManifestComment(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue ManifestSetComment(OOJS_NATIVE_ARGS) {
+static JSValue ManifestSetComment(JSContext* context, JSValueConst /*oojsThis*/,
+                                  int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   bool OK;
@@ -379,16 +381,16 @@ static JSValue ManifestSetComment(OOJS_NATIVE_ARGS) {
     information = OOStringFromJSValue(context, OOJS_ARGV[1]);
   }
   if (!good.has_value() || !information.has_value()) {
-    OOJSReportBadArguments(context, "Manifest", "setComment", MIN(argc, 2),
+    OOJSReportBadArguments(context, "Manifest", "setComment", std::min(argc, 2),
                            OOJS_ARGV, std::nullopt,
                            "good and information text");
     return JS_EXCEPTION;
   }
 
-  OOCommodityMarket* market =
+  oo::CommodityMarket* market =
       (PLAYER != nullptr ? PLAYER->getShipCommodityData()
-                         : static_cast<OOCommodityMarket*>(
-                               nullptr));  // null: false, as a message to nil
+                         // null: false, as a message to nil
+                         : static_cast<oo::CommodityMarket*>(nullptr));
   OK = market != nullptr && market->setComment(*information, *good);
 
   OOJS_RETURN_BOOL(OK);
@@ -396,7 +398,9 @@ static JSValue ManifestSetComment(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue ManifestShortComment(OOJS_NATIVE_ARGS) {
+static JSValue ManifestShortComment(JSContext* context,
+                                    JSValueConst /*oojsThis*/, int argc,
+                                    JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> good;
@@ -406,16 +410,15 @@ static JSValue ManifestShortComment(OOJS_NATIVE_ARGS) {
     good = OOStringFromJSValue(context, OOJS_ARGV[0]);
   }
   if (!good.has_value()) {
-    OOJSReportBadArguments(context, "Manifest", "shortComment", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "good");
+    OOJSReportBadArguments(context, "Manifest", "shortComment",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt, "good");
     return JS_EXCEPTION;
   }
 
-  OOCommodityMarket* market =
-      (PLAYER != nullptr
-           ? PLAYER->getShipCommodityData()
-           : static_cast<OOCommodityMarket*>(nullptr));  // null: no comment,
-                                                         // as a message to nil
+  oo::CommodityMarket* market =
+      (PLAYER != nullptr ? PLAYER->getShipCommodityData()
+                         // null: no comment, as a message to nil
+                         : static_cast<oo::CommodityMarket*>(nullptr));
   if (market != nullptr) information = market->shortCommentForGood(*good);
 
   OOJS_RETURN_STRING_OR_NULL(information);
@@ -423,7 +426,9 @@ static JSValue ManifestShortComment(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue ManifestSetShortComment(OOJS_NATIVE_ARGS) {
+static JSValue ManifestSetShortComment(JSContext* context,
+                                       JSValueConst /*oojsThis*/, int argc,
+                                       JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   bool OK;
@@ -435,16 +440,16 @@ static JSValue ManifestSetShortComment(OOJS_NATIVE_ARGS) {
     information = OOStringFromJSValue(context, OOJS_ARGV[1]);
   }
   if (!good.has_value() || !information.has_value()) {
-    OOJSReportBadArguments(context, "Manifest", "setShortComment", MIN(argc, 2),
-                           OOJS_ARGV, std::nullopt,
+    OOJSReportBadArguments(context, "Manifest", "setShortComment",
+                           std::min(argc, 2), OOJS_ARGV, std::nullopt,
                            "good and information text");
     return JS_EXCEPTION;
   }
 
-  OOCommodityMarket* market =
+  oo::CommodityMarket* market =
       (PLAYER != nullptr ? PLAYER->getShipCommodityData()
-                         : static_cast<OOCommodityMarket*>(
-                               nullptr));  // null: false, as a message to nil
+                         // null: false, as a message to nil
+                         : static_cast<oo::CommodityMarket*>(nullptr));
   OK = market != nullptr && market->setShortComment(*information, *good);
 
   OOJS_RETURN_BOOL(OK);

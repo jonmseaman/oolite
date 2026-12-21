@@ -18,7 +18,8 @@ endif
 # threads under _WIN32), so each link printed "argument unused during compilation: '-pthread'".
 # On Windows the threads dependency is the same compile flag without the unused link flag, so the
 # objects and the links are unchanged and the driver has nothing to report.
-if host_machine.system() == 'windows'
+# Not for the Visual Studio toolchains, which have no -pthread and need no threads flag.
+if host_machine.system() == 'windows' and not msvc_syntax
     meson.override_dependency('threads', declare_dependency(compile_args: ['-pthread']))
 endif
 quickjs_dep = dependency(
@@ -52,11 +53,11 @@ oolite_dependencies += quickjs_dep
 # added lacks it. (Compiler checks can't use a subproject's dependency, so read
 # its header.)
 if import('fs').read(
-    meson.project_source_root() / 'subprojects' / 'quickjs-0.18.0' / 'quickjs.h',
+    meson.project_source_root() / 'third_party' / 'quickjs-0.18.0' / 'quickjs.h',
 ).contains('JS_SetFunctionCallHook')
     add_project_arguments('-DOOJS_QUICKJS_CALL_HOOK=1', language: c_family)
 else
-    warning('subprojects/quickjs-ng predates Oolite\'s function call hook patch, so the profiler will time natives only. Run "meson subprojects update --reset quickjs-ng" and rebuild.')
+    warning('third_party/quickjs-0.18.0 predates Oolite\'s function call hook patch, so the profiler will time natives only. Run "meson subprojects update --reset quickjs-ng" and rebuild.')
 endif
 
 if get_option('b_lto')
@@ -66,7 +67,7 @@ if get_option('b_lto')
         if host_os != 'darwin'
             oolite_link_args += ['-Wl,--thinlto-cache-dir=thinlto_cache']
         endif
-    else
+    elif not msvc_syntax
         add_project_arguments('-flto=auto', language: c_family)
         oolite_link_args += ['-flto=auto']
     endif

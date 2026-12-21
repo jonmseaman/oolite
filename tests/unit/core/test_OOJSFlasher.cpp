@@ -19,9 +19,11 @@
 	Run: tests/run.sh unit
 */
 
-#include "OOColor.h"
+#include <gtest/gtest.h>
+
+#include "Color.h"
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
 #include "EntityManualRefs.h"  // the tests' manual references
@@ -43,27 +45,29 @@ public:
 
 
 // Global, as the game's.
-class OOLightParticleEntity : public Entity
+namespace oo {
+
+class LightParticleEntity : public Entity
 {
 public:
 	float diameter();
 	void setDiameter(float diameter);
-	void setColor(OOColor *color);
+	void setColor(oo::Color *color);
 
 	float _diameter = 0;
-	std::shared_ptr<OOColor> _color;
+	std::shared_ptr<oo::Color> _color;
 };
 
 
 /*	A flasher whose frequency is 99 raises from frequency(), one whose frequency is 98 throws a C++
 	exception, so the test sees what an exception under a native becomes.
 */
-class OOFlasherEntity : public OOLightParticleEntity
+class FlasherEntity : public LightParticleEntity
 {
 public:
 	bool isActive();
 	void setActive(bool active);
-	std::shared_ptr<OOColor> color();
+	std::shared_ptr<oo::Color> color();
 	float frequency();
 	void setFrequency(float frequency);
 	float phase();
@@ -80,6 +84,9 @@ public:
 	float _fraction = 0;
 	float _phase = 0;
 };
+
+}  // namespace oo
+
 
 
 // What an entity's JS object holds: a weak reference to the C++ entity.
@@ -107,16 +114,18 @@ public:
 class ShipEntity : public Entity
 {
 public:
-	void removeFlasher(OOFlasherEntity *flasher);
+	void removeFlasher(oo::FlasherEntity *flasher);
 
-	OOFlasherEntity *_removedFlasher = nullptr;
+	oo::FlasherEntity *_removedFlasher = nullptr;
 };
 
 // A visual effect: the C++ part of its object, with the one member the
 // binding calls (declared as OOVisualEffectEntity.h declares it).
 typedef TestEntityObject OOVisualEffectSubEntity;	// as OOVisualEffectEntity.h names it
 
-class OOVisualEffectEntity : public Entity
+namespace oo {
+
+class VisualEffectEntity : public Entity
 {
 public:
 	void removeSubEntity(OOVisualEffectSubEntity *sub);
@@ -124,6 +133,9 @@ public:
 
 	::TestEntityObject *_removed = nullptr;
 };
+
+}  // namespace oo
+
 
 void InitOOJSFlasher(JSContext* context, JSValueConst global);
 // The category's bodies, which the stand-in's overrides call as the C++ class's do (declared in OOJSFlasher.h).
@@ -133,7 +145,6 @@ bool OOJSFlasherIsVisibleToScripts(void);
 #include "OOJSEngineCore.h"
 
 
-#include "oo_test.hpp"
 
 #include <cstdarg>
 #include <cstdint>
@@ -146,14 +157,14 @@ bool OOJSFlasherIsVisibleToScripts(void);
 bool TestEntityObject::isShip()  { return _isShip; }
 
 
-void ShipEntity::removeFlasher(OOFlasherEntity *flasher)  { _removedFlasher = flasher; }
+void ShipEntity::removeFlasher(oo::FlasherEntity *flasher)  { _removedFlasher = flasher; }
 
 
-void OOVisualEffectEntity::removeSubEntity(OOVisualEffectSubEntity *sub)  { _removed = sub; }
+void oo::VisualEffectEntity::removeSubEntity(OOVisualEffectSubEntity *sub)  { _removed = sub; }
 ::TestEntityObject *TestObjectOf(Entity *entity);	// defined below
 #define OO_ENTITY_HELPERS_STAND_IN_CXX
 #include "EntityHelpersStandIn.h"	// EntityHelpers.mm's, on the test's objects
-void OOVisualEffectEntity::removeSubEntity(Entity *sub)  { _removed = TestObjectOf(sub); }	// its object, as the binding passed it
+void oo::VisualEffectEntity::removeSubEntity(Entity *sub)  { _removed = TestObjectOf(sub); }	// its object, as the binding passed it
 
 // The root's JS category, as the game's asks the C++ part: the engine sends these
 // selectors to the wrapped object.
@@ -167,31 +178,31 @@ JSClassID Entity::jsClassID()  { return 0; }
 std::optional<std::string> Entity::jsClassName()  { return std::string("Entity"); }
 bool Entity::isVisibleToScripts()  { return false; }
 
-float OOLightParticleEntity::diameter()  { return _diameter; }
-void OOLightParticleEntity::setDiameter(float diameter)  { _diameter = diameter; }
-void OOLightParticleEntity::setColor(OOColor *color)  { _color = oo::share(color); }
+float oo::LightParticleEntity::diameter()  { return _diameter; }
+void oo::LightParticleEntity::setDiameter(float diameter)  { _diameter = diameter; }
+void oo::LightParticleEntity::setColor(oo::Color *color)  { _color = oo::share(color); }
 
-bool OOFlasherEntity::isActive()  { return _active; }
-void OOFlasherEntity::setActive(bool active)  { _active = active; }
-std::shared_ptr<OOColor> OOFlasherEntity::color()  { return _color; }
-void OOFlasherEntity::setFrequency(float frequency)  { _frequency = frequency; }
-float OOFlasherEntity::fraction()  { return _fraction; }
-void OOFlasherEntity::setFraction(float fraction)  { _fraction = fraction; }
-float OOFlasherEntity::phase()  { return _phase; }
-void OOFlasherEntity::setPhase(float phase)  { _phase = phase; }
+bool oo::FlasherEntity::isActive()  { return _active; }
+void oo::FlasherEntity::setActive(bool active)  { _active = active; }
+std::shared_ptr<oo::Color> oo::FlasherEntity::color()  { return _color; }
+void oo::FlasherEntity::setFrequency(float frequency)  { _frequency = frequency; }
+float oo::FlasherEntity::fraction()  { return _fraction; }
+void oo::FlasherEntity::setFraction(float fraction)  { _fraction = fraction; }
+float oo::FlasherEntity::phase()  { return _phase; }
+void oo::FlasherEntity::setPhase(float phase)  { _phase = phase; }
 
-float OOFlasherEntity::frequency()
+float oo::FlasherEntity::frequency()
 {
-	if (_frequency == 99)  OORaiseException(OOInvalidArgumentException, "frequency %s", "boom");
+	if (_frequency == 99)  oo::RaiseException(oo::InvalidArgumentException, "frequency %s", "boom");
 	if (_frequency == 98)  throw std::runtime_error("cxx boom");
 	return _frequency;
 }
 
 
 // The binding's category, as the C++ class's overrides answer it.
-JSClassID OOFlasherEntity::jsClassID()  { return ::JSFlasherClassID(); }
-std::optional<std::string> OOFlasherEntity::jsClassName()  { return ::OOJSFlasherJSClassName(); }
-bool OOFlasherEntity::isVisibleToScripts()  { return ::OOJSFlasherIsVisibleToScripts(); }
+JSClassID oo::FlasherEntity::jsClassID()  { return ::JSFlasherClassID(); }
+std::optional<std::string> oo::FlasherEntity::jsClassName()  { return ::OOJSFlasherJSClassName(); }
+bool oo::FlasherEntity::isVisibleToScripts()  { return ::OOJSFlasherIsVisibleToScripts(); }
 
 
 // MARK: What the rest of the engine provides ------------------------------------------------------
@@ -407,11 +418,11 @@ JSRuntime *sRuntime = nullptr;
 JSContext *sContext = nullptr;
 JSValue sGlobal = JS_UNDEFINED;	// held for the life of the test
 TestEntityObject *sFlasher = nullptr;					// the flasher's object
-OOFlasherEntity *sFlasherPart = nullptr;	// its C++ part
+oo::FlasherEntity *sFlasherPart = nullptr;	// its C++ part
 TestEntityObject *sShip = nullptr;	// a ship's object and its C++ part
 ShipEntity *sShipPart = nullptr;
 TestEntityObject *sEffect = nullptr;	// an effect's object and its C++ part
-OOVisualEffectEntity *sEffectPart = nullptr;
+oo::VisualEffectEntity *sEffectPart = nullptr;
 
 
 // A JS object of the class, with the class's prototype and a holder of the entity's C++ part in
@@ -461,14 +472,14 @@ void SetUpContext()
 	sShipPart = static_cast<ShipEntity *>(sShip->_cxxEntity.get());
 	sShip->_isShip = true;
 	sEffect = oo::test::NewRetained<TestEntityObject>();
-	sEffect->_cxxEntity = oo::makeShared<OOVisualEffectEntity>();
-	sEffectPart = static_cast<OOVisualEffectEntity *>(sEffect->_cxxEntity.get());
+	sEffect->_cxxEntity = oo::makeShared<oo::VisualEffectEntity>();
+	sEffectPart = static_cast<oo::VisualEffectEntity *>(sEffect->_cxxEntity.get());
 	sFlasher = oo::test::NewRetained<TestEntityObject>();
-	const std::shared_ptr<OOFlasherEntity> part = oo::makeShared<OOFlasherEntity>();
+	const std::shared_ptr<oo::FlasherEntity> part = oo::makeShared<oo::FlasherEntity>();
 	sFlasher->_cxxEntity = part;
 	sFlasherPart = part.get();
 	sFlasherPart->_active = true;
-	sFlasherPart->_color = OOColor::colorWithRed(1, 0.5f, 0.25f, 1);
+	sFlasherPart->_color = oo::Color::colorWithRed(1, 0.5f, 0.25f, 1);
 	sFlasherPart->_frequency = 2;
 	sFlasherPart->_fraction = 0.5f;
 	sFlasherPart->_phase = 0.25f;
@@ -503,25 +514,25 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSFlasher, registration)
 {
 	SetUpContext();
 	JSClassID flasherClass = sFlasher->oo_jsClassID();
-	OO_CHECK(flasherClass != 0 && OOJSClassName(flasherClass) != nullptr && std::strcmp(OOJSClassName(flasherClass), "Flasher") == 0);
+	EXPECT_TRUE(flasherClass != 0 && OOJSClassName(flasherClass) != nullptr && std::strcmp(OOJSClassName(flasherClass), "Flasher") == 0);
 	JSValue prototype = JS_GetClassProto(sContext, flasherClass);
-	OO_CHECK(JS_IsObject(prototype));
+	EXPECT_TRUE(JS_IsObject(prototype));
 	JS_FreeValue(sContext, prototype);
-	OO_CHECK(OOJSIsSubclass(flasherClass, sFakeEntityClassID));
-	OO_CHECK_EQ(sConverters[flasherClass], 1);
-	OO_CHECK(sFlasher->oo_jsClassName() == std::optional<std::string>("Flasher"));
-	OO_CHECK(sFlasher->isVisibleToScripts());
+	EXPECT_TRUE(OOJSIsSubclass(flasherClass, sFakeEntityClassID));
+	EXPECT_EQ(sConverters[flasherClass], 1);
+	EXPECT_TRUE(sFlasher->oo_jsClassName() == std::optional<std::string>("Flasher"));
+	EXPECT_TRUE(sFlasher->isVisibleToScripts());
 	OO_CHECK_EVAL("typeof Flasher", "function");
 	OO_CHECK_EVAL("new Flasher()", "threw: unconstructable");
 	OO_CHECK_EVAL("Object.getPrototypeOf(Flasher.prototype) === Entity.prototype", "true");
@@ -529,7 +540,7 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(properties)
+TEST(OOJSFlasher, properties)
 {
 	OO_CHECK_EVAL("flasher.active", "true");
 	OO_CHECK_EVAL("flasher.color", "1,0.5,0.25,1");
@@ -541,7 +552,7 @@ OO_TEST(properties)
 }
 
 
-OO_TEST(setters)
+TEST(OOJSFlasher, setters)
 {
 	OO_CHECK_EVAL("(function () { flasher.active = 0; return flasher.active; })()", "false");
 	OO_CHECK_EVAL("(function () { flasher.active = 'yes'; return flasher.active; })()", "true");
@@ -555,42 +566,42 @@ OO_TEST(setters)
 	OO_CHECK_EVAL("(function () { flasher.size = 4; return flasher.size; })()", "4");
 	OO_CHECK_EVAL("(function () { flasher.size = 0; return flasher.size; })()", "threw: bad property value");
 	OO_CHECK_EVAL("(function () { flasher.size = 'abc'; return flasher.size; })()", "threw: bad property value");
-	OO_CHECK(sFlasherPart->_frequency == 0 && sFlasherPart->_fraction == 1 && sFlasherPart->_phase == -0.75f && sFlasherPart->_diameter == 4);
+	EXPECT_TRUE(sFlasherPart->_frequency == 0 && sFlasherPart->_fraction == 1 && sFlasherPart->_phase == -0.75f && sFlasherPart->_diameter == 4);
 }
 
 
-OO_TEST(color)
+TEST(OOJSFlasher, color)
 {
 	OO_CHECK_EVAL("(function () { flasher.color = [0, 1, 0]; return flasher.color; })()", "0,1,0,1");
 	OO_CHECK_EVAL("(function () { flasher.color = 'redColor'; return flasher.color; })()", "1,0,0,1");
 	OO_CHECK_EVAL("(function () { flasher.color = null; return flasher.color; })()", "null");
-	OO_CHECK(sFlasherPart->_color == nullptr);
+	EXPECT_TRUE(sFlasherPart->_color == nullptr);
 	OO_CHECK_EVAL("(function () { flasher.color = 'not a colour'; return flasher.color; })()", "threw: bad property value");
 	OO_CHECK_EVAL("(function () { flasher.color = [0.25, 0.5, 0.75, 0.5]; return flasher.color; })()", "0.25,0.5,0.75,0.5");
-	OO_CHECK(sFlasherPart->_color != nullptr && sFlasherPart->_color->alphaComponent() == 0.5f);
+	EXPECT_TRUE(sFlasherPart->_color != nullptr && sFlasherPart->_color->alphaComponent() == 0.5f);
 }
 
 
-OO_TEST(remove)
+TEST(OOJSFlasher, remove)
 {
 	SetUpContext();
 	sShipPart->_removedFlasher = nullptr;
 	sFlasher->_owner = sShip;
 	OO_CHECK_EVAL("flasher.remove()", "undefined");
-	OO_CHECK(sShipPart->_removedFlasher == sFlasherPart);
+	EXPECT_TRUE(sShipPart->_removedFlasher == sFlasherPart);
 	sFlasher->_owner = sEffect;
 	OO_CHECK_EVAL("flasher.remove()", "undefined");
-	OO_CHECK(sEffectPart->_removed == sFlasher);
+	EXPECT_TRUE(sEffectPart->_removed == sFlasher);
 	sFlasher->_owner = sShip;
 	// The prototype has no entity: the binding's getter fails without reporting an error, which
 	// ends the script uncatchably, and nothing is removed.
 	sShipPart->_removedFlasher = nullptr;
 	OO_CHECK_EVAL("Flasher.prototype.remove()", "<evaluation failed>");
-	OO_CHECK(sShipPart->_removedFlasher == nullptr);
+	EXPECT_TRUE(sShipPart->_removedFlasher == nullptr);
 }
 
 
-OO_TEST(otherObjects)
+TEST(OOJSFlasher, otherObjects)
 {
 	// An entity that is not a flasher, and the prototype: the binding's getter fails without
 	// reporting an error, which ends the script uncatchably.
@@ -602,7 +613,7 @@ OO_TEST(otherObjects)
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSFlasher, nativeExceptions)
 {
 	SetUpContext();
 	// The property getter is a native (OOJS_NATIVE_ENTER): a raise from the entity is a JS error,
@@ -613,9 +624,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("flasher.frequency", "threw: Native exception: cxx boom");
 	sFlasherPart->_frequency = 2;
 	OO_CHECK_EVAL("flasher.frequency", "2");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

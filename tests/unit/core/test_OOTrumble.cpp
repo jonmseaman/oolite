@@ -27,15 +27,16 @@
 #include <string>
 #include <vector>
 
-#include "OOALSound.h"
-#include "OOCommodityMarket.h"
-#include "OOEntityHold.h"  // the cargo list
-#include "OOMaths.h"
-#include "OOSoundSource.h"
-#include "OOTexture.h"
-#include "OOTrumble.h"
-#include "OOTypes.h"
-#include "oo_test.hpp"
+#include <gtest/gtest.h>
+
+#include "ALSound.h"
+#include "CommodityMarket.h"
+#include "EntityHold.h"  // the cargo list
+#include "Maths.h"
+#include "SoundSource.h"
+#include "Texture.h"
+#include "Trumble.h"
+#include "Types.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/String.hpp"
 
@@ -48,87 +49,102 @@ static std::vector<std::string>
 // The C++ OOTexture: the factory the trumble calls, recorded, answering a
 // texture; and the root's own members, which a texture needs (OOTexture.mm
 // links the loaders and the game). The trumble never applies it here.
-std::shared_ptr<OOTexture> OOTexture::textureWithName(
+std::shared_ptr<oo::Texture> oo::Texture::textureWithName(
     const std::optional<std::string>& name,
-    const std::optional<std::string>& directory, OOTextureFlags options,
+    const std::optional<std::string>& directory, oo::TextureFlags options,
     GLfloat anisotropy, GLfloat lodBias) {
   gLog.push_back(
       "texture " + name.value_or("-") + " in " + directory.value_or("-") +
       " options " + std::to_string(oo::ToUnderlying(options)) + " anisotropy " +
       std::to_string(anisotropy) + " lodBias " + std::to_string(lodBias));
-  return oo::makeShared<OOTexture>();
+  return oo::makeShared<oo::Texture>();
 }
-OOTexture::OOTexture() {}
-OOTexture::~OOTexture() {}
-void OOTexture::apply() { std::abort(); }
-void OOTexture::ensureFinishedLoading() {}
-bool OOTexture::isFinishedLoading() { return true; }
-std::optional<std::string> OOTexture::cacheKey() { return std::nullopt; }
-NSSize OOTexture::dimensions() { return NSSize{}; }
-NSSize OOTexture::originalDimensions() { return dimensions(); }
-bool OOTexture::isMipMapped() { return false; }
-OOPixMap OOTexture::copyPixMapRepresentation() { return OOPixMap{}; }
-bool OOTexture::isRectangleTexture() { return false; }
-bool OOTexture::isCubeMap() { return false; }
-NSSize OOTexture::texCoordsScale() { return NSSize{1.0, 1.0}; }
-GLint OOTexture::glTextureName() { return 0; }
+oo::Texture::Texture() {}
+namespace oo {
+
+Texture::~Texture() {}
+
+}  // namespace oo
+
+void oo::Texture::apply() { std::abort(); }
+void oo::Texture::ensureFinishedLoading() {}
+bool oo::Texture::isFinishedLoading() { return true; }
+std::optional<std::string> oo::Texture::cacheKey() { return std::nullopt; }
+NSSize oo::Texture::dimensions() { return NSSize{}; }
+NSSize oo::Texture::originalDimensions() { return dimensions(); }
+bool oo::Texture::isMipMapped() { return false; }
+oo::PixMap oo::Texture::copyPixMapRepresentation() { return oo::PixMap{}; }
+bool oo::Texture::isRectangleTexture() { return false; }
+bool oo::Texture::isCubeMap() { return false; }
+NSSize oo::Texture::texCoordsScale() { return NSSize{1.0, 1.0}; }
+GLint oo::Texture::glTextureName() { return 0; }
 #ifndef NDEBUG
-std::optional<std::string> OOTexture::name() { return std::nullopt; }
+std::optional<std::string> oo::Texture::name() { return std::nullopt; }
 #endif
-std::optional<std::string> OOTexture::descriptionComponents() const {
+std::optional<std::string> oo::Texture::descriptionComponents() const {
   return std::nullopt;
 }
-std::optional<std::string> OOTexture::shortDescriptionComponents() const {
+std::optional<std::string> oo::Texture::shortDescriptionComponents() const {
   return std::nullopt;
 }
-std::string OOTexture::description() const {
+std::string oo::Texture::description() const {
   return oo::str::format("<OOTexture %s>",
                          oo::str::pointerDescription(this).c_str());
 }
-std::string OOTexture::shortDescription() const { return description(); }
-std::string OOTexture::className() const { return "OOTexture"; }
-void OOTexture::forceRebind() {}
+std::string oo::Texture::shortDescription() const { return description(); }
+std::string oo::Texture::className() const { return "OOTexture"; }
+void oo::Texture::forceRebind() {}
 
 // A sound is its key: the root's members its vtable names (OOALSound.mm is not
 // linked), and the custom-sound look-up the trumbles call (Universe.h), which
 // keeps each sound as the resource manager's cache does.
-OOSound::OOSound() {}
-std::optional<std::string> OOSound::name() { return std::nullopt; }
-ALuint OOSound::soundBuffer() { return 0; }
-bool OOSound::soundIncomplete() { return false; }
-void OOSound::rewind() {}
-std::optional<std::string> OOSound::descriptionComponents() const {
+oo::Sound::Sound() {}
+std::optional<std::string> oo::Sound::name() { return std::nullopt; }
+ALuint oo::Sound::soundBuffer() { return 0; }
+bool oo::Sound::soundIncomplete() { return false; }
+void oo::Sound::rewind() {}
+std::optional<std::string> oo::Sound::descriptionComponents() const {
   return std::nullopt;
 }
 
-class TestSound final : public OOSound {
+class TestSound final : public oo::Sound {
  public:
   explicit TestSound(const std::string& aKey) : key(aKey) {}
 
   std::string key;
 };
 
-::OOSound* OOSoundWithCustomSoundKey(const std::string& key);
+namespace oo {
 
-::OOSound* OOSoundWithCustomSoundKey(const std::string& aKey) {
-  static std::vector<std::shared_ptr<OOSound>> sKept;
+::oo::Sound* SoundWithCustomSoundKey(const std::string& key);
+
+::oo::Sound* SoundWithCustomSoundKey(const std::string& aKey) {
+  static std::vector<std::shared_ptr<Sound>> sKept;
   gLog.push_back("sound " + aKey);
   sKept.push_back(oo::makeShared<TestSound>(aKey));
   return sKept.back().get();
 }
 
+}  // namespace oo
+
+
 // The one sound source the trumbles make: the members they call (and the ones
 // its vtable names).
 static bool gSoundSourcePlaying = false;
-static OOSound* gSourceSound = nullptr;
+static oo::Sound* gSourceSound = nullptr;
 
-OOSoundSource::OOSoundSource() {}
-OOSoundSource::~OOSoundSource() {}
-void OOSoundSource::channel(OOSoundChannel*, OOSound*) {}
-bool OOSoundSource::isPlaying() { return gSoundSourcePlaying; }
-OOSound* OOSoundSource::sound() { return gSourceSound; }
-void OOSoundSource::setPosition(Vector v) { (void)v; }
-void OOSoundSource::playOOSound(OOSound* s) {
+oo::SoundSource::SoundSource() {}
+namespace oo {
+
+SoundSource::~SoundSource() {}
+
+}  // namespace oo
+
+void oo::SoundSource::channel(oo::SoundChannel*, oo::Sound*) {}
+bool oo::SoundSource::isPlaying() { return gSoundSourcePlaying; }
+oo::Sound* oo::SoundSource::sound() { return gSourceSound; }
+void oo::SoundSource::setPosition(Vector v) { (void)v; }
+void oo::SoundSource::playOOSound(oo::Sound* s) {
   gSourceSound = s;
   gLog.push_back("play " + static_cast<TestSound*>(s)->key);
 }
@@ -155,7 +171,7 @@ Entity::~Entity() = default;
 
 // The market: food is loved (1), furs liked (0.5), anything else refused. The
 // C++ market's one member OOTrumble.mm calls.
-float OOCommodityMarket::trumbleOpinionForGood(const std::string& good) {
+float oo::CommodityMarket::trumbleOpinionForGood(const std::string& good) {
   return (good == "food") ? 1.0f : (good == "furs") ? 0.5f : 0.0f;
 }
 
@@ -177,13 +193,13 @@ class PlayerEntity : public ShipEntity {
   GLfloat dialPitch();
   float trumbleAppetiteAccumulator();
   void setTrumbleAppetiteAccumulator(float value);
-  void addTrumble(OOTrumble* papaTrumble);
-  void removeTrumble(OOTrumble* deadTrumble);
+  void addTrumble(oo::Trumble* papaTrumble);
+  void removeTrumble(oo::Trumble* deadTrumble);
 
   GLfloat pitch = {}, roll = {}, heat = {};
   float appetite = {};
   std::vector<oo::EntityHold> cargo;
-  std::vector<OOTrumble*> added, removed;
+  std::vector<oo::Trumble*> added, removed;
 };
 
 GLfloat PlayerEntity::dialRoll() { return roll; }
@@ -199,8 +215,8 @@ float PlayerEntity::trumbleAppetiteAccumulator() { return appetite; }
 void PlayerEntity::setTrumbleAppetiteAccumulator(float value) {
   appetite = value;
 }
-void PlayerEntity::addTrumble(OOTrumble* t) { added.push_back(t); }
-void PlayerEntity::removeTrumble(OOTrumble* t) { removed.push_back(t); }
+void PlayerEntity::addTrumble(oo::Trumble* t) { added.push_back(t); }
+void PlayerEntity::removeTrumble(oo::Trumble* t) { removed.push_back(t); }
 
 #include "UniverseStandIn.h"
 
@@ -212,24 +228,24 @@ class Universe : public oo::Object {
  public:
   OO_UNIVERSE_STAND_IN_VIRTUAL_MEMBERS
 
-  OOViewID view;
-  std::shared_ptr<OOCommodityMarket> market;
+  oo::ViewID view;
+  std::shared_ptr<oo::CommodityMarket> market;
 
-  ::OOCommodityMarket* getCommodityMarket();
+  ::oo::CommodityMarket* getCommodityMarket();
   std::optional<std::string> displayNameForCommodity(const std::string&);
 };
 
 class StandInUniverse : public Universe {
  public:
-  OOViewID getViewDirection() override { return view; }
+  oo::ViewID getViewDirection() override { return view; }
   void addMessage(const std::optional<std::string>& text,
-                  OOTimeDelta count) override {
+                  oo::TimeDelta count) override {
     gLog.push_back("message " + text.value_or("-") + " for " +
                    std::to_string(count));
   }
 };
 
-::OOCommodityMarket* Universe::getCommodityMarket() { return market.get(); }
+::oo::CommodityMarket* Universe::getCommodityMarket() { return market.get(); }
 std::optional<std::string> Universe::displayNameForCommodity(
     const std::string& co_type) {
   return "Display " + co_type;
@@ -252,18 +268,28 @@ NSPoint PointFromString(const std::string& xyString) {
   return result;
 }
 
-std::string OOLookUpDescriptionPRIV(const std::string& key) {
+namespace oo {
+
+std::string LookUpDescriptionPRIV(const std::string& key) {
   return (key == "trumbles-eat-@") ? "trumbles ate the %@" : "desc:" + key;
 }
 
 // Link stubs: drawTrumble:. The test never draws; a call is a test bug.
-void OOGLPushModelView(void) { std::abort(); }
-OOMatrix OOGLPopModelView(void) { std::abort(); }
-void OOGLTranslateModelView(Vector) { std::abort(); }
-void OOGLMultModelView(OOMatrix) { std::abort(); }
+void GLPushModelView(void) { std::abort(); }
+Matrix GLPopModelView(void) { std::abort(); }
+void GLTranslateModelView(Vector) { std::abort(); }
+void GLMultModelView(Matrix) { std::abort(); }
+
+}  // namespace oo
+
 #if OO_CHECK_GL_HEAVY
 // OOGL()/OOGLBEGIN() in the debug flavour (OOOpenGLCheck.h).
-bool OOCheckOpenGLErrors(const char*, ...) { std::abort(); }
+namespace oo {
+
+bool CheckOpenGLErrors(const char*, ...) { std::abort(); }
+
+}  // namespace oo
+
 #if OO_GL_STATE_VERIFICATION
 void OOGLNoteCurrentFunction(const char*, unsigned) { std::abort(); }
 #endif
@@ -279,8 +305,8 @@ static std::string Colour(const GLfloat* c) {
 // The private state, through the class's test friend (the unconverted test read
 // the same ivars through the runtime).
 struct OOTrumbleTestAccess {
-  static std::string State(OOTrumble* t) {
-    const OOTrumble& c = *t;
+  static std::string State(oo::Trumble* t) {
+    const oo::Trumble& c = *t;
     char buffer[1024];
     uint16_t* digram = t->getDigram();
     std::snprintf(
@@ -323,9 +349,9 @@ PlayerEntity* Player() {
 void Reset() {
   if (gSharedUniverse == nullptr) {
     gSharedUniverse = new StandInUniverse();
-    gSharedUniverse->market = oo::makeShared<OOCommodityMarket>();
+    gSharedUniverse->market = oo::makeShared<oo::CommodityMarket>();
   }
-  gSharedUniverse->view = OOViewID::kForward;
+  gSharedUniverse->view = oo::ViewID::kForward;
   PlayerEntity* p = Player();
   p->pitch = p->roll = p->heat = 0.0f;
   p->appetite = 0.0f;
@@ -338,7 +364,7 @@ void Reset() {
 }
 
 // Everything a trumble is, in one line.
-std::string State(const std::shared_ptr<OOTrumble>& t) {
+std::string State(const std::shared_ptr<oo::Trumble>& t) {
   return OOTrumbleTestAccess::State(t.get());
 }
 
@@ -357,11 +383,11 @@ std::string Dictionary(const oo::PList& dict) {
   return result;
 }
 
-std::shared_ptr<OOTrumble> Trumble(const char* digram) {
-  return oo::makeShared<OOTrumble>(Player(), digram);
+std::shared_ptr<oo::Trumble> Trumble(const char* digram) {
+  return oo::makeShared<oo::Trumble>(Player(), digram);
 }
 
-void Run(const std::shared_ptr<OOTrumble>& t, int ticks, double dt = 0.1) {
+void Run(const std::shared_ptr<oo::Trumble>& t, int ticks, double dt = 0.1) {
   for (int i = 0; i < ticks; i++) t->updateTrumble(dt);
 }
 
@@ -400,7 +426,7 @@ std::string Log() {
 
 }  // namespace
 
-OO_TEST(setUp) {
+TEST(OOTrumble, setUp) {
   Expected expect{
       "digram 97 49 size 0.71506/1.2016 growth 0.0040491 hunger 0 discomfort 0 "
       "rot -7.0848 vel -0.60638 pos (-182 -98) mov (-6.8647 9.7904) anim 1 "
@@ -440,19 +466,19 @@ OO_TEST(setUp) {
   {
     oo::AutoreleaseScope pool;
     Reset();
-    std::shared_ptr<OOTrumble> t = oo::makeShared<OOTrumble>(Player());
-    OO_CHECK(expect(State(t)));
-    OO_CHECK(expect(Log()));
+    std::shared_ptr<oo::Trumble> t = oo::makeShared<oo::Trumble>(Player());
+    EXPECT_TRUE(expect(State(t)));
+    EXPECT_TRUE(expect(Log()));
     for (const char* digram : {"Zq", "@G", "8", ""}) {
       Reset();
-      OO_CHECK(expect(State(oo::makeShared<OOTrumble>(Player(), digram))));
-      OO_CHECK(expect(Log()));
+      EXPECT_TRUE(expect(State(oo::makeShared<oo::Trumble>(Player(), digram))));
+      EXPECT_TRUE(expect(Log()));
     }
-    OO_CHECK(expect(State(oo::makeShared<OOTrumble>())));
+    EXPECT_TRUE(expect(State(oo::makeShared<oo::Trumble>())));
   }
 }
 
-OO_TEST(spawningAndActions) {
+TEST(OOTrumble, spawningAndActions) {
   Expected expect{
       "digram 122 81 size 0.5/1.3603 growth 0.0063244 hunger 0.25 discomfort 0 "
       "rot -7.2588 vel -0.16373 pos (14 -126) mov (6.0117 24.861) anim 1 next "
@@ -488,16 +514,16 @@ OO_TEST(spawningAndActions) {
   {
     oo::AutoreleaseScope pool;
     Reset();
-    std::shared_ptr<OOTrumble> parent = Trumble("Zq");
-    std::shared_ptr<OOTrumble> child = Trumble("a1");
+    std::shared_ptr<oo::Trumble> parent = Trumble("Zq");
+    std::shared_ptr<oo::Trumble> child = Trumble("a1");
     child->spawnFrom(parent.get());
-    OO_CHECK(expect(State(child)));
-    std::shared_ptr<OOTrumble> orphan = Trumble("a1");
+    EXPECT_TRUE(expect(State(child)));
+    std::shared_ptr<oo::Trumble> orphan = Trumble("a1");
     orphan->spawnFrom(nullptr);
-    OO_CHECK(expect(State(orphan)));
+    EXPECT_TRUE(expect(State(orphan)));
 
     Reset();
-    std::shared_ptr<OOTrumble> t = Trumble("a1");
+    std::shared_ptr<oo::Trumble> t = Trumble("a1");
     std::string actions;
     t->actionIdle();
     actions += State(t).substr(State(t).find("next")) + " / ";
@@ -521,11 +547,11 @@ OO_TEST(spawningAndActions) {
     t->randomizeMotionY();
     t->calcGrowthRate();
     actions += State(t);
-    OO_CHECK(expect(actions));
+    EXPECT_TRUE(expect(actions));
   }
 }
 
-OO_TEST(living) {
+TEST(OOTrumble, living) {
   Expected expect{
       "digram 90 113 size 0.9273/1.1381 growth 0.0018522 hunger 0.059472 "
       "discomfort 0.01014 rot -6.7916 vel 4.5333 pos (44.058 -91.697) mov "
@@ -579,24 +605,24 @@ OO_TEST(living) {
 
   {
     oo::AutoreleaseScope pool;
-    for (OOViewID view : {OOViewID::kForward, OOViewID::kAft, OOViewID::kStarboard, OOViewID::kPort}) {
+    for (oo::ViewID view : {oo::ViewID::kForward, oo::ViewID::kAft, oo::ViewID::kStarboard, oo::ViewID::kPort}) {
       Reset();
       gSharedUniverse->view = view;
       PlayerEntity* p = Player();
       p->pitch = 0.5f;
       p->roll = -0.25f;
       p->heat = 0.5f;
-      std::shared_ptr<OOTrumble> t = Trumble("Zq");
-      Run(t, 50);
-      OO_CHECK(expect(State(t)));
-      Run(t, 400);
-      OO_CHECK(expect(State(t)));
-      OO_CHECK(expect(Log()));
+      std::shared_ptr<oo::Trumble> t = Trumble("Zq");
+      ::Run(t, 50);
+      EXPECT_TRUE(expect(State(t)));
+      ::Run(t, 400);
+      EXPECT_TRUE(expect(State(t)));
+      EXPECT_TRUE(expect(Log()));
     }
   }
 }
 
-OO_TEST(savegame) {
+TEST(OOTrumble, savegame) {
   Expected expect{
       "digram=Zq discomfort=0.00108162 growth_rate=0.00188507 hunger=0.0357329 "
       "movement=6.011658 16.860657 position=32.034973 -75.418030 "
@@ -614,18 +640,18 @@ OO_TEST(savegame) {
   {
     oo::AutoreleaseScope pool;
     Reset();
-    std::shared_ptr<OOTrumble> t = Trumble("Zq");
-    Run(t, 30);
+    std::shared_ptr<oo::Trumble> t = Trumble("Zq");
+    ::Run(t, 30);
     oo::PList dict = t->dictionary();
-    OO_CHECK(expect(Dictionary(dict)));
-    std::shared_ptr<OOTrumble> copy = Trumble("a1");
+    EXPECT_TRUE(expect(Dictionary(dict)));
+    std::shared_ptr<oo::Trumble> copy = Trumble("a1");
     copy->setFromDictionary(dict);
-    OO_CHECK(expect(State(copy)));
-    OO_CHECK(expect(Dictionary(copy->dictionary())));
+    EXPECT_TRUE(expect(State(copy)));
+    EXPECT_TRUE(expect(Dictionary(copy->dictionary())));
   }
 }
 
-OO_TEST(feedingPopAndSpawn) {
+TEST(OOTrumble, feedingPopAndSpawn) {
   Expected expect{
       "digram 90 113 size 1.1002/1.1381 growth 0 hunger 0 discomfort 0 rot "
       "-7.4828 vel -2.2403 pos (14.601 -124.31) mov (6.0117 16.861) anim 1 "
@@ -661,26 +687,26 @@ OO_TEST(feedingPopAndSpawn) {
     }
     Entity* food = p->cargo[2].get();
     p->appetite = 9.5f;
-    std::shared_ptr<OOTrumble> t = Trumble("Zq");
+    std::shared_ptr<oo::Trumble> t = Trumble("Zq");
     oo::PList::Dict state = *t->dictionary().getIf<oo::PList::Dict>();
     state["hunger"] = oo::PList(0.9);
     state["size"] = oo::PList(1.1);
     state["discomfort"] = oo::PList(0.1);
     t->setFromDictionary(oo::PList(state));
-    Run(t, 1);
-    OO_CHECK(expect(State(t)));
-    OO_CHECK(expect(Log()));
-    OO_CHECK(p->cargo.size() == 2 && p->cargo[0].get() != food &&
+    ::Run(t, 1);
+    EXPECT_TRUE(expect(State(t)));
+    EXPECT_TRUE(expect(Log()));
+    EXPECT_TRUE(p->cargo.size() == 2 && p->cargo[0].get() != food &&
              p->cargo[1].get() != food);
-    OO_CHECK(std::fabs(p->appetite - 0.401194f) < 1e-5f);
+    EXPECT_TRUE(std::fabs(p->appetite - 0.401194f) < 1e-5f);
     int ticks = 0;
     while (p->added.empty() && ticks < 5000) {
-      Run(t, 1);
+      ::Run(t, 1);
       ticks++;
     }
-    OO_CHECK(ticks == 119);
-    OO_CHECK(p->added.size() == 1 && p->added[0] == t.get());
-    OO_CHECK(expect(State(t)));
+    EXPECT_TRUE(ticks == 119);
+    EXPECT_TRUE(p->added.size() == 1 && p->added[0] == t.get());
+    EXPECT_TRUE(expect(State(t)));
 
     // Too uncomfortable: pops, and asks to be removed.
     Reset();
@@ -690,38 +716,38 @@ OO_TEST(feedingPopAndSpawn) {
     t->setFromDictionary(oo::PList(state));
     ticks = 0;
     while (p->removed.empty() && ticks < 5000) {
-      Run(t, 1);
+      ::Run(t, 1);
       ticks++;
     }
-    OO_CHECK(ticks == 40);
-    OO_CHECK(p->removed.size() == 1 && p->removed[0] == t.get());
-    OO_CHECK(expect(State(t)));
-    OO_CHECK(expect(Log()));
+    EXPECT_TRUE(ticks == 40);
+    EXPECT_TRUE(p->removed.size() == 1 && p->removed[0] == t.get());
+    EXPECT_TRUE(expect(State(t)));
+    EXPECT_TRUE(expect(Log()));
   }
 }
 
-OO_TEST(cxxClass) {
+TEST(OOTrumble, cxxClass) {
   // The C++ API: a trumble and its growth.
   Reset();
-  std::shared_ptr<OOTrumble> t = oo::makeShared<OOTrumble>(Player(), "Zq");
-  OO_CHECK(t->getDigram()[0] == 'Z' && t->getDigram()[1] == 'q');
-  OO_CHECK(std::fabs(t->getSize() - 0.91782f) < 1e-5f &&
+  std::shared_ptr<oo::Trumble> t = oo::makeShared<oo::Trumble>(Player(), "Zq");
+  EXPECT_TRUE(t->getDigram()[0] == 'Z' && t->getDigram()[1] == 'q');
+  EXPECT_TRUE(std::fabs(t->getSize() - 0.91782f) < 1e-5f &&
            t->getHunger() == 0.0f && t->getDiscomfort() == 0.0f);
-  OO_CHECK(t->getPosition().x == 14 && t->getPosition().y == -126);
-  OO_CHECK(std::fabs(t->getRotation() - -7.2588f) < 1e-4f);
-  OO_CHECK(std::fabs(t->getMovement().y - 16.861f) < 1e-3f);
+  EXPECT_TRUE(t->getPosition().x == 14 && t->getPosition().y == -126);
+  EXPECT_TRUE(std::fabs(t->getRotation() - -7.2588f) < 1e-4f);
+  EXPECT_TRUE(std::fabs(t->getMovement().y - 16.861f) < 1e-3f);
   Reset();
-  OO_CHECK(State(Trumble("Zq")) == State(t));
+  EXPECT_TRUE(State(Trumble("Zq")) == State(t));
 
-  std::shared_ptr<OOTrumble> child = oo::makeShared<OOTrumble>(Player());
+  std::shared_ptr<oo::Trumble> child = oo::makeShared<oo::Trumble>(Player());
   child->spawnFrom(t.get());
-  OO_CHECK(child->getSize() == 0.5f && child->getHunger() == 0.25f);
+  EXPECT_TRUE(child->getSize() == 0.5f && child->getHunger() == 0.25f);
   child->spawnFrom(nullptr);
-  OO_CHECK(child->getSize() == 0.5f);
+  EXPECT_TRUE(child->getSize() == 0.5f);
 
-  std::shared_ptr<OOTrumble> blank = oo::makeShared<OOTrumble>();
-  OO_CHECK(blank->getSize() == 0.0f && blank->getDigram()[0] == 0);
-  OO_CHECK(blank->dictionary().count() == 9);
+  std::shared_ptr<oo::Trumble> blank = oo::makeShared<oo::Trumble>();
+  EXPECT_TRUE(blank->getSize() == 0.0f && blank->getDigram()[0] == 0);
+  EXPECT_TRUE(blank->dictionary().count() == 9);
 }
 
 // The pods' objects (oo::ToObjC, which the test does not
@@ -735,5 +761,3 @@ OO_TEST(cxxClass) {
   auto found = sObjects.find(entity);
   return found != sObjects.end() ? found->second : nullptr;
 }
-
-OO_TEST_MAIN()

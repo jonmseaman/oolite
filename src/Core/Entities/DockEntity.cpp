@@ -24,20 +24,29 @@ MA 02110-1301, USA.
 
 #include "DockEntity.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <format>
+#include <map>
+#include <memory>
+#include <numbers>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "AI.h"
+#include "DebugFlags.h"
 #include "EntityOOJavaScriptExtensions.h"
 #include "HeadUpDisplay.h"
-#include "OODebugFlags.h"
 #include "OOJSDock.h"
-#include "OOPlanetEntity.h"
-#include "OOShipGroup.h"
-#include "OOStringExpander.h"
+#include "PlanetEntity.h"
 #include "PlayerEntityLegacyScriptEngine.h"
 #include "ShipEntityAI.h"
+#include "ShipGroup.h"
 #include "StationEntity.h"
+#include "StringExpander.h"
 #include "Universe.h"
 #include "oofnd/Log.hpp"
 #include "oofnd/PListWriting.hpp"
@@ -46,9 +55,9 @@ namespace {
 
 // [shipsOnApproach allKeys]: a snapshot, since the loops over it change the
 // map.
-std::vector<unsigned short> ShipIDsIn(
-    const std::map<unsigned short, std::vector<oo::PList>>& queue) {
-  std::vector<unsigned short> shipIDs;
+std::vector<oo::UniversalID> ShipIDsIn(
+    const std::map<oo::UniversalID, std::vector<oo::PList>>& queue) {
+  std::vector<oo::UniversalID> shipIDs;
   shipIDs.reserve(queue.size());
   for (const auto& [shipID, coordinatesStack] : queue)
     shipIDs.push_back(shipID);
@@ -70,9 +79,9 @@ oo::PList DockingInstructions(StationEntity* station, HPVector coords,
                               float speed, float range,
                               std::string_view ai_message, bool match_rotation,
                               int docking_stage) {
-  return OOMakeDockingInstructions(station, coords, speed, range,
-                                   std::string(ai_message), std::nullopt,
-                                   match_rotation, docking_stage);
+  return oo::MakeDockingInstructions(station, coords, speed, range,
+                                     std::string(ai_message), std::nullopt,
+                                     match_rotation, docking_stage);
 }
 
 // -oo_stringForKey:'s value: a string, a number's -stringValue, anything else
@@ -99,14 +108,10 @@ std::shared_ptr<::ShipEntity> DockEntity::newDockObject(const std::string& key,
 }
 
 void DockEntity::initDockDefaults() {
-  OOJS_PROFILE_ENTER
-
   allow_docking = true;
   disallowed_docking_collides = false;
   allow_launching = true;
   virtual_dock = false;
-
-  OOJS_PROFILE_EXIT_VOID
 }
 
 void DockEntity::willDealloc() { clearIdLocks(nullptr); }
@@ -242,7 +247,7 @@ void DockEntity::clearAllIdLocks() {
 }
 
 bool DockEntity::setUpShipFromDictionary(const oo::PList& dict) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   isShip = true;
   isStation = false;
@@ -250,18 +255,16 @@ bool DockEntity::setUpShipFromDictionary(const oo::PList& dict) {
   if (!ShipEntity::setUpShipFromDictionary(dict)) return false;
 
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
-void DockEntity::update(OOTimeDelta delta_t) {
+void DockEntity::update(oo::TimeDelta delta_t) {
   ShipEntity::update(delta_t);  // [super update:delta_t]
 
   if ((!launchQueue.empty()) && (shipsOnApproach.empty()) &&
       dockingCorridorIsEmpty()) {
     const oo::EntityHold se = launchQueue.front();
     // check to make sure ship has not been destroyed in queue by script
-    if (oo::EntityStatus(se.get()) == OOEntityStatus::kDocked) {
+    if (oo::EntityStatusOf(se.get()) == oo::EntityStatus::kDocked) {
       launchShip(oo::ToShip(se.get()));
     }
     if (!launchQueue.empty())
@@ -276,9 +279,9 @@ void DockEntity::update(OOTimeDelta delta_t) {
 
 // avoid possibility of shooting the virtual dock damaging the station
 void DockEntity::noteTakingDamage(double amount, Entity* entity,
-                                  OOShipDamageType type) {
-  if (virtual_dock)  // can't be damaged
-  {
+                                  oo::ShipDamageType type) {
+  if (virtual_dock) {
+    // can't be damaged
     return;
   }
   ShipEntity::noteTakingDamage(amount, entity, type);
@@ -286,8 +289,8 @@ void DockEntity::noteTakingDamage(double amount, Entity* entity,
 
 void DockEntity::takeEnergyDamage(double amount, Entity* ent, Entity* other,
                                   const std::string& weaponIdentifier) {
-  if (virtual_dock)  // can't be damaged
-  {
+  if (virtual_dock) {
+    // can't be damaged
     return;
   }
   ShipEntity::takeEnergyDamage(amount, ent, other, weaponIdentifier);
@@ -295,8 +298,8 @@ void DockEntity::takeEnergyDamage(double amount, Entity* ent, Entity* other,
 
 // virtual docks are invisible
 void DockEntity::drawImmediate(bool immediate, bool translucent) {
-  if (virtual_dock)  // not drawn
-  {
+  if (virtual_dock) {
+    // not drawn
     return;
   }
   ShipEntity::drawImmediate(immediate, translucent);
@@ -307,7 +310,7 @@ void DockEntity::drawImmediate(bool immediate, bool translucent) {
 std::size_t DockEntity::pruneAndCountShipsOnApproach() {
   // Remove dead entities.
   // Enumerate over a snapshot of the keys because we mutate the map.
-  for (unsigned short idObj : ShipIDsIn(shipsOnApproach)) {
+  for (oo::UniversalID idObj : ShipIDsIn(shipsOnApproach)) {
     ::ShipEntity* ship = oo::ToShip((
         UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(idObj) : nullptr));
     /* Remove ships from the approach queue if they are dead, or
@@ -341,7 +344,7 @@ void DockEntity::abortAllDockings() {
 
   no_docking_while_launching = true;
 
-  for (unsigned short idObj : ShipIDsIn(shipsOnApproach)) {
+  for (oo::UniversalID idObj : ShipIDsIn(shipsOnApproach)) {
     ::ShipEntity* ship = oo::ToShip((
         UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(idObj) : nullptr));
     if ((ship != nullptr ? ship->getIsShip() : false)) {
@@ -361,34 +364,35 @@ void DockEntity::abortAllDockings() {
       ((station != nullptr ? station->playerReservedDock()
                            : static_cast<::DockEntity*>(nullptr)) == this);
   if (isDockingStation &&
-      (player != nullptr ? player->status() : OOEntityStatus{}) ==
-          OOEntityStatus::kInFlight &&
+      (player != nullptr ? player->status() : oo::EntityStatus{}) ==
+          oo::EntityStatus::kInFlight &&
       (player != nullptr ? player->getDockingClearanceStatus()
-                         : OODockingClearanceStatus{}) >=
-          OODockingClearanceStatus::kRequested) {
+                         : oo::DockingClearanceStatus{}) >=
+          oo::DockingClearanceStatus::kRequested) {
     if (HPmagnitude2(HPvector_subtract(
             (player != nullptr ? player->getPosition() : HPVector{}),
-            absolutePositionForSubentity())) >
-        2250000)  // within 1500m of the dock
-    {
+            absolutePositionForSubentity())) > 2250000) {
+      // within 1500m of the dock
       if (station != nullptr)
         station->sendExpandedMessage(
             "[station-docking-clearance-abort-cancelled]", player);
       if (player != nullptr)
-        player->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+        player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
       if (player != nullptr)
         player->doScriptEvent(OOJSID("stationWithdrewDockingClearance"));
     } else {
-      playerExtraTime = 10;  // when very close to the port, give the player a
-                             // few seconds to react on the abort message.
-      int seconds = round(playerExtraTime);
+      // when very close to the port, give the player a few seconds to react on
+      // the abort message.
+      playerExtraTime = 10;
+      int seconds = static_cast<int>(round(playerExtraTime));
       const std::optional<std::string> message = OOExpandKey(
           "station-docking-clearance-abort-cancelled-in-time", seconds);
       if (message.has_value()) {
         if (station != nullptr) station->sendExpandedMessage(*message, player);
       }  // nil: nothing sent, as before
       if (player != nullptr)
-        player->setDockingClearanceStatus(OODockingClearanceStatus::kTimingOut);
+        player->setDockingClearanceStatus(
+            oo::DockingClearanceStatus::kTimingOut);
     }
   }
 
@@ -400,8 +404,8 @@ void DockEntity::abortAllDockings() {
 }
 
 void DockEntity::autoDockShipsInQueue(
-    std::map<unsigned short, std::vector<oo::PList>>& queue) {
-  for (unsigned short idObj : ShipIDsIn(queue)) {
+    std::map<oo::UniversalID, std::vector<oo::PList>>& queue) {
+  for (oo::UniversalID idObj : ShipIDsIn(queue)) {
     ::ShipEntity* ship = oo::ToShip((
         UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(idObj) : nullptr));
     if ((ship != nullptr ? ship->getIsShip() : false)) {
@@ -468,10 +472,10 @@ oo::PList DockEntity::dockingInstructionsForShip(::ShipEntity* ship) {
   ShipEntity* self = this;
   if (ship == nullptr) return oo::PList();
 
-  OOUniversalID ship_id =
-      (ship != nullptr ? ship->getUniversalID() : OOUniversalID{});
-  const unsigned short shipID =
-      static_cast<unsigned short>(ship_id);  // +numberWithUnsignedShort:
+  oo::UniversalID ship_id =
+      (ship != nullptr ? ship->getUniversalID() : oo::UniversalID{});
+  // +numberWithUnsignedShort:
+  const oo::UniversalID shipID = static_cast<oo::UniversalID>(ship_id);
   ::StationEntity* station = oo::ToStation(parentEntity());
 
   HPVector launchVector = HPvector_forward_from_quaternion(quaternion_multiply(
@@ -490,7 +494,7 @@ oo::PList DockEntity::dockingInstructionsForShip(::ShipEntity* ship) {
     HPVector delta =
         HPvector_subtract((ship != nullptr ? ship->getPosition() : HPVector{}),
                           absolutePositionForSubentity());
-    float ship_distance = HPmagnitude(delta);
+    float ship_distance = static_cast<float>(HPmagnitude(delta));
 
     if (ship_distance > SCANNER_MAX_RANGE) {
       // too far away - don't claim a docking slot by not putting on
@@ -504,25 +508,25 @@ oo::PList DockEntity::dockingInstructionsForShip(::ShipEntity* ship) {
     addShipToShipsOnApproach(ship);
 
     if (ship_distance <
+        // too close - back off
         1000.0 + (station != nullptr ? station->collisionRadius() : 0.0f) +
-            ship->collision_radius)  // too close - back off
+            ship->collision_radius)
       return DockingInstructions(
           station, absolutePositionForSubentity(),
           (ship != nullptr ? ship->getMaxFlightSpeed() : 0.0f), 5000,
           "BACK_OFF", false, -1);
 
-    float dot = HPdot_product(launchVector, delta);
-    if (dot < 0)  // approaching from the wrong side of the station - construct
-                  // a vector to the side of the station.
-    {
+    float dot = static_cast<float>(HPdot_product(launchVector, delta));
+    if (dot < 0) {
+      // approaching from the wrong side of the station - construct
+      // a vector to the side of the station.
       HPVector approachVector =
           HPcross_product(HPvector_normal(delta), launchVector);
-      approachVector = HPcross_product(
-          launchVector, approachVector);  // vector, 90 degr rotated from
-                                          // launchVector towards target.
+      // vector, 90 degr rotated from launchVector towards target.
+      approachVector = HPcross_product(launchVector, approachVector);
       return DockingInstructions(
           station,
-          OOHPVectorTowards(
+          oo::HPVectorTowards(
               absolutePositionForSubentity(), approachVector,
               (station != nullptr ? station->collisionRadius() : 0.0f) + 5000),
           (ship != nullptr ? ship->getMaxFlightSpeed() : 0.0f), 1000,
@@ -586,19 +590,15 @@ oo::PList DockEntity::dockingInstructionsForShip(::ShipEntity* ship) {
   coords.z += rel_coords.x * vi.z + rel_coords.y * vj.z + rel_coords.z * vk.z;
 
   // check if the ship is at the control point
-  double max_allowed_range =
-      2.0f * rangeAdvised +
-      ship->collision_radius;  // maximum distance permitted from control point
-                               // - twice advised range
+  // maximum distance permitted from control point - twice advised range
+  double max_allowed_range = 2.0f * rangeAdvised + ship->collision_radius;
   HPVector delta = HPvector_subtract(ship->position, coords);
 
-  if (HPmagnitude2(delta) >
-      max_allowed_range *
-          max_allowed_range)  // too far from the coordinates - do not remove
-                              // them from the stack!
-  {
+  if (HPmagnitude2(delta) > max_allowed_range * max_allowed_range) {
+    // too far from the coordinates - do not remove
+    // them from the stack!
     if ((docking_stage == 1) && (HPmagnitude2(delta) < 1000000.0))  // 1km*1km
-      speedAdvised *= 0.5;  // half speed
+      speedAdvised *= static_cast<float>(0.5);  // half speed
 
     return DockingInstructions(station, coords, speedAdvised, rangeAdvised,
                                "APPROACH_COORDINATES", false, docking_stage);
@@ -635,19 +635,18 @@ oo::PList DockEntity::dockingInstructionsForShip(::ShipEntity* ship) {
 
   if (oo::LiveEntity(id_lock[docking_stage]) == nullptr &&
       oo::LiveEntity(id_lock[docking_stage + 1]) == nullptr &&
-      oo::LiveEntity(id_lock[docking_stage + 2]) ==
-          nullptr)  // check three stages ahead
-  {
+      oo::LiveEntity(id_lock[docking_stage + 2]) == nullptr) {
+    // check three stages ahead
     // approach is clear - move to next position
     //
 
     // clear any previously owned docking stages
     clearIdLocks(ship);
 
-    if (docking_stage > 1)  // don't claim first docking stage
-    {
-      id_lock[docking_stage] = std::weak_ptr<Entity>(
-          oo::share(ship));  // otherwise - claim this docking stage
+    if (docking_stage > 1) {
+      // don't claim first docking stage
+      // otherwise - claim this docking stage
+      id_lock[docking_stage] = std::weak_ptr<Entity>(oo::share(ship));
     }
 
     // remove the previous stage from the stack
@@ -699,9 +698,9 @@ void DockEntity::addShipToShipsOnApproach(::ShipEntity* ship) {
   int corridor_count = 9;
   int corridor_final_approach = 3;
 
-  const unsigned short shipID = static_cast<unsigned short>(
+  const oo::UniversalID shipID = static_cast<oo::UniversalID>(
       ship != nullptr ? ship->getUniversalID()
-                      : OOUniversalID{});  // +numberWithUnsignedShort:
+                      : oo::UniversalID{});  // +numberWithUnsignedShort:
   ::StationEntity* station = oo::ToStation(parentEntity());
 
   HPVector launchVector = HPvector_forward_from_quaternion(quaternion_multiply(
@@ -715,10 +714,11 @@ void DockEntity::addShipToShipsOnApproach(::ShipEntity* ship) {
 
   // will select a direction for offset based on the entity personality (was
   // ship ID)
-  int offset_id = (ship != nullptr ? ship->entityPersonalityInt() : GLint{}) &
-                  0xf;  // 16  point compass
-  double c = cos(offset_id * M_PI * ONE_EIGHTH);
-  double s = sin(offset_id * M_PI * ONE_EIGHTH);
+  // 16 point compass
+  int offset_id =
+      (ship != nullptr ? ship->entityPersonalityInt() : GLint{}) & 0xf;
+  double c = cos(offset_id * std::numbers::pi * ONE_EIGHTH);
+  double s = sin(offset_id * std::numbers::pi * ONE_EIGHTH);
 
   // test if this points at the ship
   HPVector point1 = absolutePositionForSubentity();
@@ -752,10 +752,11 @@ void DockEntity::addShipToShipsOnApproach(::ShipEntity* ship) {
   for (i = corridor_count - 1; i >= 0; i--) {
     oo::PList::Dict nextCoords;
     int offset = corridor_offset[i];
-    float corridor_length = port_depth * corridor_distance[i];
+    float corridor_length =
+        port_depth * static_cast<float>(corridor_distance[i]);
 
-    float rx = s * port_depth * offset;
-    float ry = c * port_depth * offset;
+    float rx = static_cast<float>(s * port_depth * offset);
+    float ry = static_cast<float>(c * port_depth * offset);
     float rz = corridor_length;
     // if there are many ships on approach, randomise coordinates a bit
     if ((i == corridor_count - 1) && countOfShipsInDockingQueue()) {
@@ -772,19 +773,23 @@ void DockEntity::addShipToShipsOnApproach(::ShipEntity* ship) {
        * enough from the others to avoid collisions or near
        * misses - CIM: 27 May 2014 */
 
+      // 16 point compass
       int offset_id2 =
           ((ship != nullptr ? ship->entityPersonalityInt() : GLint{}) & 0xf0) >>
-          4;  // 16  point compass
+          4;
+      // 16 point step position
       int offset_id3 =
           ((ship != nullptr ? ship->entityPersonalityInt() : GLint{}) &
            0xf00) >>
-          8;  // 16  point step position
-      float c2 = cos(offset_id2 * M_PI * ONE_EIGHTH);
-      float s2 = sin(offset_id2 * M_PI * ONE_EIGHTH);
-      float ssize = MAX(port_depth, 1500.0);
+          8;
+      float c2 =
+          static_cast<float>(cos(offset_id2 * std::numbers::pi * ONE_EIGHTH));
+      float s2 =
+          static_cast<float>(sin(offset_id2 * std::numbers::pi * ONE_EIGHTH));
+      float ssize = std::max(port_depth, 1500.0f);
       rx += c2 * ssize;
       ry += s2 * ssize;
-      rz += ssize * (static_cast<float>(offset_id3) / 4.0);
+      rz += static_cast<float>(ssize * (static_cast<float>(offset_id3) / 4.0));
 
       //			// docking.debug: Adjusted coordinates by
       // c2/s2/ssize factors
@@ -841,34 +846,34 @@ void DockEntity::noteDockingForShip(::ShipEntity* ship) {
 }
 
 void DockEntity::abortDockingForShip(::ShipEntity* ship) {
-  OOUniversalID ship_id =
-      (ship != nullptr ? ship->getUniversalID() : OOUniversalID{});
-  const unsigned short shipID =
-      static_cast<unsigned short>(ship_id);  // +numberWithUnsignedShort:
+  oo::UniversalID ship_id =
+      (ship != nullptr ? ship->getUniversalID() : oo::UniversalID{});
+  // +numberWithUnsignedShort:
+  const oo::UniversalID shipID = static_cast<oo::UniversalID>(ship_id);
 
   shipsOnApproach.erase(shipID);
 
   if ((ship != nullptr ? ship->getIsPlayer() : false)) {
     ::PlayerEntity* player = PLAYER;
-    if ((player != nullptr ? player->status() : OOEntityStatus{}) ==
-            OOEntityStatus::kInFlight &&
+    if ((player != nullptr ? player->status() : oo::EntityStatus{}) ==
+            oo::EntityStatus::kInFlight &&
         (player != nullptr ? player->getDockingClearanceStatus()
-                           : OODockingClearanceStatus{}) >=
-            OODockingClearanceStatus::kRequested) {
+                           : oo::DockingClearanceStatus{}) >=
+            oo::DockingClearanceStatus::kRequested) {
       if (HPmagnitude2(HPvector_subtract(
               (player != nullptr ? player->getPosition() : HPVector{}),
-              absolutePositionForSubentity())) >
-          2250000)  // within 1500m of the dock
-      {
+              absolutePositionForSubentity())) > 2250000) {
+        // within 1500m of the dock
         if (oo::ToShip(parentEntity()) != nullptr)
           oo::ToShip(parentEntity())
               ->sendExpandedMessage(
                   "[station-docking-clearance-abort-cancelled]", player);
         if (player != nullptr)
-          player->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+          player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
       } else {
-        int seconds = 10;  // when very close to the port, give the player a few
-                           // seconds to react on the abort message.
+        // when very close to the port, give the player a few seconds to react
+        // on the abort message.
+        int seconds = 10;
         const std::optional<std::string> message = OOExpandKey(
             "station-docking-clearance-abort-cancelled-in-time", seconds);
         if (message.has_value()) {
@@ -877,7 +882,7 @@ void DockEntity::abortDockingForShip(::ShipEntity* ship) {
         }  // nil: nothing sent, as before
         if (player != nullptr)
           player->setDockingClearanceStatus(
-              OODockingClearanceStatus::kTimingOut);
+              oo::DockingClearanceStatus::kTimingOut);
       }
     }
   }
@@ -889,14 +894,14 @@ void DockEntity::abortDockingForShip(::ShipEntity* ship) {
 bool DockEntity::shipIsInDockingQueue(::ShipEntity* ship) {
   if (!(ship != nullptr ? ship->getIsShip() : false)) return false;
   if ((ship != nullptr ? ship->getIsPlayer() : false) &&
-      (ship != nullptr ? ship->status() : OOEntityStatus{}) ==
-          OOEntityStatus::kDead)
+      (ship != nullptr ? ship->status() : oo::EntityStatus{}) ==
+          oo::EntityStatus::kDead)
     return false;
 
-  OOUniversalID ship_id =
-      (ship != nullptr ? ship->getUniversalID() : OOUniversalID{});
-  const unsigned short shipID =
-      static_cast<unsigned short>(ship_id);  // +numberWithUnsignedShort:
+  oo::UniversalID ship_id =
+      (ship != nullptr ? ship->getUniversalID() : oo::UniversalID{});
+  // +numberWithUnsignedShort:
+  const oo::UniversalID shipID = static_cast<oo::UniversalID>(ship_id);
 
   if (shipsOnApproach.contains(shipID)) {
     return true;
@@ -930,8 +935,8 @@ void DockEntity::abortAllLaunches() {
 bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
   if (!(ship != nullptr ? ship->getIsShip() : false)) return false;
   if ((ship != nullptr ? ship->getIsPlayer() : false) &&
-      (ship != nullptr ? ship->status() : OOEntityStatus{}) ==
-          OOEntityStatus::kDead)
+      (ship != nullptr ? ship->status() : oo::EntityStatus{}) ==
+          oo::EntityStatus::kDead)
     return false;
 
   bool allow_docking_thisship = allow_docking || !disallowed_docking_collides;
@@ -940,8 +945,8 @@ bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
   // control, if allow_docking is false but d_d_c is also false
 
   ::StationEntity* station = oo::ToStation(parentEntity());
-  if ((station != nullptr ? station->status() : OOEntityStatus{}) ==
-      OOEntityStatus::kDead) {
+  if ((station != nullptr ? station->status() : oo::EntityStatus{}) ==
+      oo::EntityStatus::kDead) {
     return false;
   }
 
@@ -972,20 +977,24 @@ bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
   bool rotationsMatch = (rotatedShip == rotatedPort);
   if (rotationsMatch) {
     // the ship and port are both bigger in x than y
-    while (shipbb.max.x - shipbb.min.x > ww * 0.90) ww *= 1.25;
-    while (shipbb.max.y - shipbb.min.y > hh * 0.90) hh *= 1.25;
+    while (shipbb.max.x - shipbb.min.x > ww * 0.90)
+      ww *= static_cast<GLfloat>(1.25);
+    while (shipbb.max.y - shipbb.min.y > hh * 0.90)
+      hh *= static_cast<GLfloat>(1.25);
   } else {
     // the ship and port have different x/y biggerness
-    while (shipbb.max.y - shipbb.min.y > ww * 0.90) ww *= 1.25;
-    while (shipbb.max.x - shipbb.min.x > hh * 0.90) hh *= 1.25;
+    while (shipbb.max.y - shipbb.min.y > ww * 0.90)
+      ww *= static_cast<GLfloat>(1.25);
+    while (shipbb.max.x - shipbb.min.x > hh * 0.90)
+      hh *= static_cast<GLfloat>(1.25);
   }
 
-  ww *= 0.5;
-  hh *= 0.5;
+  ww *= static_cast<GLfloat>(0.5);
+  hh *= static_cast<GLfloat>(0.5);
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
   if ((ship != nullptr ? ship->getIsPlayer() : false) &&
-      OODebugFlagIsOn(OODebugFlags::kDocking)) {
+      oo::DebugFlagIsOn(oo::DebugFlags::kDocking)) {
     bool inLane;
     float range;
     unsigned laneFlags = 0;
@@ -995,7 +1004,7 @@ bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
     if (arbb.max.y < hh) laneFlags |= 4;
     if (arbb.min.y > -hh) laneFlags |= 8;
     inLane = laneFlags == 0xF;
-    range = 0.90 * arbb.max.z + 0.10 * arbb.min.z;
+    range = static_cast<float>(0.90 * arbb.max.z + 0.10 * arbb.min.z);
 
     OO_LOG("docking.debug",
            "Normalised port dimensions are {:g} x {:g} x {:g}.  Player "
@@ -1010,13 +1019,13 @@ bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
       (arbb.max.y < hh * 3.0) && (arbb.min.y > -hh * 3.0)) {
     if ((station != nullptr ? station->getRequiresDockingClearance() : false) &&
         (ship != nullptr ? ship->getIsPlayer() : false) &&
-        (ship != nullptr ? ship->status() : OOEntityStatus{}) !=
-            OOEntityStatus::kLaunching &&
-        (ship != nullptr ? ship->status() : OOEntityStatus{}) !=
-            OOEntityStatus::kAutopilotEngaged &&
+        (ship != nullptr ? ship->status() : oo::EntityStatus{}) !=
+            oo::EntityStatus::kLaunching &&
+        (ship != nullptr ? ship->status() : oo::EntityStatus{}) !=
+            oo::EntityStatus::kAutopilotEngaged &&
         (PLAYER != nullptr ? PLAYER->getDockingClearanceStatus()
-                           : OODockingClearanceStatus{}) <
-            OODockingClearanceStatus::kGranted) {
+                           : oo::DockingClearanceStatus{}) <
+            oo::DockingClearanceStatus::kGranted) {
       if ((0.90 * arbb.max.z + 0.10 * arbb.min.z < 3000) &&
           (dot_product(vk, (ship != nullptr ? ship->forwardVector()
                                             : Vector{})) < -0.9)) {
@@ -1035,9 +1044,10 @@ bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
 
   if ((arbb.max.x < ww) && (arbb.min.x > -ww) && (arbb.max.y < hh) &&
       (arbb.min.y > -hh)) {
-    if ((ship != nullptr ? ship->status() : OOEntityStatus{}) !=
-            OOEntityStatus::kLaunching &&
-        !allow_docking_thisship) {  // launch-only dock: will collide!
+    // launch-only dock: will collide!
+    if ((ship != nullptr ? ship->status() : oo::EntityStatus{}) !=
+            oo::EntityStatus::kLaunching &&
+        !allow_docking_thisship) {
       if (arbb.min.z < dd) {
         if (ship != nullptr)
           ship->takeScrapeDamage(
@@ -1059,16 +1069,15 @@ bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
     }
 
     // in lane
-    if (0.90 * arbb.max.z + 0.10 * arbb.min.z <
-        0.0)  // we're 90% in docking position!
-    {
+    if (0.90 * arbb.max.z + 0.10 * arbb.min.z < 0.0) {
+      // we're 90% in docking position!
       pullInShipIfPermitted(ship);
     }
     return true;
   }
 
-  if ((ship != nullptr ? ship->status() : OOEntityStatus{}) ==
-      OOEntityStatus::kLaunching) {
+  if ((ship != nullptr ? ship->status() : oo::EntityStatus{}) ==
+      oo::EntityStatus::kLaunching) {
     return true;
   }
 
@@ -1078,8 +1087,8 @@ bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
 
   if ((arbb.min.x > -safety * ww) && (arbb.max.x < safety * ww) &&
       (arbb.min.y > -safety * hh) && (arbb.max.y < safety * hh)) {
-    if (arbb.min.z < 0.0)  // got our nose inside
-    {
+    if (arbb.min.z < 0.0) {
+      // got our nose inside
       if ((arbb.min.x < -ww && arbb.max.x > ww) ||
           (arbb.min.y < -hh && arbb.max.y > hh)) {
         /* No matter how much safety margin there is, if the
@@ -1088,8 +1097,8 @@ bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
         return false;
       }
 
-      GLfloat correction_factor =
-          -arbb.min.z / (arbb.max.z - arbb.min.z);  // proportion of ship inside
+      // proportion of ship inside
+      GLfloat correction_factor = -arbb.min.z / (arbb.max.z - arbb.min.z);
 
       // damage the ship according to velocity - don't send collision messages
       // to AIs to avoid problems.
@@ -1099,13 +1108,15 @@ bool DockEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
                 (ship != nullptr ? ship->getFlightSpeed() : 0.0f),
             station);
       if (station != nullptr)
-        station->doScriptEvent(OOJSID("shipCollided"),
-                               ship);  // no COLLISION message to station AI,
-                                       // carriers would move away!
+        station->doScriptEvent(
+            OOJSID("shipCollided"),
+            // no COLLISION message to station AI, carriers would move away!
+            ship);
       if (ship != nullptr)
-        ship->doScriptEvent(OOJSID("shipCollided"),
-                            station);  // no COLLISION message to ship AI,
-                                       // dockingAI.plist would abort.
+        ship->doScriptEvent(
+            OOJSID("shipCollided"),
+            // no COLLISION message to ship AI, dockingAI.plist would abort.
+            station);
 
       Vector delta;
       delta.x = 0.5f * (arbb.max.x + arbb.min.x) * correction_factor;
@@ -1144,7 +1155,7 @@ void DockEntity::addShipToLaunchQueue(::ShipEntity* ship, bool priority) {
 
   if (ship == nullptr) return;
 
-  if (ship != nullptr) ship->setStatus(OOEntityStatus::kDocked);
+  if (ship != nullptr) ship->setStatus(oo::EntityStatus::kDocked);
   if (priority) {
     launchQueue.insert(launchQueue.begin(), oo::Hold(ship));
   } else {
@@ -1163,9 +1174,8 @@ void DockEntity::launchShip(::ShipEntity* ship) {
   double launchSpeed =
       0.5 * (ship != nullptr ? ship->getMaxFlightSpeed() : 0.0f);
   if ((station != nullptr ? station->getMaxFlightSpeed() : 0.0f) > 0 &&
-      (station != nullptr ? station->getFlightSpeed() : 0.0f) >
-          0)  // is self a carrier in flight.
-  {
+      (station != nullptr ? station->getFlightSpeed() : 0.0f) > 0) {
+    // is self a carrier in flight.
     launchSpeed =
         0.5 * (ship != nullptr ? ship->getMaxFlightSpeed() : 0.0f) *
         (1.0 + (station != nullptr ? station->getFlightSpeed() : 0.0f) /
@@ -1181,20 +1191,22 @@ void DockEntity::launchShip(::ShipEntity* ship) {
       (bb.max.x - bb.min.x < bb.max.y - bb.min.y)) {
     quaternion_rotate_about_axis(
         &q1, launchVector,
-        M_PI * 0.5);  // to account for the slot being at 90 degrees to vertical
+        // to account for the slot being at 90 degrees to vertical
+        static_cast<oo::Scalar>(std::numbers::pi * 0.5));
   }
   if (ship != nullptr) ship->setNormalOrientation(q1);
   // launch position
   if (ship != nullptr) ship->setPosition(launchPos);
   if ((ship != nullptr ? ship->pendingEscortCount() : uint8_t{}) > 0) {
     if (ship != nullptr) ship->setPendingEscortCount(0);
-  }  // Make sure no extra escorts are added after launch. (e.g. for miners
-     // etc.)
+  }
+  // Make sure no extra escorts are added after launch. (e.g. for miners etc.)
   if ((ship != nullptr ? ship->hasEscorts() : false))
     no_docking_while_launching = true;
   // launch speed
-  launchVel =
-      vector_add(launchVel, vector_multiply_scalar(launchVector, launchSpeed));
+  launchVel = vector_add(
+      launchVel, vector_multiply_scalar(launchVector,
+                                        static_cast<oo::Scalar>(launchSpeed)));
   launchSpeed = magnitude(launchVel);
   if (ship != nullptr) ship->setSpeed(launchSpeed);
   if (ship != nullptr) ship->setVelocity(launchVel);
@@ -1204,18 +1216,17 @@ void DockEntity::launchShip(::ShipEntity* ship) {
   if (ship != nullptr) ship->setPitch(0.0);
   if (ship != nullptr) ship->setYaw(0.0);
   if (UNIVERSE != nullptr) UNIVERSE->addEntity(ship);
-  if (ship != nullptr) ship->setStatus(OOEntityStatus::kLaunching);
+  if (ship != nullptr) ship->setStatus(oo::EntityStatus::kLaunching);
   if (ship != nullptr)
-    ship->setDesiredSpeed(launchSpeed);  // must be set after initialising the
-                                         // AI to correct any speed set by AI
+    // must be set after initialising the AI to correct any speed set by AI
+    ship->setDesiredSpeed(launchSpeed);
   last_launch_time = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
-  double delay =
-      (port_corridor + 2 * port_dimensions.z) /
-      launchSpeed;  // pause until 2 portlengths outside of the station.
+  // pause until 2 portlengths outside of the station.
+  double delay = (port_corridor + 2 * port_dimensions.z) / launchSpeed;
   if (ship != nullptr) ship->setLaunchDelay(delay);
   if (ship != nullptr && ship->getAI() != nullptr)
-    ship->getAI()->setNextThinkTime(last_launch_time +
-                                    delay);  // pause while launching
+    // pause while launching
+    ship->getAI()->setNextThinkTime(last_launch_time + delay);
 
   if (ship != nullptr)
     ship->resetExhaustPlumes();  // resets stuff for tracking/exhausts
@@ -1292,11 +1303,12 @@ bool DockEntity::dockingCorridorIsEmpty() {
 
   // check against all ships
   bool isEmpty = true;
-  int ent_count = UNIVERSE->n_entities;
-  Entity** uni_entities =
-      UNIVERSE->sortedEntities;                 // grab the public sorted list
-  std::vector<Entity*> my_entities(ent_count);  // each one's object retained
-  std::vector<oo::EntityHold> my_holds;         // each one's object, held
+  int ent_count = static_cast<int>(UNIVERSE->n_entities);
+  // grab the public sorted list
+  Entity** uni_entities = UNIVERSE->sortedEntities;
+  // each one's object retained
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
+  std::vector<oo::EntityHold> my_holds;  // each one's object, held
   int i;
   int ship_count = 0;
 
@@ -1305,28 +1317,29 @@ bool DockEntity::dockingCorridorIsEmpty() {
     // Ignore cargopods or other small debris.
     if (oo::EntityIsShip(uni_entities[i]) &&
         ((station == nullptr ||
-          station->getAlertLevel() < OOStationAlertLevel::kRed) ||
+          station->getAlertLevel() < oo::StationAlertLevel::kRed) ||
          !oo::EntityIsPlayer(uni_entities[i])) &&
         uni_entities[i]->getMass() > 1000) {
-      my_entities[ship_count++] =
-          oo::HoldIn(my_holds, uni_entities[i]);  //	retained
+      // retained
+      my_entities[static_cast<std::size_t>(ship_count++)] =
+          oo::HoldIn(my_holds, uni_entities[i]);
     }
   }
 
   for (i = 0; (i < ship_count) && (isEmpty); i++) {
-    ::ShipEntity* ship = oo::ToShip(my_entities[i]);
+    ::ShipEntity* ship = oo::ToShip(my_entities[static_cast<std::size_t>(i)]);
     if (ship == nullptr)
       continue;  // (every one is a ship: the list holds the ships)
     double d2 =
         HPdistance2((station != nullptr ? station->getPosition() : HPVector{}),
                     ship->getPosition());
     if ((ship != station) && (d2 < 25000000) &&
-        (ship->status() != OOEntityStatus::kDocked))  // within 5km
-    {
+        (ship->status() != oo::EntityStatus::kDocked)) {
+      // within 5km
       HPVector ppos = absolutePositionForSubentity();
       d2 = HPdistance2(ppos, ship->position);
-      if (d2 < 4000000)  // within 2km of the port entrance
-      {
+      if (d2 < 4000000) {
+        // within 2km of the port entrance
         Quaternion q1 =
             (station != nullptr ? station->getOrientation() : Quaternion{});
         q1 = quaternion_multiply(orientation, q1);
@@ -1335,13 +1348,14 @@ bool DockEntity::dockingCorridorIsEmpty() {
         HPVector r_pos =
             make_HPvector(ship->position.x - ppos.x, ship->position.y - ppos.y,
                           ship->position.z - ppos.z);
-        if (r_pos.x || r_pos.y || r_pos.z)
+        if (static_cast<bool>(r_pos.x) || static_cast<bool>(r_pos.y) ||
+            static_cast<bool>(r_pos.z))
           r_pos = HPvector_normal(r_pos);
         else
           r_pos.z = 1.0;
         //
-        double vdp = HPdot_product(
-            v_out, r_pos);  //== cos of the angle between r_pos and v_out
+        // == cos of the angle between r_pos and v_out
+        double vdp = HPdot_product(v_out, r_pos);
         //
         if (vdp > 0.86) {
           isEmpty = false;
@@ -1361,60 +1375,64 @@ void DockEntity::clearDockingCorridor() {
   // check against all ships
   ::StationEntity* station = oo::ToStation(parentEntity());
   bool isClear = true;
-  int ent_count = UNIVERSE->n_entities;
-  Entity** uni_entities =
-      UNIVERSE->sortedEntities;                 // grab the public sorted list
-  std::vector<Entity*> my_entities(ent_count);  // each one's object retained
-  std::vector<oo::EntityHold> my_holds;         // each one's object, held
+  int ent_count = static_cast<int>(UNIVERSE->n_entities);
+  // grab the public sorted list
+  Entity** uni_entities = UNIVERSE->sortedEntities;
+  // each one's object retained
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
+  std::vector<oo::EntityHold> my_holds;  // each one's object, held
   int i;
   int ship_count = 0;
 
   for (i = 0; i < ent_count; i++) {
     if (uni_entities[i]->isShip) {
-      my_entities[ship_count++] =
-          oo::HoldIn(my_holds, uni_entities[i]);  //	retained
+      // retained
+      my_entities[static_cast<std::size_t>(ship_count++)] =
+          oo::HoldIn(my_holds, uni_entities[i]);
     }
   }
 
   for (i = 0; i < ship_count; i++) {
-    ::ShipEntity* ship = oo::ToShip(my_entities[i]);
+    ::ShipEntity* ship = oo::ToShip(my_entities[static_cast<std::size_t>(i)]);
     if (ship == nullptr)
       continue;  // (every one is a ship: the list holds the ships)
     double d2 =
         HPdistance2((station != nullptr ? station->getPosition() : HPVector{}),
                     ship->getPosition());
     if ((ship != station) && (d2 < 25000000) &&
-        (ship->status() != OOEntityStatus::kDocked))  // within 5km
-    {
+        (ship->status() != oo::EntityStatus::kDocked)) {
+      // within 5km
       HPVector ppos = absolutePositionForSubentity();
       float time_out = -15.00;  // 15 secs
       do {
         isClear = true;
         d2 = HPdistance2(ppos, ship->position);
-        if (d2 < 4000000)  // within 2km of the port entrance
-        {
+        if (d2 < 4000000) {
+          // within 2km of the port entrance
           Quaternion q1 =
               (station != nullptr ? station->getOrientation() : Quaternion{});
           q1 = quaternion_multiply(orientation, q1);
           //
           Vector v_out = vector_forward_from_quaternion(q1);
           Vector r_pos =
-              make_vector(ship->position.x - ppos.x, ship->position.y - ppos.y,
-                          ship->position.z - ppos.z);
-          if (r_pos.x || r_pos.y || r_pos.z)
+              make_vector(static_cast<oo::Scalar>(ship->position.x - ppos.x),
+                          static_cast<oo::Scalar>(ship->position.y - ppos.y),
+                          static_cast<oo::Scalar>(ship->position.z - ppos.z));
+          if (static_cast<bool>(r_pos.x) || static_cast<bool>(r_pos.y) ||
+              static_cast<bool>(r_pos.z))
             r_pos = vector_normal(r_pos);
           else
             r_pos.z = 1.0;
           //
-          float vdp = dot_product(
-              v_out, r_pos);  //== cos of the angle between r_pos and v_out
+          // == cos of the angle between r_pos and v_out
+          float vdp = dot_product(v_out, r_pos);
           //
           if (vdp > 0.86f) {
             isClear = false;
 
             // okay it's in the way .. give it a wee nudge (0.25s)
             if (ship != nullptr) ship->update(0.25);
-            time_out += 0.25;
+            time_out += static_cast<float>(0.25);
           }
           if (time_out > 0) {
             HPVector v1 = HPvector_forward_from_quaternion(orientation);

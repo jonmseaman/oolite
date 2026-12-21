@@ -48,7 +48,7 @@
 // UINT = unsigned int, BOOL = int), so this header does not pull <windows.h>
 // into game code.
 extern "C" {
-__declspec(dllimport) unsigned long __stdcall GetVersion(void);
+__declspec(dllimport) unsigned long __stdcall GetVersion();
 __declspec(dllimport) int __stdcall WideCharToMultiByte(
     unsigned int CodePage, unsigned long dwFlags, const wchar_t* lpWideCharStr,
     int cchWideChar, char* lpMultiByteStr, int cbMultiByte,
@@ -116,7 +116,7 @@ inline unsigned processorCount() {
 
 inline std::string operatingSystemVersionString() {
 #if defined(_WIN32)
-  const unsigned long version = GetVersion();
+  const auto version = GetVersion();
   return std::to_string(version & 0xFFu) + "." +
          std::to_string((version >> 8) & 0xFFu);
 #else

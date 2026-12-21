@@ -21,8 +21,10 @@
 #include <cstring>
 #include <string>
 
-#include "OOColor.h"
-#include "OOConcreteTexture.h"
+#include <gtest/gtest.h>
+
+#include "Color.h"
+#include "ConcreteTexture.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/PList.hpp"
 #include <cstddef>
@@ -31,9 +33,8 @@
 #include <optional>
 #include <string>
 #include <vector>
-#include "OOPlanetTextureGenerator.h"
+#include "PlanetTextureGenerator.h"
 #include "oo_gl_test_context.hpp"
-#include "oo_test.hpp"
 
 // main.mm defines the debug flags, and the test has its own main.
 #ifndef NDEBUG
@@ -42,9 +43,9 @@ uint32_t gDebugFlags = 0;
 
 // The C++ texture, kept until the current autorelease scope drains
 // (oo::autorelease).
-static OOTexture* Autoreleased(const std::shared_ptr<OOTexture>& texture) {
+static oo::Texture* Autoreleased(const std::shared_ptr<oo::Texture>& texture) {
   if (texture == nullptr) return nullptr;
-  oo::autorelease(std::shared_ptr<OOTexture>(texture));
+  oo::autorelease(std::shared_ptr<oo::Texture>(texture));
   return texture.get();
 }
 
@@ -53,10 +54,10 @@ namespace {
 // The loaders' sizes come from their one-time set-up, which a path with no
 // known extension runs (and then answers nil, reading nothing).
 void SetUp() {
-  OO_CHECK(OOTestGLContext());
+  EXPECT_TRUE(OOTestGLContext());
   {
     oo::AutoreleaseScope pool;
-    (void)OOTextureLoader::loaderWithPath(std::string("unknown.type"), OOTextureFlags::kNone);
+    (void)oo::TextureLoader::loaderWithPath(std::string("unknown.type"), oo::TextureFlags::kNone);
   }
 }
 
@@ -65,15 +66,15 @@ oo::PList PlanetInfo(bool perlin3d) {
       {"land_fraction", oo::PList(0.25)},
       {"polar_fraction", oo::PList(0.05)},
       {"land_color",
-       OOColorObjectNode(
-           OOColor::colorWithRed(0.25f, 0.5f, 0.125f, 1.0f).get())},
-      {"sea_color", OOColorObjectNode(OOColor::blueColor().get())},
-      {"polar_land_color", OOColorObjectNode(OOColor::whiteColor().get())},
-      {"polar_sea_color", OOColorObjectNode(OOColor::cyanColor().get())},
+       oo::ColorObjectNode(
+           oo::Color::colorWithRed(0.25f, 0.5f, 0.125f, 1.0f).get())},
+      {"sea_color", oo::ColorObjectNode(oo::Color::blueColor().get())},
+      {"polar_land_color", oo::ColorObjectNode(oo::Color::whiteColor().get())},
+      {"polar_sea_color", oo::ColorObjectNode(oo::Color::cyanColor().get())},
       {"cloud_alpha", oo::PList(1.0)},
       {"cloud_fraction", oo::PList(0.5)},
-      {"cloud_color", OOColorObjectNode(OOColor::whiteColor().get())},
-      {"polar_cloud_color", OOColorObjectNode(OOColor::lightGrayColor().get())},
+      {"cloud_color", oo::ColorObjectNode(oo::Color::whiteColor().get())},
+      {"polar_cloud_color", oo::ColorObjectNode(oo::Color::lightGrayColor().get())},
       {"perlin_3d", oo::PList(perlin3d)},
   });
 }
@@ -83,36 +84,36 @@ oo::PList PlanetInfo(bool perlin3d) {
 
 // The generators made, kept for the test's life (each was autoreleased in its
 // case's pool).
-std::vector<std::shared_ptr<OOTextureGenerator>> gKeptGenerators;
+std::vector<std::shared_ptr<oo::TextureGenerator>> gKeptGenerators;
 
-OOTextureGenerator* Kept(std::shared_ptr<OOTextureGenerator> generator) {
+oo::TextureGenerator* Kept(std::shared_ptr<oo::TextureGenerator> generator) {
   if (generator != nullptr) gKeptGenerators.push_back(generator);
   return generator.get();
 }
 
 // Was [[OOPlanetTextureGenerator alloc] initWithPlanetInfo:seed:],
 // autoreleased, as a generator.
-OOTextureGenerator* NewGenerator(const oo::PList& info, RANROTSeed seed) {
-  return Kept(OOPlanetTextureGenerator::generatorWithPlanetInfo(info, seed));
+oo::TextureGenerator* NewGenerator(const oo::PList& info, RANROTSeed seed) {
+  return Kept(oo::PlanetTextureGenerator::generatorWithPlanetInfo(info, seed));
 }
 
 // Was +planetTextureWithInfo:seed: (autoreleased).
-OOTexture* PlanetTexture(const oo::PList& info, RANROTSeed seed) {
+oo::Texture* PlanetTexture(const oo::PList& info, RANROTSeed seed) {
   return Autoreleased(
-      OOPlanetTextureGenerator::planetTextureWithInfo(info, seed));
+      oo::PlanetTextureGenerator::planetTextureWithInfo(info, seed));
 }
 
 // The three +generatePlanetTexture:... methods: what they answered, and the
 // textures they wrote.
 struct Textures {
   bool ok = false;
-  OOTexture *texture = nullptr, *secondary = nullptr, *atmosphere = nullptr;
+  oo::Texture *texture = nullptr, *secondary = nullptr, *atmosphere = nullptr;
 };
 
 Textures GenerateWithAtmosphere(const oo::PList& info, RANROTSeed seed) {
   Textures t;
-  std::shared_ptr<OOTexture> texture, atmosphere;
-  t.ok = OOPlanetTextureGenerator::generatePlanetTextureAndAtmosphere(
+  std::shared_ptr<oo::Texture> texture, atmosphere;
+  t.ok = oo::PlanetTextureGenerator::generatePlanetTextureAndAtmosphere(
       &texture, &atmosphere, info, seed);
   t.texture = Autoreleased(texture);
   t.atmosphere = Autoreleased(atmosphere);
@@ -122,8 +123,8 @@ Textures GenerateWithAtmosphere(const oo::PList& info, RANROTSeed seed) {
 Textures GenerateWithSecondary(const oo::PList& info, RANROTSeed seed,
                                bool secondary) {
   Textures t;
-  std::shared_ptr<OOTexture> texture, secondaryTexture;
-  t.ok = OOPlanetTextureGenerator::generatePlanetTexture(
+  std::shared_ptr<oo::Texture> texture, secondaryTexture;
+  t.ok = oo::PlanetTextureGenerator::generatePlanetTexture(
       &texture, secondary ? &secondaryTexture : NULL, info, seed);
   t.texture = Autoreleased(texture);
   t.secondary = Autoreleased(secondaryTexture);
@@ -132,8 +133,8 @@ Textures GenerateWithSecondary(const oo::PList& info, RANROTSeed seed,
 
 Textures GenerateAll(const oo::PList& info, RANROTSeed seed, bool secondary) {
   Textures t;
-  std::shared_ptr<OOTexture> texture, secondaryTexture, atmosphere;
-  t.ok = OOPlanetTextureGenerator::generatePlanetTexture(
+  std::shared_ptr<oo::Texture> texture, secondaryTexture, atmosphere;
+  t.ok = oo::PlanetTextureGenerator::generatePlanetTexture(
       &texture, secondary ? &secondaryTexture : NULL, &atmosphere, info, seed);
   t.texture = Autoreleased(texture);
   t.secondary = Autoreleased(secondaryTexture);
@@ -145,25 +146,28 @@ Textures GenerateAll(const oo::PList& info, RANROTSeed seed, bool secondary) {
 
 struct Generated {
   bool ok = false;
-  OOPixMap pixMap = kOONullPixMap;
-  OOTextureDataFormat format = kOOPixMapInvalidFormat;
+  oo::PixMap pixMap = oo::kNullPixMap;
+  oo::TextureDataFormat format = oo::kPixMapInvalidFormat;
 
-  ~Generated() { OOFreePixMap(&pixMap); }
+  ~Generated() { oo::FreePixMap(&pixMap); }
 
   const uint8_t* bytes() const { return (const uint8_t*)pixMap.pixels; }
   size_t size() const { return (size_t)pixMap.rowBytes * pixMap.height; }
 };
 
-void Generate(OOTextureGenerator* generator, Generated& generated) {
-  OO_CHECK(generator->enqueue());
-  generated.ok =
-      generator->getResult(&generated.pixMap, &generated.format, NULL, NULL);
+void Generate(oo::TextureGenerator* generator, Generated& generated) {
+  EXPECT_TRUE(generator->enqueue());
+  if (std::optional<oo::TextureLoader::Result> loaded = generator->getResult()) {
+    generated.ok = true;
+    generated.pixMap = loaded->pixMap;
+    generated.format = loaded->format;
+  }
 }
 
 // A texture loaded: its key starts with the prefix, and it has the size.
-bool Loaded(OOTexture* texture, const std::string& keyPrefix, unsigned width,
+bool Loaded(oo::Texture* texture, const std::string& keyPrefix, unsigned width,
             unsigned height) {
-  if (!(dynamic_cast<OOConcreteTexture*>(texture) != nullptr)) return false;
+  if (!(dynamic_cast<oo::ConcreteTexture*>(texture) != nullptr)) return false;
   texture->ensureFinishedLoading();
   return texture->isFinishedLoading() &&
          texture->cacheKey().value_or("").starts_with(keyPrefix) &&
@@ -174,68 +178,68 @@ bool Loaded(OOTexture* texture, const std::string& keyPrefix, unsigned width,
 void ClearCache() {
   {
     oo::AutoreleaseScope scope;
-    OOTexture::clearCache();
+    oo::Texture::clearCache();
   }
 }
 
 }  // namespace
 
-OO_TEST(settings) {
-  SetUp();
+TEST(OOPlanetTextureGenerator, settings) {
+  ::SetUp();
   {
     oo::AutoreleaseScope pool;
-    OOTextureGenerator* generator =
+    oo::TextureGenerator* generator =
         NewGenerator(PlanetInfo(false), (RANROTSeed){12345, 67890});
-    OO_CHECK(generator != nullptr &&
-             (dynamic_cast<OOTextureGenerator*>(generator) != nullptr));
-    OO_CHECK(generator->textureOptions() ==
-             (OOTextureFlags::kMinFilterLinear | OOTextureFlags::kMagFilterLinear |
-              OOTextureFlags::kRepeatS | OOTextureFlags::kNoShrink));
-    OO_CHECK(generator->path().value_or("").starts_with("OOPlanetTexture@"));
+    EXPECT_TRUE(generator != nullptr &&
+             (dynamic_cast<oo::TextureGenerator*>(generator) != nullptr));
+    EXPECT_TRUE(generator->textureOptions() ==
+             (oo::TextureFlags::kMinFilterLinear | oo::TextureFlags::kMagFilterLinear |
+              oo::TextureFlags::kRepeatS | oo::TextureFlags::kNoShrink));
+    EXPECT_TRUE(generator->path().value_or("").starts_with("OOPlanetTexture@"));
 
     // Keyed by what it feeds (nothing yet: baked), the scale (512: 2), the size
     // (not known until it loads), the land fraction, the seed and the colours.
     const std::string key = generator->cacheKey().value_or("");
-    OO_CHECK(key.starts_with(
+    EXPECT_TRUE(key.starts_with(
         "OOPlanetTextureGenerator-diffuse-baked@2\n0,0/0.25/12345,67890/"));
-    OO_CHECK(generator->description().find("{seed: 12345,67890 land: 0.25}") !=
+    EXPECT_TRUE(generator->description().find("{seed: 12345,67890 land: 0.25}") !=
              std::string::npos);
   }
 }
 
-OO_TEST(generatesTheSurface) {
-  SetUp();
+TEST(OOPlanetTextureGenerator, generatesTheSurface) {
+  ::SetUp();
   {
     oo::AutoreleaseScope pool;
     Generated a, b;
     Generate(NewGenerator(PlanetInfo(false), (RANROTSeed){1, 1}), a);
-    OO_CHECK(a.ok && a.format == kOOPixMapRGBA && a.pixMap.width == 512 &&
+    EXPECT_TRUE(a.ok && a.format == oo::kPixMapRGBA && a.pixMap.width == 512 &&
              a.pixMap.height == 512 && a.pixMap.rowBytes == 2048);
 
     // The same seed and parameters give the same planet.
     Generate(NewGenerator(PlanetInfo(false), (RANROTSeed){1, 1}), b);
-    OO_CHECK(b.ok && b.size() == a.size() &&
+    EXPECT_TRUE(b.ok && b.size() == a.size() &&
              std::memcmp(a.bytes(), b.bytes(), a.size()) == 0);
 
     // 3D noise: twice as wide as high.
     Generated wide;
     Generate(NewGenerator(PlanetInfo(true), (RANROTSeed){1, 1}), wide);
-    OO_CHECK(wide.ok && wide.pixMap.width == 512 && wide.pixMap.height == 256);
+    EXPECT_TRUE(wide.ok && wide.pixMap.width == 512 && wide.pixMap.height == 256);
   }
 }
 
-OO_TEST(planetTexture) {
-  SetUp();
+TEST(OOPlanetTextureGenerator, planetTexture) {
+  ::SetUp();
   {
     oo::AutoreleaseScope pool;
-    OO_CHECK(Loaded(PlanetTexture(PlanetInfo(false), (RANROTSeed){2, 2}),
+    EXPECT_TRUE(Loaded(PlanetTexture(PlanetInfo(false), (RANROTSeed){2, 2}),
                     "OOPlanetTextureGenerator-diffuse-baked@2\n", 512, 512));
   }
   ClearCache();
 }
 
-OO_TEST(withSecondaryTexture) {
-  SetUp();
+TEST(OOPlanetTextureGenerator, withSecondaryTexture) {
+  ::SetUp();
   {
     oo::AutoreleaseScope pool;
     // The normal map is filled when the surface is generated, so the surface is
@@ -243,48 +247,48 @@ OO_TEST(withSecondaryTexture) {
     // not wait for the surface's).
     Textures t =
         GenerateWithSecondary(PlanetInfo(false), (RANROTSeed){3, 3}, true);
-    OO_CHECK(t.ok && t.atmosphere == nullptr);
-    OO_CHECK(Loaded(t.texture, "OOPlanetTextureGenerator-diffuse-raw@2\n", 512,
+    EXPECT_TRUE(t.ok && t.atmosphere == nullptr);
+    EXPECT_TRUE(Loaded(t.texture, "OOPlanetTextureGenerator-diffuse-raw@2\n", 512,
                     512));
-    OO_CHECK(
+    EXPECT_TRUE(
         Loaded(t.secondary, "OOPlanetTextureGenerator-normal@2\n", 512, 512));
 
     Textures alone =
         GenerateWithSecondary(PlanetInfo(false), (RANROTSeed){4, 4}, false);
-    OO_CHECK(alone.ok && alone.secondary == nullptr);
-    OO_CHECK(Loaded(alone.texture, "OOPlanetTextureGenerator-diffuse-baked@2\n",
+    EXPECT_TRUE(alone.ok && alone.secondary == nullptr);
+    EXPECT_TRUE(Loaded(alone.texture, "OOPlanetTextureGenerator-diffuse-baked@2\n",
                     512, 512));
   }
   ClearCache();
 }
 
-OO_TEST(withAtmosphere) {
-  SetUp();
+TEST(OOPlanetTextureGenerator, withAtmosphere) {
+  ::SetUp();
   {
     oo::AutoreleaseScope pool;
     Textures t = GenerateWithAtmosphere(PlanetInfo(false), (RANROTSeed){5, 5});
-    OO_CHECK(t.ok && t.secondary == nullptr);
-    OO_CHECK(Loaded(t.texture,
+    EXPECT_TRUE(t.ok && t.secondary == nullptr);
+    EXPECT_TRUE(Loaded(t.texture,
                     "OOPlanetTextureGenerator-diffuse-baked-atmo@2\n", 512,
                     512));
-    OO_CHECK(
+    EXPECT_TRUE(
         Loaded(t.atmosphere, "OOPlanetTextureGenerator-atmo@2\n", 512, 512));
 
     Textures all = GenerateAll(PlanetInfo(false), (RANROTSeed){6, 6}, true);
-    OO_CHECK(all.ok);
-    OO_CHECK(Loaded(all.texture,
+    EXPECT_TRUE(all.ok);
+    EXPECT_TRUE(Loaded(all.texture,
                     "OOPlanetTextureGenerator-diffuse-raw-atmo@2\n", 512, 512));
-    OO_CHECK(
+    EXPECT_TRUE(
         Loaded(all.secondary, "OOPlanetTextureGenerator-normal@2\n", 512, 512));
-    OO_CHECK(
+    EXPECT_TRUE(
         Loaded(all.atmosphere, "OOPlanetTextureGenerator-atmo@2\n", 512, 512));
 
     Textures noSecondary =
         GenerateAll(PlanetInfo(false), (RANROTSeed){7, 7}, false);
-    OO_CHECK(noSecondary.ok && noSecondary.secondary == nullptr);
-    OO_CHECK(Loaded(noSecondary.atmosphere, "OOPlanetTextureGenerator-atmo@2\n",
+    EXPECT_TRUE(noSecondary.ok && noSecondary.secondary == nullptr);
+    EXPECT_TRUE(Loaded(noSecondary.atmosphere, "OOPlanetTextureGenerator-atmo@2\n",
                     512, 512));
-    OO_CHECK(Loaded(noSecondary.texture,
+    EXPECT_TRUE(Loaded(noSecondary.texture,
                     "OOPlanetTextureGenerator-diffuse-baked-atmo@2\n", 512,
                     512));
   }
@@ -294,47 +298,50 @@ OO_TEST(withAtmosphere) {
 // --- The C++ API (after the conversion)
 // --------------------------------------------------------
 
-OO_TEST(cxxApi) {
-  SetUp();
+TEST(OOPlanetTextureGenerator, cxxApi) {
+  ::SetUp();
   {
     oo::AutoreleaseScope pool;
-    const std::shared_ptr<OOPlanetTextureGenerator> generator =
-        OOPlanetTextureGenerator::generatorWithPlanetInfo(
+    const std::shared_ptr<oo::PlanetTextureGenerator> generator =
+        oo::PlanetTextureGenerator::generatorWithPlanetInfo(
             PlanetInfo(false), (RANROTSeed){12345, 67890});
-    OO_CHECK(generator &&
+    EXPECT_TRUE(generator &&
              generator->textureOptions() ==
-                 (OOTextureFlags::kMinFilterLinear | OOTextureFlags::kMagFilterLinear |
-                  OOTextureFlags::kRepeatS | OOTextureFlags::kNoShrink));
-    OO_CHECK(generator->descriptionComponents() ==
+                 (oo::TextureFlags::kMinFilterLinear | oo::TextureFlags::kMagFilterLinear |
+                  oo::TextureFlags::kRepeatS | oo::TextureFlags::kNoShrink));
+    EXPECT_TRUE(generator->descriptionComponents() ==
              std::optional<std::string>("seed: 12345,67890 land: 0.25"));
-    OO_CHECK(generator->cacheKey().value_or("").starts_with(
+    EXPECT_TRUE(generator->cacheKey().value_or("").starts_with(
         "OOPlanetTextureGenerator-diffuse-baked@2\n"));
 
     // Loading fills the root's state; the old -getResult:format:width:height:
     // answers the result.
     generator->loadTexture();
-    OO_CHECK(generator->_width == 512 && generator->_height == 512 &&
+    EXPECT_TRUE(generator->_width == 512 && generator->_height == 512 &&
              generator->_data != nullptr);
-    OOPixMap pixMap = kOONullPixMap;
-    OOTextureDataFormat format = kOOPixMapInvalidFormat;
+    oo::PixMap pixMap = oo::kNullPixMap;
+    oo::TextureDataFormat format = oo::kPixMapInvalidFormat;
     generator->completeAsyncTask();
-    OO_CHECK(generator->getResultFormatWidthHeight(&pixMap, &format, nullptr,
-                                                   nullptr) &&
-             format == kOOPixMapRGBA && pixMap.width == 512);
-    OOFreePixMap(&pixMap);
+    const std::optional<oo::TextureLoader::Result> loaded =
+        generator->getResultFormatWidthHeight();
+    if (loaded) {
+      pixMap = loaded->pixMap;
+      format = loaded->format;
+    }
+    EXPECT_TRUE(loaded.has_value() && format == oo::kPixMapRGBA &&
+             pixMap.width == 512);
+    oo::FreePixMap(&pixMap);
 
     // The helper generators cross as OOTextureGenerators, named in their
     // descriptions.
     Textures all = GenerateAll(PlanetInfo(false), (RANROTSeed){8, 8}, true);
-    OO_CHECK(all.ok &&
+    EXPECT_TRUE(all.ok &&
              Loaded(all.texture,
                     "OOPlanetTextureGenerator-diffuse-raw-atmo@2\n", 512, 512));
-    OO_CHECK(
+    EXPECT_TRUE(
         Loaded(all.secondary, "OOPlanetTextureGenerator-normal@2\n", 512,
                512) &&
         Loaded(all.atmosphere, "OOPlanetTextureGenerator-atmo@2\n", 512, 512));
   }
   ClearCache();
 }
-
-OO_TEST_MAIN()

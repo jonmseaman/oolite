@@ -26,13 +26,12 @@ MA 02110-1301, USA.
 
 */
 
-#define OO_PLAIN_CPP_UNIT \
-  1  // a plain C++ unit: the shared headers' game-unit parts stay out of it
 #include "OOJSPrivateObject.h"
 
 #include <format>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "OOJSEngineCore.h"
 
@@ -58,7 +57,7 @@ bool OOJSSetCxxPrivate(JSValueConst jsObject,
 // object is taken as it is (a C++ slot holds no weak reference to unpack).
 bool OOJSGetCxxPrivateImpl(JSContext* context, JSValueConst object,
                            JSClassID requiredClassID, oo::Object** outObject) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   OOCParameterAssert(context != nullptr && requiredClassID != 0 &&
                      outObject != nullptr);
@@ -70,7 +69,7 @@ bool OOJSGetCxxPrivateImpl(JSContext* context, JSValueConst object,
      Ship.setAI.call(new Vector3D, "") is valid JavaScript.
   */
   JSClassID actualClassID = JS_GetClassID(object);
-  if (EXPECT_NOT(!OOJSIsSubclass(actualClassID, requiredClassID))) {
+  if (!OOJSIsSubclass(actualClassID, requiredClassID)) [[unlikely]] {
     const char* className = OOJSClassName(requiredClassID);
     std::optional<std::string> got = OOStringFromJSValue(context, object);
     OOJSReportError(context, "Native method expected %s, got %s.",
@@ -82,15 +81,13 @@ bool OOJSGetCxxPrivateImpl(JSContext* context, JSValueConst object,
   JSClassID ignored;
   *outObject = OOJSCxxPrivateFromOpaque(JS_GetAnyOpaque(object, &ignored));
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // OOJSObjectWrapperFinalize(): -oo_clearJSSelf: to the object, then the slot is
 // emptied and its holder deleted (the slot's release).
 void OOJSCxxObjectWrapperFinalize(JSRuntime* /*runtime*/,
                                   JSValueConst thisObj) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   JSClassID ignored;
   std::unique_ptr<std::shared_ptr<oo::Object>> holder(
@@ -103,8 +100,6 @@ void OOJSCxxObjectWrapperFinalize(JSRuntime* /*runtime*/,
     JS_SetOpaque(thisObj, nullptr);
     holder.reset();  // the slot's release
   }
-
-  OOJS_PROFILE_EXIT_VOID
 }
 
 // OOJSObjectWrapperToString(): the object's -oo_jsDescription, else

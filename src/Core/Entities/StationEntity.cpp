@@ -29,6 +29,7 @@
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,21 +37,22 @@
 #include <vector>
 
 #include "AI.h"
+#include "Character.h"
+#include "DebugStandards.h"
 #include "DockEntity.h"
 #include "EntityOOJavaScriptExtensions.h"
 #include "GameController.h"
 #include "HeadUpDisplay.h"
-#include "OOCharacter.h"
-#include "OODebugStandards.h"
+#include "LogIndentScope.h"
 #include "OOJSStation.h"
 #include "OOLegacyScriptWhitelist.h"
-#include "OOPListGameTypes.h"
-#include "OOPlanetEntity.h"
-#include "OOQuiriumCascadeEntity.h"
-#include "OOShipGroup.h"
-#include "OOStringParsing.h"
+#include "PListGameTypes.h"
+#include "PlanetEntity.h"
 #include "PlayerEntityLegacyScriptEngine.h"
+#include "QuiriumCascadeEntity.h"
 #include "ShipEntityAI.h"
+#include "ShipGroup.h"
+#include "StringParsing.h"
 #include "Universe.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/Log.hpp"
@@ -71,7 +73,9 @@ std::optional<std::string> OptionalStringValue(const oo::PList* value) {
 
 }  // namespace
 
-oo::PList OOMakeDockingInstructions(
+namespace oo {
+
+oo::PList MakeDockingInstructions(
     StationEntity* station, HPVector coords, float speed, float range,
     const std::optional<std::string>& ai_message,
     const std::optional<std::string>& comms_message, bool match_rotation,
@@ -85,9 +89,9 @@ oo::PList OOMakeDockingInstructions(
                                                  {"z", oo::PList(coords.z)}});
   acc["speed"] = oo::PList(static_cast<double>(speed));
   acc["range"] = oo::PList(static_cast<double>(range));
-  acc["station"] = oo::EntityWeakNode(
-      station);  // weakly, as its object's weak reference was
-  acc["match_rotation"] = oo::PList(static_cast<bool>(match_rotation));
+  // weakly, as its object's weak reference was
+  acc["station"] = oo::EntityWeakNode(station);
+  acc["match_rotation"] = oo::PList(match_rotation);
   acc["docking_stage"] = oo::PList::signedInteger(docking_stage);
   if (ai_message) {
     acc["ai_message"] = oo::PList(*ai_message);
@@ -98,13 +102,14 @@ oo::PList OOMakeDockingInstructions(
   return oo::PList(std::move(acc));
 }
 
+}  // namespace oo
+
 // NPC launchers. Several are called by name for a station's part.
 
 // Exposed to AI
-oo::PList StationEntity::launchIndependentShip(
-    const std::string& role)  // called by name: the ship launched, as an
-                              // Object node (null: none)
-{
+oo::PList StationEntity::launchIndependentShip(const std::string& role) {
+  // called by name: the ship launched, as an
+  // Object node (null: none)
   ShipEntity* self = this;
   if (!hasLaunchDock()) {
     OO_LOG("station.launchShip.impossible",
@@ -138,19 +143,19 @@ oo::PList StationEntity::launchIndependentShip(
   if (ship) {
     if (!(ship != nullptr
               ? ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value()) {
       if (ship != nullptr) ship->setSingleCrewWithRole(shipRole);
     }
     if (ship != nullptr) ship->setPrimaryRole(shipRole);
 
-    if (trader || ship->scanClass == OOScanClass::kNotSet) {
-      if (ship != nullptr) ship->setScanClass(OOScanClass::kNeutral);
+    if (trader || ship->scanClass == oo::ScanClass::kNotSet) {
+      if (ship != nullptr) ship->setScanClass(oo::ScanClass::kNeutral);
     }  // keep defined scanclasses for non-traders.
 
     if (trader) {
-      if (ship != nullptr) ship->setBounty(0, OOLegalStatusReason::kSetup);
-      if (ship != nullptr) ship->setCargoFlag(OOCargoFlag::kFullPlentiful);
+      if (ship != nullptr) ship->setBounty(0, oo::LegalStatusReason::kSetup);
+      if (ship != nullptr) ship->setCargoFlag(oo::CargoFlag::kFullPlentiful);
       if (sunskimmer) {
         if (ship != nullptr) ship->setFuel((Ranrot() & 31));
         if (UNIVERSE != nullptr) UNIVERSE->makeSunSkimmer(ship.get(), true);
@@ -159,7 +164,7 @@ oo::PList StationEntity::launchIndependentShip(
         // and plentiful cargo
         //				[ship
         // switchAITo:@"exitingTraderAI.plist"];
-        if ((ship != nullptr ? ship->getFuel() : OOFuelQuantity{}) == 0) {
+        if ((ship != nullptr ? ship->getFuel() : oo::FuelQuantity{}) == 0) {
           if (ship != nullptr) ship->setFuel(70);
         }
         //				if ([ship hasRole:"sunskim-trader"])
@@ -169,11 +174,11 @@ oo::PList StationEntity::launchIndependentShip(
 
     addShipToLaunchQueue(ship.get(), false);
 
-    ::OOShipGroup* escortGroup =
+    ::oo::ShipGroup* escortGroup =
         (ship != nullptr ? ship->escortGroup()
-                         : static_cast<OOShipGroup*>(nullptr));
+                         : static_cast<oo::ShipGroup*>(nullptr));
     if ((ship != nullptr ? ship->group()
-                         : static_cast<OOShipGroup*>(nullptr)) == nullptr) {
+                         : static_cast<oo::ShipGroup*>(nullptr)) == nullptr) {
       if (ship != nullptr) ship->setGroup(escortGroup);
     }
     // Eric: Escorts are defined both as _group and as _escortGroup because
@@ -185,8 +190,8 @@ oo::PList StationEntity::launchIndependentShip(
         (ship != nullptr ? ship->pendingEscortCount() : uint8_t{});
     if (escorts > 0) {
       if (ship != nullptr)
-        ship->setOwner(
-            self);  // makes escorts get added to station launch queue
+        // makes escorts get added to station launch queue
+        ship->setOwner(self);
       if (ship != nullptr) ship->setUpEscorts();
       if (ship != nullptr) ship->setOwner(ship.get());
     }
@@ -198,8 +203,8 @@ oo::PList StationEntity::launchIndependentShip(
 }
 
 // Exposed to AI
-oo::PList StationEntity::launchPolice()  // called by name
-{
+oo::PList StationEntity::launchPolice() {
+  // called by name
   std::vector<oo::EntityHold> result;  // the police ships' objects, held
   if (!hasLaunchDock()) {
     OO_LOG("station.launchShip.impossible",
@@ -208,11 +213,11 @@ oo::PList StationEntity::launchPolice()  // called by name
     return oo::EntityNodesFrom(result);
   }
 
-  OOUniversalID police_target =
+  oo::UniversalID police_target =
       (primaryTarget() != nullptr ? primaryTarget()->getUniversalID()
-                                  : OOUniversalID{});
+                                  : oo::UniversalID{});
   unsigned i;
-  OOTechLevelID techlevel = getEquivalentTechLevel();
+  oo::TechLevelID techlevel = getEquivalentTechLevel();
   if (techlevel == oo::kNotFound) techlevel = 6;
 
   result.reserve(4);
@@ -239,7 +244,7 @@ oo::PList StationEntity::launchPolice()  // called by name
     if (police_ship && fitsInDock(police_ship.get())) {
       if (!(police_ship != nullptr
                 ? police_ship->getCrew()
-                : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+                : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
                .has_value()) {
         if (police_ship != nullptr)
           police_ship->setSingleCrewWithRole("police");
@@ -253,11 +258,11 @@ oo::PList StationEntity::launchPolice()  // called by name
             (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(police_target)
                                  : nullptr));
       if ((police_ship != nullptr ? police_ship->getScanClass()
-                                  : OOScanClass{}) == OOScanClass::kNotSet)
+                                  : oo::ScanClass{}) == oo::ScanClass::kNotSet)
         if (police_ship != nullptr)
-          police_ship->setScanClass(OOScanClass::kPolice);
+          police_ship->setScanClass(oo::ScanClass::kPolice);
       if (police_ship != nullptr)
-        police_ship->setBounty(0, OOLegalStatusReason::kSetup);
+        police_ship->setBounty(0, oo::LegalStatusReason::kSetup);
       if ((police_ship != nullptr ? police_ship->heatInsulation() : 0.0f) <
           heatInsulation())
         if (police_ship != nullptr)
@@ -285,14 +290,14 @@ oo::PList StationEntity::launchPolice()  // called by name
     return nullptr;
   }
 
-  OOUniversalID defense_target =
+  oo::UniversalID defense_target =
       (primaryTarget() != nullptr ? primaryTarget()->getUniversalID()
-                                  : OOUniversalID{});
+                                  : oo::UniversalID{});
   std::shared_ptr<::ShipEntity> defense_ship;
   std::string default_defense_ship_role;
   const std::string defense_ship_ai = "oolite-defenseShipAI.js";
 
-  OOTechLevelID techlevel;
+  oo::TechLevelID techlevel;
 
   techlevel = getEquivalentTechLevel();
   if (techlevel == oo::kNotFound) techlevel = 6;
@@ -301,13 +306,11 @@ oo::PList StationEntity::launchPolice()  // called by name
   else
     default_defense_ship_role = "police";
 
-  if (scanClass == OOScanClass::kRock)
+  if (scanClass == oo::ScanClass::kRock)
     default_defense_ship_role = "hermit-ship";
 
-  if (defenders_launched >=
-      max_defense_ships)  // shuttles are to rockhermits what police ships are
-                          // to stations
-    return nullptr;
+  // shuttles are to rockhermits what police ships are to stations
+  if (defenders_launched >= max_defense_ships) return nullptr;
 
   if ((UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(defense_target)
                            : nullptr) == nullptr) {
@@ -315,8 +318,9 @@ oo::PList StationEntity::launchPolice()  // called by name
     return nullptr;
   }
 
-  const std::optional<std::string> defense_ship_key = OptionalStringValue(
-      shipinfoDictionary.find("defense_ship"));  // -oo_stringForKey:
+  // -oo_stringForKey:
+  const std::optional<std::string> defense_ship_key =
+      OptionalStringValue(shipinfoDictionary.find("defense_ship"));
   if (defense_ship_key) {
     defense_ship =
         (UNIVERSE != nullptr ? UNIVERSE->newShipWithName(*defense_ship_key)
@@ -359,7 +363,7 @@ oo::PList StationEntity::launchPolice()  // called by name
 
   if (!(defense_ship != nullptr
             ? defense_ship->getCrew()
-            : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+            : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
            .has_value()) {
     if ((defense_ship != nullptr ? defense_ship->isPolice() : false)) {
       if (defense_ship != nullptr)
@@ -382,15 +386,15 @@ oo::PList StationEntity::launchPolice()  // called by name
         (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(defense_target)
                              : nullptr));
 
-  if ((scanClass != OOScanClass::kRock) &&
-      (scanClass != OOScanClass::kStation)) {
+  if ((scanClass != oo::ScanClass::kRock) &&
+      (scanClass != oo::ScanClass::kStation)) {
     if (defense_ship != nullptr)
       defense_ship->setScanClass(scanClass);  // same as self
   } else if ((defense_ship != nullptr
                   ? defense_ship->getScanClass()
-                  : OOScanClass{}) == OOScanClass::kNotSet) {
+                  : oo::ScanClass{}) == oo::ScanClass::kNotSet) {
     if (defense_ship != nullptr)
-      defense_ship->setScanClass(OOScanClass::kNeutral);
+      defense_ship->setScanClass(oo::ScanClass::kNeutral);
   }
 
   if ((defense_ship != nullptr ? defense_ship->heatInsulation() : 0.0f) <
@@ -439,7 +443,7 @@ oo::PList StationEntity::launchPolice()  // called by name
   if (scavenger_ship) {
     if (!(scavenger_ship != nullptr
               ? scavenger_ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value()) {
       if (scavenger_ship != nullptr)
         scavenger_ship->setSingleCrewWithRole("miner");
@@ -447,15 +451,15 @@ oo::PList StationEntity::launchPolice()  // called by name
 
     scavengers_launched++;
     if (scavenger_ship != nullptr)
-      scavenger_ship->setScanClass(OOScanClass::kNeutral);
+      scavenger_ship->setScanClass(oo::ScanClass::kNeutral);
     if ((scavenger_ship != nullptr ? scavenger_ship->heatInsulation() : 0.0f) <
         heatInsulation())
       if (scavenger_ship != nullptr)
         scavenger_ship->setHeatInsulation(heatInsulation());
     if (scavenger_ship != nullptr)
-      scavenger_ship->setGroup(
-          stationGroup());  // who's your Daddy -- FIXME: should we have a
-                            // separate group for non-escort auxiliaires?
+      // who's your Daddy -- FIXME: should we have a separate group for
+      // non-escort auxiliaires?
+      scavenger_ship->setGroup(stationGroup());
     if (scavenger_ship != nullptr)
       scavenger_ship->switchAITo("oolite-scavengerAI.js");
     addShipToLaunchQueue(scavenger_ship.get(), false);
@@ -476,10 +480,11 @@ oo::PList StationEntity::launchPolice()  // called by name
 
   std::shared_ptr<::ShipEntity> miner_ship;
 
-  int n_miners = (UNIVERSE != nullptr ? UNIVERSE->countShipsWithPrimaryRole(
-                                            "miner", SCANNER_MAX_RANGE, self)
-                                      : 0u) +
-                 countOfShipsInLaunchQueueWithPrimaryRole("miner");
+  int n_miners = static_cast<int>(
+      (UNIVERSE != nullptr ? UNIVERSE->countShipsWithPrimaryRole(
+                                 "miner", SCANNER_MAX_RANGE, self)
+                           : 0u) +
+      countOfShipsInLaunchQueueWithPrimaryRole("miner"));
 
   if (n_miners >= 1)  // just the one
     return nullptr;
@@ -498,21 +503,22 @@ oo::PList StationEntity::launchPolice()  // called by name
   if (miner_ship) {
     if (!(miner_ship != nullptr
               ? miner_ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value()) {
       if (miner_ship != nullptr) miner_ship->setSingleCrewWithRole("miner");
     }
 
     scavengers_launched++;
-    if (miner_ship != nullptr) miner_ship->setScanClass(OOScanClass::kNeutral);
+    if (miner_ship != nullptr)
+      miner_ship->setScanClass(oo::ScanClass::kNeutral);
     if ((miner_ship != nullptr ? miner_ship->heatInsulation() : 0.0f) <
         heatInsulation())
       if (miner_ship != nullptr)
         miner_ship->setHeatInsulation(heatInsulation());
     if (miner_ship != nullptr)
-      miner_ship->setGroup(
-          stationGroup());  // who's your Daddy -- FIXME: should we have a
-                            // separate group for non-escort auxiliaires?
+      // who's your Daddy -- FIXME: should we have a separate group for
+      // non-escort auxiliaires?
+      miner_ship->setGroup(stationGroup());
     if (miner_ship != nullptr) miner_ship->switchAITo("oolite-scavengerAI.js");
     addShipToLaunchQueue(miner_ship.get(), false);
     oo::autorelease(miner_ship);
@@ -533,14 +539,14 @@ oo::PList StationEntity::launchPolice()  // called by name
     return nullptr;
   }
   // Pirate ships are launched from the same pool as defence ships.
-  OOUniversalID defense_target =
+  oo::UniversalID defense_target =
       (primaryTarget() != nullptr ? primaryTarget()->getUniversalID()
-                                  : OOUniversalID{});
+                                  : oo::UniversalID{});
   std::shared_ptr<::ShipEntity> pirate_ship;
 
   if (defenders_launched >= max_defense_ships)
-    return nullptr;  // shuttles are to rockhermits what police ships are to
-                     // stations
+    // shuttles are to rockhermits what police ships are to stations
+    return nullptr;
 
   if ((UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(defense_target)
                            : nullptr) == nullptr) {
@@ -561,7 +567,7 @@ oo::PList StationEntity::launchPolice()  // called by name
   if (pirate_ship) {
     if (!(pirate_ship != nullptr
               ? pirate_ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value()) {
       if (pirate_ship != nullptr) pirate_ship->setSingleCrewWithRole("pirate");
     }
@@ -579,7 +585,7 @@ oo::PList StationEntity::launchPolice()  // called by name
           (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(defense_target)
                                : nullptr));
     if (pirate_ship != nullptr)
-      pirate_ship->setScanClass(OOScanClass::kNeutral);
+      pirate_ship->setScanClass(oo::ScanClass::kNeutral);
     if ((pirate_ship != nullptr ? pirate_ship->heatInsulation() : 0.0f) <
         heatInsulation())
       if (pirate_ship != nullptr)
@@ -587,8 +593,8 @@ oo::PList StationEntity::launchPolice()  // called by name
     //**Lazygun** added 30 Nov 04 to put a bounty on those pirates' heads.
     if (pirate_ship != nullptr)
       pirate_ship->setBounty(
-          10 + floor(randf() * 20),
-          OOLegalStatusReason::kSetup);  // modified for variety
+          static_cast<oo::CreditsQuantity>(10 + floor(randf() * 20)),
+          oo::LegalStatusReason::kSetup);  // modified for variety
 
     addShipToLaunchQueue(pirate_ship.get(), false);
     oo::autorelease(pirate_ship);
@@ -619,7 +625,7 @@ oo::PList StationEntity::launchPolice()  // called by name
   if (shuttle_ship) {
     if (!(shuttle_ship != nullptr
               ? shuttle_ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value()) {
       if (shuttle_ship != nullptr)
         shuttle_ship->setSingleCrewWithRole("trader");
@@ -627,9 +633,9 @@ oo::PList StationEntity::launchPolice()  // called by name
 
     docked_shuttles--;
     if (shuttle_ship != nullptr)
-      shuttle_ship->setScanClass(OOScanClass::kNeutral);
+      shuttle_ship->setScanClass(oo::ScanClass::kNeutral);
     if (shuttle_ship != nullptr)
-      shuttle_ship->setCargoFlag(OOCargoFlag::kFullScarce);
+      shuttle_ship->setCargoFlag(oo::CargoFlag::kFullScarce);
     if (shuttle_ship != nullptr)
       shuttle_ship->switchAITo("oolite-shuttleAI.js");
     addShipToLaunchQueue(shuttle_ship.get(), false);
@@ -656,15 +662,15 @@ oo::PList StationEntity::launchPolice()  // called by name
   if (escort_ship && fitsInDock(escort_ship.get())) {
     if (!(escort_ship != nullptr
               ? escort_ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value()) {
       if (escort_ship != nullptr) escort_ship->setSingleCrewWithRole("hunter");
     }
 
     if (escort_ship != nullptr)
-      escort_ship->setScanClass(OOScanClass::kNeutral);
+      escort_ship->setScanClass(oo::ScanClass::kNeutral);
     if (escort_ship != nullptr)
-      escort_ship->setCargoFlag(OOCargoFlag::kFullPlentiful);
+      escort_ship->setCargoFlag(oo::CargoFlag::kFullPlentiful);
     if (escort_ship != nullptr) escort_ship->switchAITo("oolite-escortAI.js");
     addShipToLaunchQueue(escort_ship.get(), false);
   }
@@ -683,7 +689,7 @@ oo::PList StationEntity::launchPolice()  // called by name
   }
   if (defenders_launched < max_police) {
     std::shared_ptr<::ShipEntity> patrol_ship;
-    OOTechLevelID techlevel;
+    oo::TechLevelID techlevel;
 
     techlevel = getEquivalentTechLevel();
     if (techlevel == oo::kNotFound) techlevel = 6;
@@ -704,7 +710,7 @@ oo::PList StationEntity::launchPolice()  // called by name
     if (patrol_ship) {
       if (!(patrol_ship != nullptr
                 ? patrol_ship->getCrew()
-                : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+                : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
                .has_value()) {
         if (patrol_ship != nullptr)
           patrol_ship->setSingleCrewWithRole("police");
@@ -713,9 +719,9 @@ oo::PList StationEntity::launchPolice()  // called by name
       defenders_launched++;
       if (patrol_ship != nullptr) patrol_ship->switchLightsOff();
       if ((patrol_ship != nullptr ? patrol_ship->getScanClass()
-                                  : OOScanClass{}) == OOScanClass::kNotSet)
+                                  : oo::ScanClass{}) == oo::ScanClass::kNotSet)
         if (patrol_ship != nullptr)
-          patrol_ship->setScanClass(OOScanClass::kPolice);
+          patrol_ship->setScanClass(oo::ScanClass::kPolice);
       if ((patrol_ship != nullptr ? patrol_ship->heatInsulation() : 0.0f) <
           heatInsulation())
         if (patrol_ship != nullptr)
@@ -723,7 +729,7 @@ oo::PList StationEntity::launchPolice()  // called by name
       if (patrol_ship != nullptr)
         patrol_ship->setPrimaryRole("police-station-patrol");
       if (patrol_ship != nullptr)
-        patrol_ship->setBounty(0, OOLegalStatusReason::kSetup);
+        patrol_ship->setBounty(0, oo::LegalStatusReason::kSetup);
       if (patrol_ship != nullptr)
         patrol_ship->setGroup(stationGroup());  // who's your Daddy
       if (patrol_ship != nullptr) patrol_ship->switchAITo("oolite-policeAI.js");
@@ -737,9 +743,8 @@ oo::PList StationEntity::launchPolice()  // called by name
 }
 
 // Exposed to AI
-void StationEntity::launchShipWithRole(
-    const std::string& role)  // called by name
-{
+void StationEntity::launchShipWithRole(const std::string& role) {
+  // called by name
   if (!hasLaunchDock()) {
     OO_LOG("station.launchShip.impossible",
            "Cancelled launch for a ship with role {}, as the {} has no launch "
@@ -754,12 +759,12 @@ void StationEntity::launchShipWithRole(
   if (ship && fitsInDock(ship.get())) {
     if (!(ship != nullptr
               ? ship->getCrew()
-              : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+              : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
              .has_value()) {
       if (ship != nullptr) ship->setSingleCrewWithRole(shipRole);
     }
-    if (ship->scanClass == OOScanClass::kNotSet) {
-      if (ship != nullptr) ship->setScanClass(OOScanClass::kNeutral);
+    if (ship->scanClass == oo::ScanClass::kNotSet) {
+      if (ship != nullptr) ship->setScanClass(oo::ScanClass::kNeutral);
     }
     if (ship != nullptr) ship->setPrimaryRole(shipRole);
     if (ship != nullptr) ship->setGroup(stationGroup());  // who's your Daddy
@@ -781,13 +786,11 @@ std::shared_ptr<::ShipEntity> StationEntity::newStationObject(
 }
 
 void StationEntity::initStationDefaults() {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   isStation = true;
   _shipsOnHold.removeAll();  // a new, empty set
   hasBreakPattern = true;
-
-  OOJS_PROFILE_EXIT_VOID
 }
 
 void StationEntity::willDealloc() {
@@ -813,16 +816,17 @@ std::optional<std::string> StationEntity::jsClassName() {
   return ::OOJSStationJSClassName();
 }
 
-OOTechLevelID StationEntity::getEquivalentTechLevel() {
+oo::TechLevelID StationEntity::getEquivalentTechLevel() {
   if (equivalentTechLevel == oo::kNotFound) {
-    return (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList())
-        .get<int>(std::string(KEY_TECHLEVEL));
+    return static_cast<oo::TechLevelID>(
+        (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList())
+            .get<int>(KEY_TECHLEVEL));
   } else {
     return equivalentTechLevel;
   }
 }
 
-void StationEntity::setEquivalentTechLevel(OOTechLevelID value) {
+void StationEntity::setEquivalentTechLevel(oo::TechLevelID value) {
   equivalentTechLevel = value;
 }
 
@@ -836,15 +840,15 @@ HPVector StationEntity::beaconPosition() {
   double buoy_distance = 10000.0;  // distance from station entrance
   Vector v_f = vector_forward_from_quaternion(getOrientation());
   HPVector result = HPvector_add(
-      getPosition(),
-      vectorToHPVector(vector_multiply_scalar(v_f, buoy_distance)));
+      getPosition(), vectorToHPVector(vector_multiply_scalar(
+                         v_f, static_cast<oo::Scalar>(buoy_distance))));
 
   return result;
 }
 
 float StationEntity::getEquipmentPriceFactor() { return equipmentPriceFactor; }
 
-OOCargoQuantity StationEntity::getMarketCapacity() { return marketCapacity; }
+oo::CargoQuantity StationEntity::getMarketCapacity() { return marketCapacity; }
 
 oo::PList StationEntity::getMarketDefinition() { return marketDefinition; }
 
@@ -866,10 +870,10 @@ bool StationEntity::getMarketBroadcast() {
   return marketBroadcast;
 }
 
-OOCreditsQuantity StationEntity::legalStatusOfManifest(
-    ::OOCommodityMarket* manifest, bool isExport) {
-  OOCreditsQuantity penalty, status = 0;
-  ::OOCommodityMarket* market = getLocalMarket();
+oo::CreditsQuantity StationEntity::legalStatusOfManifest(
+    ::oo::CommodityMarket* manifest, bool isExport) {
+  oo::CreditsQuantity penalty, status = 0;
+  ::oo::CommodityMarket* market = getLocalMarket();
   for (const std::string& good : market->goods()) {
     if (isExport) {
       penalty = market->exportLegalityForGood(good);
@@ -881,7 +885,7 @@ OOCreditsQuantity StationEntity::legalStatusOfManifest(
   return status;
 }
 
-::OOCommodityMarket* StationEntity::getLocalMarket() {
+::oo::CommodityMarket* StationEntity::getLocalMarket() {
   if (this == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr)) {
     // main stations use the system market
     // just return a reference
@@ -894,28 +898,28 @@ OOCreditsQuantity StationEntity::legalStatusOfManifest(
 }
 
 void StationEntity::setLocalMarket(const oo::PList& some_market) {
-  OOCommodityMarket* market =
-      getLocalMarket();  // null: nothing set, as a message to nil
+  // null: nothing set, as a message to nil
+  oo::CommodityMarket* market = getLocalMarket();
   if (market != nullptr) market->loadStationAmounts(some_market);
 }
 
 oo::PList StationEntity::localMarketForScripting() {
-  OOCommodityMarket* market =
-      getLocalMarket();  // null: null, as a message to nil
+  // null: null, as a message to nil
+  oo::CommodityMarket* market = getLocalMarket();
   return (market != nullptr) ? market->dictionaryForScripting() : oo::PList();
 }
 
-void StationEntity::setPrice(OOCreditsQuantity price,
+void StationEntity::setPrice(oo::CreditsQuantity price,
                              const std::string& commodity) {
-  OOCommodityMarket* market =
-      getLocalMarket();  // null: nothing set, as a message to nil
+  // null: nothing set, as a message to nil
+  oo::CommodityMarket* market = getLocalMarket();
   if (market != nullptr) market->setPrice(price, commodity);
 }
 
-void StationEntity::setQuantity(OOCargoQuantity quantity,
+void StationEntity::setQuantity(oo::CargoQuantity quantity,
                                 const std::string& commodity) {
-  OOCommodityMarket* market =
-      getLocalMarket();  // null: nothing set, as a message to nil
+  // null: nothing set, as a message to nil
+  oo::CommodityMarket* market = getLocalMarket();
   if (market != nullptr) market->setQuantity(quantity, commodity);
 }
 
@@ -942,25 +946,25 @@ void StationEntity::setInterfaceDefinition(
   }
 }
 
-::OOCommodityMarket* StationEntity::initialiseLocalMarket() {
+::oo::CommodityMarket* StationEntity::initialiseLocalMarket() {
   localMarket =
       ((UNIVERSE != nullptr ? UNIVERSE->getCommodities() : nullptr) != nullptr
            ? UNIVERSE->getCommodities()->generateMarketForStation(this)
-           : std::shared_ptr<OOCommodityMarket>());
+           : std::shared_ptr<oo::CommodityMarket>());
   return localMarket.get();
 }
 
-void StationEntity::setPlanet(::OOPlanetEntity* planet_entity) {
+void StationEntity::setPlanet(::oo::PlanetEntity* planet_entity) {
   if (planet_entity)
     planet = (planet_entity != nullptr ? planet_entity->getUniversalID()
-                                       : OOUniversalID{});
+                                       : oo::UniversalID{});
   else
     planet = NO_TARGET;
 }
 
-::OOPlanetEntity* StationEntity::getPlanet() {
+::oo::PlanetEntity* StationEntity::getPlanet() {
   // Null for any other entity (and for none, as nil).
-  return dynamic_cast<::OOPlanetEntity*>(
+  return dynamic_cast<::oo::PlanetEntity*>(
       (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(planet) : nullptr));
 }
 
@@ -991,21 +995,22 @@ std::vector<oo::EntityHold> StationEntity::dockSubEntities() {
 }
 
 bool StationEntity::setUpShipFromDictionary(const oo::PList& dict) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   isShip = true;
   isStation = true;
-  alertLevel = OOStationAlertLevel::kGreen;
+  alertLevel = oo::StationAlertLevel::kGreen;
 
   port_radius = dict.get<oo::NonNegative<double>>("port_radius", 500.0);
 
   // port_dimensions is deprecated
   port_dimensions = make_vector(69, 69, 250);
+  // -oo_stringForKey:
   const std::optional<std::string> portDimensionsStr =
-      OptionalStringValue(dict.find("port_dimensions"));  // -oo_stringForKey:
+      OptionalStringValue(dict.find("port_dimensions"));
   if (portDimensionsStr) {
-    OOStandardsDeprecated("The port_dimensions key is deprecated");
-    if (!OOEnforceStandards()) {
+    oo::StandardsDeprecated("The port_dimensions key is deprecated");
+    if (!oo::EnforceStandards()) {
       const std::vector<std::string> tokens =
           oo::str::split(*portDimensionsStr, "x");
       if (tokens.size() == 3) {
@@ -1028,11 +1033,11 @@ bool StationEntity::setUpShipFromDictionary(const oo::PList& dict) {
   equipmentPriceFactor =
       dict.get<oo::NonNegative<float>>("equipment_price_factor", 1.0);
   equipmentPriceFactor = fmax(equipmentPriceFactor, 0.5f);
-  hasNPCTraffic = static_cast<unsigned char>(OOFuzzyBooleanFromPList(
+  hasNPCTraffic = static_cast<unsigned char>(oo::FuzzyBooleanFromPList(
       dict.find("has_npc_traffic"),
       (maxFlightSpeed == 0)));  // carriers default to NO
   hasPatrolShips =
-      OOFuzzyBooleanFromPList(dict.find("has_patrol_ships"), false);
+      oo::FuzzyBooleanFromPList(dict.find("has_patrol_ships"), false);
   suppress_arrival_reports = static_cast<unsigned char>(
       dict.get<bool>("suppress_arrival_reports", false));
   setAllegiance(OptionalStringValue(dict.find("allegiance")));
@@ -1072,8 +1077,8 @@ bool StationEntity::setUpShipFromDictionary(const oo::PList& dict) {
 
   double unitime = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
 
-  if (getHasNPCTraffic())  // removed the 'isRotatingStation' restriction.
-  {
+  if (getHasNPCTraffic()) {
+    // removed the 'isRotatingStation' restriction.
     docked_shuttles = ranrot_rand() & 3;    // 0..3;
     shuttle_launch_interval = 15.0 * 60.0;  // every 15 minutes
     last_shuttle_launch_time =
@@ -1081,8 +1086,8 @@ bool StationEntity::setUpShipFromDictionary(const oo::PList& dict) {
 
     docked_traders = 3 + (ranrot_rand() & 7);          // 1..3;
     trader_launch_interval = 3600.0 / docked_traders;  // every few minutes
-    last_trader_launch_time =
-        unitime + 60.0 - trader_launch_interval;  // in one minute's time
+    // in one minute's time
+    last_trader_launch_time = unitime + 60.0 - trader_launch_interval;
   } else {
     docked_shuttles = 0;
     docked_traders = 0;  // 1..3;
@@ -1099,8 +1104,6 @@ bool StationEntity::setUpShipFromDictionary(const oo::PList& dict) {
     setGroup(stationGroup());
   }
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // used to set up a virtual dock if necessary
@@ -1133,7 +1136,7 @@ bool StationEntity::setUpSubEntities() {
     return true;
   }
 
-  OOStandardsDeprecated(
+  oo::StandardsDeprecated(
       std::format("No docks set up for {}", oo::EntityDescription(self)));
   OO_LOG("ship.setup.docks", "No docks set up for {}, making virtual dock",
          oo::EntityDescription(self));
@@ -1141,7 +1144,7 @@ bool StationEntity::setUpSubEntities() {
   // no real docks, make a virtual one
   // position and orientation as OOPropertyListFromVector /
   // OOPropertyListFromQuaternion built them (floats)
-  Vector dockPosition = make_vector(0, 0, port_radius);
+  Vector dockPosition = make_vector(0, 0, static_cast<oo::Scalar>(port_radius));
   oo::PList::Dict virtualDockDict;
   virtualDockDict["type"] = oo::PList("standard");
   virtualDockDict["subentity_key"] = oo::PList("oolite-dock-virtual");
@@ -1241,7 +1244,7 @@ bool StationEntity::hasShipyard() {
                                           *determinantValue, std::nullopt))
                                 : false);
     } else {
-      return OOFuzzyBooleanFromPList(determinantValue, 0.0f);
+      return oo::FuzzyBooleanFromPList(determinantValue, 0.0f);
     }
   } else {
     return false;
@@ -1252,7 +1255,7 @@ void StationEntity::generateShipyard() {
   generateShipyard(getEquivalentTechLevel());
 }
 
-void StationEntity::generateShipyard(OOTechLevelID stationTechLevel) {
+void StationEntity::generateShipyard(oo::TechLevelID stationTechLevel) {
   unsigned i;
 
   if (getLocalShipyard() == nullptr) {
@@ -1276,8 +1279,9 @@ void StationEntity::generateShipyard(OOTechLevelID stationTechLevel) {
 
   // remove ships that the player has already bought
   for (i = 0; i < shipyard->size(); i++) {
+    // SHIPYARD_KEY_ID
     const std::optional<std::string> shipID =
-        OptionalStringValue((*shipyard)[i].find("id"));  // SHIPYARD_KEY_ID
+        OptionalStringValue((*shipyard)[i].find("id"));
     if (shipID && shipyardRecord != nullptr &&
         shipyardRecord->contains(*shipID)) {
       shipyard->erase(shipyard->begin() + i--);
@@ -1312,15 +1316,15 @@ void StationEntity::dumpSelfState() {
   ShipEntity::dumpSelfState();
 
   switch (alertLevel) {
-    case OOStationAlertLevel::kGreen:
+    case oo::StationAlertLevel::kGreen:
       alertString = "green";
       break;
 
-    case OOStationAlertLevel::kYellow:
+    case oo::StationAlertLevel::kYellow:
       alertString = "yellow";
       break;
 
-    case OOStationAlertLevel::kRed:
+    case oo::StationAlertLevel::kRed:
       alertString = "red";
       break;
   }
@@ -1371,7 +1375,7 @@ void StationEntity::dumpSelfState() {
     OO_LOG("dumpState.stationEntity",
            "{} Ships on hold (unsorted):", _shipsOnHold.count());
 
-    oo::log::indent();
+    const oo::LogIndentScope indent;
     unsigned i = 1;
     for (const auto& shipRef : _shipsOnHold.allObjects()) {
       ::ShipEntity* ship = oo::ToShip(shipRef.get());
@@ -1386,7 +1390,6 @@ void StationEntity::dumpSelfState() {
                               : std::optional<std::string>())
                  .value_or("(null)"));
     }
-    oo::log::outdent();
   }
 }
 
@@ -1460,13 +1463,13 @@ void StationEntity::abortAllDockings() {
   if ((player != nullptr ? player->getTargetDockStation()
                          : static_cast<::StationEntity*>(nullptr)) == this &&
       (player != nullptr ? player->getDockingClearanceStatus()
-                         : OODockingClearanceStatus{}) >=
-          OODockingClearanceStatus::kRequested) {
+                         : oo::DockingClearanceStatus{}) >=
+          oo::DockingClearanceStatus::kRequested) {
     // then docking clearance is requested but hasn't been cancelled
     // yet by a DockEntity
     sendExpandedMessage("[station-docking-clearance-abort-cancelled]", player);
     if (player != nullptr)
-      player->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+      player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
     if (player != nullptr)
       player->doScriptEvent(OOJSID("stationWithdrewDockingClearance"));
   }
@@ -1520,16 +1523,15 @@ oo::PList StationEntity::dockingInstructionsForShip(::ShipEntity* ship) {
   doScriptEvent(OOJSID("stationReceivedDockingRequest"), ship);
 
   if ((ship != nullptr ? ship->getIsPlayer() : false)) {
-    player_reserved_dock =
-        nullptr;  // clear any dock reservation for manual docking
+    // clear any dock reservation for manual docking
+    player_reserved_dock = nullptr;
   }
 
   if ((ship != nullptr ? ship->getIsPlayer() : false) &&
-      (ship != nullptr ? ship->legalStatus() : int{}) >
-          50)  // note: non-player fugitives dock as normal
-  {
+      (ship != nullptr ? ship->legalStatus() : int{}) > 50) {
+    // note: non-player fugitives dock as normal
     // refuse docking to the fugitive player
-    return OOMakeDockingInstructions(
+    return oo::MakeDockingInstructions(
         this, (ship != nullptr ? ship->getPosition() : HPVector{}), 0, 100,
         "DOCKING_REFUSED", "[station-docking-refused-to-fugitive]", false, -1);
   }
@@ -1543,8 +1545,8 @@ oo::PList StationEntity::dockingInstructionsForShip(::ShipEntity* ship) {
   bool player_is_ahead =
       (!(ship != nullptr ? ship->getIsPlayer() : false) &&
        (player != nullptr ? player->getDockingClearanceStatus()
-                          : OODockingClearanceStatus{}) ==
-           OODockingClearanceStatus::kRequested &&
+                          : oo::DockingClearanceStatus{}) ==
+           oo::DockingClearanceStatus::kRequested &&
        (this == (player != nullptr ? player->getTargetDockStation()
                                    : static_cast<::StationEntity*>(nullptr))));
 
@@ -1617,7 +1619,7 @@ oo::PList StationEntity::dockingInstructionsForShip(::ShipEntity* ship) {
       docking = "TRY_AGAIN_LATER";
     }
     // no docks accept this ship (or the player is blocking them)
-    return OOMakeDockingInstructions(
+    return oo::MakeDockingInstructions(
         this, (ship != nullptr ? ship->getPosition() : HPVector{}), 200, 100,
         docking, std::nullopt, false, -1);
   }
@@ -1647,7 +1649,7 @@ oo::PList StationEntity::holdPositionInstructionForShip(::ShipEntity* ship) {
     _shipsOnHold.add(ship);
   }
 
-  return OOMakeDockingInstructions(
+  return oo::MakeDockingInstructions(
       this, (ship != nullptr ? ship->getPosition() : HPVector{}), 0, 100,
       "HOLD_POSITION", std::nullopt, false, -1);
 }
@@ -1676,8 +1678,8 @@ void StationEntity::abortDockingForShip(::ShipEntity* ship) {
 bool StationEntity::shipIsInDockingCorridor(::ShipEntity* ship) {
   if (!(ship != nullptr ? ship->getIsShip() : false)) return false;
   if ((ship != nullptr ? ship->getIsPlayer() : false) &&
-      (ship != nullptr ? ship->status() : OOEntityStatus{}) ==
-          OOEntityStatus::kDead)
+      (ship != nullptr ? ship->status() : oo::EntityStatus{}) ==
+          oo::EntityStatus::kDead)
     return false;
 
   for (const oo::EntityHold& dock : dockSubEntities()) {
@@ -1716,8 +1718,8 @@ void StationEntity::clearDockingCorridor() {
   return;
 }
 
-void StationEntity::update(OOTimeDelta delta_t) {
-  bool isRockHermit = (scanClass == OOScanClass::kRock);
+void StationEntity::update(oo::TimeDelta delta_t) {
+  bool isRockHermit = (scanClass == oo::ScanClass::kRock);
   bool isMainStation =
       (this == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr));
 
@@ -1735,26 +1737,25 @@ void StationEntity::update(OOTimeDelta delta_t) {
       (this == (player != nullptr ? player->getTargetDockStation()
                                   : static_cast<::StationEntity*>(nullptr)));
   if (isDockingStation &&
-      (player != nullptr ? player->status() : OOEntityStatus{}) ==
-          OOEntityStatus::kInFlight) {
+      (player != nullptr ? player->status() : oo::EntityStatus{}) ==
+          oo::EntityStatus::kInFlight) {
     if ((player != nullptr ? player->getDockingClearanceStatus()
-                           : OODockingClearanceStatus{}) >=
-        OODockingClearanceStatus::kGranted) {
+                           : oo::DockingClearanceStatus{}) >=
+        oo::DockingClearanceStatus::kGranted) {
       if (last_launch_time - 30 < unitime &&
           (player != nullptr ? player->getDockingClearanceStatus()
-                             : OODockingClearanceStatus{}) !=
-              OODockingClearanceStatus::kTimingOut) {
+                             : oo::DockingClearanceStatus{}) !=
+              oo::DockingClearanceStatus::kTimingOut) {
         sendExpandedMessage("[station-docking-clearance-about-to-expire]",
                             player);
         if (player != nullptr)
           player->setDockingClearanceStatus(
-              OODockingClearanceStatus::kTimingOut);
+              oo::DockingClearanceStatus::kTimingOut);
       } else if (last_launch_time < unitime) {
         sendExpandedMessage("[station-docking-clearance-expired]", player);
         if (player != nullptr)
-          player->setDockingClearanceStatus(
-              OODockingClearanceStatus::kNone);  // Docking clearance for player
-                                                 // has expired.
+          // Docking clearance for player has expired.
+          player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
         if (player != nullptr)
           player->doScriptEvent(OOJSID("playerDockingClearanceExpired"));
         if (currentlyInDockingQueues() == 0) {
@@ -1763,37 +1764,28 @@ void StationEntity::update(OOTimeDelta delta_t) {
         }
         player_reserved_dock = nullptr;
       }
-    }
-
-    else if ((player != nullptr ? player->getDockingClearanceStatus()
-                                : OODockingClearanceStatus{}) ==
-             OODockingClearanceStatus::kNotRequired) {
+    } else if ((player != nullptr ? player->getDockingClearanceStatus()
+                                  : oo::DockingClearanceStatus{}) ==
+               oo::DockingClearanceStatus::kNotRequired) {
       if (last_launch_time < unitime) {
         if (player != nullptr)
-          player->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+          player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
         if (currentlyInDockingQueues() == 0) {
           if (getAI() != nullptr) getAI()->message("DOCKING_COMPLETE");
           doScriptEvent(OOJSID("stationDockingQueuesAreEmpty"));
         }
       }
-    }
-
-    else if ((player != nullptr ? player->getDockingClearanceStatus()
-                                : OODockingClearanceStatus{}) ==
-                 OODockingClearanceStatus::kRequested &&
-             hasClearDock()) {
+    } else if ((player != nullptr ? player->getDockingClearanceStatus()
+                                  : oo::DockingClearanceStatus{}) ==
+                   oo::DockingClearanceStatus::kRequested &&
+               hasClearDock()) {
       ::DockEntity* dock = selectDockForDocking();
       last_launch_time = unitime + DOCKING_CLEARANCE_WINDOW;
       if (hasMultipleDocks()) {
-        const std::string grantedFormat = OO_DESC(
-            "station-docking-clearance-granted-in-@-until-@");  // the format
-                                                                // first, as
-                                                                // Clang
-                                                                // evaluates the
-                                                                // arguments: a
-                                                                // description
-                                                                // that is an
-                                                                // array draws.
+        // the format first, as Clang evaluates the arguments: a description
+        // that is an array draws.
+        const std::string grantedFormat =
+            OO_DESC("station-docking-clearance-granted-in-@-until-@");
         sendExpandedMessage(
             oo::str::formatRuntime(
                 grantedFormat,
@@ -1805,12 +1797,10 @@ void StationEntity::update(OOTimeDelta delta_t) {
                                false)}),
             player);
       } else {
-        const std::string grantedFormat = OO_DESC(
-            "station-docking-clearance-granted-until-@");  // the format first,
-                                                           // as Clang evaluates
-                                                           // the arguments: a
-                                                           // description that
-                                                           // is an array draws.
+        // the format first, as Clang evaluates the arguments: a description
+        // that is an array draws.
+        const std::string grantedFormat =
+            OO_DESC("station-docking-clearance-granted-until-@");
         sendExpandedMessage(
             oo::str::formatRuntime(
                 grantedFormat,
@@ -1821,7 +1811,7 @@ void StationEntity::update(OOTimeDelta delta_t) {
       }
       player_reserved_dock = dock;
       if (player != nullptr)
-        player->setDockingClearanceStatus(OODockingClearanceStatus::kGranted);
+        player->setDockingClearanceStatus(oo::DockingClearanceStatus::kGranted);
       if (player != nullptr)
         player->doScriptEvent(OOJSID("playerDockingClearanceGranted"));
     }
@@ -1838,7 +1828,7 @@ void StationEntity::update(OOTimeDelta delta_t) {
     // begin launch of shuttles, traders, patrols
     if ((docked_shuttles > 0) && (!isRockHermit)) {
       if (unitime > last_shuttle_launch_time + shuttle_launch_interval) {
-        if ((getHasNPCTraffic()) && (aegis_status != OOAegisStatus::kNone)) {
+        if ((getHasNPCTraffic()) && (aegis_status != oo::AegisStatus::kNone)) {
           launchShuttle();
         }
         last_shuttle_launch_time = unitime;
@@ -2042,8 +2032,8 @@ void StationEntity::noteDockedShip(::ShipEntity* ship) {
   ::PlayerEntity* player = PLAYER;
   // set last launch time to avoid clashes with outgoing ships
   if ((player != nullptr ? player->getDockingClearanceStatus()
-                         : OODockingClearanceStatus{}) !=
-      OODockingClearanceStatus::kGranted) {
+                         : oo::DockingClearanceStatus{}) !=
+      oo::DockingClearanceStatus::kGranted) {
     // avoid interfering with docking clearance on another bay
     last_launch_time = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
   }
@@ -2061,11 +2051,11 @@ void StationEntity::noteDockedShip(::ShipEntity* ship) {
       (this == (player != nullptr ? player->getTargetDockStation()
                                   : static_cast<::StationEntity*>(nullptr)));
   if (isDockingStation &&
-      (player != nullptr ? player->status() : OOEntityStatus{}) ==
-          OOEntityStatus::kInFlight &&
+      (player != nullptr ? player->status() : oo::EntityStatus{}) ==
+          oo::EntityStatus::kInFlight &&
       (player != nullptr ? player->getDockingClearanceStatus()
-                         : OODockingClearanceStatus{}) ==
-          OODockingClearanceStatus::kRequested) {
+                         : oo::DockingClearanceStatus{}) ==
+          oo::DockingClearanceStatus::kRequested) {
     if (!hasClearDock()) {
       // then say why
       if (currentlyInDockingQueues()) {
@@ -2091,19 +2081,18 @@ void StationEntity::noteDockedShip(::ShipEntity* ship) {
 }
 
 void StationEntity::addShipToStationCount(::ShipEntity* ship) {
-  if ((ship != nullptr ? ship->isShuttle() : false))
+  if ((ship != nullptr ? ship->isShuttle() : false)) {
     docked_shuttles++;
-  else if ((ship != nullptr ? ship->isTrader() : false) &&
-           !(ship != nullptr ? ship->getIsPlayer() : false))
+  } else if ((ship != nullptr ? ship->isTrader() : false) &&
+             !(ship != nullptr ? ship->getIsPlayer() : false)) {
     docked_traders++;
-  else if (((ship != nullptr ? ship->isPolice() : false) &&
-            !(ship != nullptr ? ship->isEscort() : false)) ||
-           (ship != nullptr ? ship->hasPrimaryRole("defense_ship") : false)) {
+  } else if (((ship != nullptr ? ship->isPolice() : false) &&
+              !(ship != nullptr ? ship->isEscort() : false)) ||
+             (ship != nullptr ? ship->hasPrimaryRole("defense_ship") : false)) {
     if (0 < defenders_launched) defenders_launched--;
   } else if ((ship != nullptr ? ship->hasPrimaryRole("scavenger") : false) ||
-             (ship != nullptr ? ship->hasPrimaryRole("miner")
-                              : false))  // treat miners and scavengers alike!
-  {
+             (ship != nullptr ? ship->hasPrimaryRole("miner") : false)) {
+    // treat miners and scavengers alike!
     if (0 < scavengers_launched) scavengers_launched--;
   }
 }
@@ -2117,15 +2106,16 @@ bool StationEntity::collideWithShip(::ShipEntity* other) {
           docking clearance.
           -- Micha 2010-06-10
          Reformatted, Ahruman 2012-08-26
+  // [super collideWithShip:other]
   */
-  return ShipEntity::collideWithShip(other);  // [super collideWithShip:other]
+  return ShipEntity::collideWithShip(other);
 }
 
 bool StationEntity::hasHostileTarget() {
   return ShipEntity::hasHostileTarget() ||
          (primaryTarget() != nullptr &&
-          ((alertLevel == OOStationAlertLevel::kYellow) ||
-           (alertLevel == OOStationAlertLevel::kRed)));
+          ((alertLevel == oo::StationAlertLevel::kYellow) ||
+           (alertLevel == oo::StationAlertLevel::kRed)));
 }
 
 void StationEntity::takeEnergyDamage(double amount, Entity* entPart,
@@ -2135,12 +2125,12 @@ void StationEntity::takeEnergyDamage(double amount, Entity* entPart,
   Entity* other = otherPart;
   // stations must ignore friendly fire, otherwise the defenders' AI gets stuck.
   bool isFriend = false;
-  ::OOShipGroup* group = this->group();
+  ::oo::ShipGroup* group = this->group();
 
   if (oo::EntityIsShip(other) && group != nullptr) {
-    ::OOShipGroup* otherGroup =
+    ::oo::ShipGroup* otherGroup =
         (oo::ToShip(other) != nullptr ? oo::ToShip(other)->group()
-                                      : static_cast<OOShipGroup*>(nullptr));
+                                      : static_cast<oo::ShipGroup*>(nullptr));
     isFriend =
         otherGroup == group ||
         (otherGroup != nullptr ? otherGroup->leader()
@@ -2151,26 +2141,26 @@ void StationEntity::takeEnergyDamage(double amount, Entity* entPart,
   if (this == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr) &&
       !isFriend) {
     //...get angry
-    bool isEnergyMine = OOEntityIsCascadeWeapon(entPart);
+    bool isEnergyMine = oo::EntityIsCascadeWeapon(entPart);
 
     // JSAIs might ignore friendly fire from conventional weapons
     if (hasNewAI() || isEnergyMine) {
       unsigned b = isEnergyMine ? 96 : 64;
       if ((oo::ToShip(other) != nullptr ? oo::ToShip(other)->getBounty() : 0) >=
-          b)  // already a hardened criminal?
-      {
-        b *= 1.5;  // bigger bounty!
+          b) {
+        // already a hardened criminal?
+        b = static_cast<unsigned int>(b * (1.5));  // bigger bounty!
       }
       if (oo::ToShip(other) != nullptr)
         oo::ToShip(other)->markAsOffender(
-            b, OOLegalStatusReason::kAttackedMainStation);
+            static_cast<int>(b), oo::LegalStatusReason::kAttackedMainStation);
       setPrimaryAggressor(other);
       setFoundTarget(other);
       launchPolice();
     }
 
-    if (isEnergyMine)  // don't blow up!
-    {
+    if (isEnergyMine) {
+      // don't blow up!
       increaseAlertLevel();
       respondToAttackFrom(entPart, other);
       return;
@@ -2211,16 +2201,17 @@ void StationEntity::setAllegiance(
   allegiance = newAllegiance;
 }
 
-OOStationAlertLevel StationEntity::getAlertLevel() { return alertLevel; }
+oo::StationAlertLevel StationEntity::getAlertLevel() { return alertLevel; }
 
-void StationEntity::setAlertLevel(OOStationAlertLevel level,
+void StationEntity::setAlertLevel(oo::StationAlertLevel level,
                                   bool signallingScript) {
   ShipEntity* self = this;
-  if (level < OOStationAlertLevel::kGreen) level = OOStationAlertLevel::kGreen;
-  if (level > OOStationAlertLevel::kRed) level = OOStationAlertLevel::kRed;
+  if (level < oo::StationAlertLevel::kGreen)
+    level = oo::StationAlertLevel::kGreen;
+  if (level > oo::StationAlertLevel::kRed) level = oo::StationAlertLevel::kRed;
 
   if (alertLevel != level) {
-    OOStationAlertLevel oldLevel = alertLevel;
+    oo::StationAlertLevel oldLevel = alertLevel;
     alertLevel = level;
     if (signallingScript) {
       self->doScriptEvent(
@@ -2229,17 +2220,17 @@ void StationEntity::setAlertLevel(OOStationAlertLevel level,
                                  oo::PList(static_cast<int>(oldLevel))});
     }
     switch (level) {
-      case OOStationAlertLevel::kGreen:
+      case oo::StationAlertLevel::kGreen:
         if (shipAI != nullptr)
           shipAI->reactToMessage("GREEN_ALERT", std::nullopt);
         break;
 
-      case OOStationAlertLevel::kYellow:
+      case oo::StationAlertLevel::kYellow:
         if (shipAI != nullptr)
           shipAI->reactToMessage("YELLOW_ALERT", std::nullopt);
         break;
 
-      case OOStationAlertLevel::kRed:
+      case oo::StationAlertLevel::kRed:
         if (shipAI != nullptr)
           shipAI->reactToMessage("RED_ALERT", std::nullopt);
         break;
@@ -2252,14 +2243,14 @@ void StationEntity::setAlertLevel(OOStationAlertLevel level,
 // Exposed to AI
 void StationEntity::increaseAlertLevel() {
   setAlertLevel(
-      static_cast<OOStationAlertLevel>(oo::ToUnderlying(getAlertLevel()) + 1),
+      static_cast<oo::StationAlertLevel>(oo::ToUnderlying(getAlertLevel()) + 1),
       true);
 }
 
 // Exposed to AI
 void StationEntity::decreaseAlertLevel() {
   setAlertLevel(
-      static_cast<OOStationAlertLevel>(oo::ToUnderlying(getAlertLevel()) - 1),
+      static_cast<oo::StationAlertLevel>(oo::ToUnderlying(getAlertLevel()) - 1),
       true);
 }
 
@@ -2270,22 +2261,22 @@ void StationEntity::becomeExplosion() {
   // launch docked ships if possible
   ::PlayerEntity* player = PLAYER;
   if ((player) &&
-      ((player != nullptr ? player->status() : OOEntityStatus{}) ==
-           OOEntityStatus::kDocked ||
-       (player != nullptr ? player->status() : OOEntityStatus{}) ==
-           OOEntityStatus::kDocking) &&
+      ((player != nullptr ? player->status() : oo::EntityStatus{}) ==
+           oo::EntityStatus::kDocked ||
+       (player != nullptr ? player->status() : oo::EntityStatus{}) ==
+           oo::EntityStatus::kDocking) &&
       ((player != nullptr ? player->dockedStation()
                           : static_cast<::StationEntity*>(nullptr)) == this)) {
     // undock the player!
     if (player != nullptr) player->leaveDock(this);
-    if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(OOViewID::kForward);
+    if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(oo::ViewID::kForward);
     if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
       UNIVERSE->gameController()->setMouseInteractionModeForFlight();
     if (player != nullptr) player->warnAboutHostiles();  // sound a klaxon
   }
 
-  if (scanClass == OOScanClass::kRock)  // ie we're a rock hermit or similar
-  {
+  if (scanClass == oo::ScanClass::kRock) {
+    // ie we're a rock hermit or similar
     // set the role so that we break up into rocks!
     setPrimaryRole("asteroid");
     being_mined = true;
@@ -2303,8 +2294,8 @@ void StationEntity::becomeEnergyBlast() {
 
 void StationEntity::becomeLargeExplosion(double factor) {
   if (this == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr)) return;
-  ShipEntity::becomeLargeExplosion(
-      factor);  // [super becomeLargeExplosion:factor]
+  // [super becomeLargeExplosion:factor]
+  ShipEntity::becomeLargeExplosion(factor);
 }
 
 void StationEntity::acceptPatrolReportFrom(::ShipEntity* /* patrol_ship */) {
@@ -2342,7 +2333,7 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
     if ((other != nullptr ? other->getIsPlayer() : false)) {
       if (player != nullptr)
         player->setDockingClearanceStatus(
-            OODockingClearanceStatus::kNotRequired);
+            oo::DockingClearanceStatus::kNotRequired);
     }
     if (shipAI != nullptr)
       shipAI->reactToMessage("DOCKING_REQUESTED",
@@ -2359,18 +2350,14 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
       this == (player != nullptr ? player->getTargetDockStation()
                                  : static_cast<::StationEntity*>(nullptr))) {
     switch ((player != nullptr ? player->getDockingClearanceStatus()
-                               : OODockingClearanceStatus{})) {
-      case OODockingClearanceStatus::kTimingOut:
+                               : oo::DockingClearanceStatus{})) {
+      case oo::DockingClearanceStatus::kTimingOut:
         if (!no_docking_while_launching) {
           last_launch_time = timeNow + DOCKING_CLEARANCE_WINDOW;
-          const std::string extendedFormat = OO_DESC(
-              "station-docking-clearance-extended-until-@");  // the format
-                                                              // first, as Clang
-                                                              // evaluates the
-                                                              // arguments: a
-                                                              // description
-                                                              // that is an
-                                                              // array draws.
+          // the format first, as Clang evaluates the arguments: a description
+          // that is an array draws.
+          const std::string extendedFormat =
+              OO_DESC("station-docking-clearance-extended-until-@");
           sendExpandedMessage(
               oo::str::formatRuntime(
                   extendedFormat,
@@ -2381,17 +2368,18 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
               other);
           if (player != nullptr)
             player->setDockingClearanceStatus(
-                OODockingClearanceStatus::kGranted);
+                oo::DockingClearanceStatus::kGranted);
           result = "DOCKING_CLEARANCE_EXTENDED";
           break;
         }
         // else, continue with canceling.
-      case OODockingClearanceStatus::kRequested:
-      case OODockingClearanceStatus::kGranted:
+        [[fallthrough]];
+      case oo::DockingClearanceStatus::kRequested:
+      case oo::DockingClearanceStatus::kGranted:
         last_launch_time = timeNow;
         sendExpandedMessage("[station-docking-clearance-cancelled]", other);
         if (player != nullptr)
-          player->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+          player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
         result = "DOCKING_CLEARANCE_CANCELLED";
         player_reserved_dock = nullptr;
         if (currentlyInDockingQueues() == 0) {
@@ -2399,8 +2387,8 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
           doScriptEvent(OOJSID("stationDockingQueuesAreEmpty"));
         }
         break;
-      case OODockingClearanceStatus::kNone:
-      case OODockingClearanceStatus::kNotRequired:
+      case oo::DockingClearanceStatus::kNone:
+      case oo::DockingClearanceStatus::kNotRequired:
         break;
     }
   }
@@ -2412,7 +2400,7 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
                                  : static_cast<::StationEntity*>(nullptr))) {
     player_reserved_dock = nullptr;  // and clear any previously reserved dock
     if (player != nullptr)
-      player->setDockingClearanceStatus(OODockingClearanceStatus::kRequested);
+      player->setDockingClearanceStatus(oo::DockingClearanceStatus::kRequested);
   }
 
   // Deny docking for fugitives at the main station
@@ -2420,41 +2408,37 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
   //  apply to all stations?
   if (!result &&
       this == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr) &&
-      (other != nullptr ? other->getBounty() : 0) >
-          50)  // do not grant docking clearance to fugitives
-  {
+      (other != nullptr ? other->getBounty() : 0) > 50) {
+    // do not grant docking clearance to fugitives
     sendExpandedMessage("[station-docking-clearance-H-clearance-refused]",
                         other);
     if ((other != nullptr ? other->getIsPlayer() : false))
       if (player != nullptr)
-        player->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+        player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
     result = "DOCKING_CLEARANCE_DENIED_SHIP_FUGITIVE";
   }
 
-  if (!result &&
-      (other != nullptr
-           ? other->hasHostileTarget()
-           : false))  // do not grant docking clearance to hostile ships.
-  {
+  if (!result && (other != nullptr ? other->hasHostileTarget() : false)) {
+    // do not grant docking clearance to hostile ships.
     sendExpandedMessage("[station-docking-clearance-denied]", other);
     if ((other != nullptr ? other->getIsPlayer() : false))
       if (player != nullptr)
-        player->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+        player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
     result = "DOCKING_CLEARANCE_DENIED_SHIP_HOSTILE";
   }
 
-  if (!hasEligibleDock())  // make sure at least one dock could plausibly accept
-                           // the player
-  {
+  if (!hasEligibleDock()) {
+    // make sure at least one dock could plausibly accept
+    // the player
     if ((other != nullptr ? other->getIsPlayer() : false)) {
       if (player != nullptr)
-        player->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+        player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
     }
     sendExpandedMessage("[station-docking-clearance-denied-no-docks]", other);
 
     result = "DOCKING_CLEARANCE_DENIED_NO_DOCKS";
-  } else if (!hasClearDock())  // skip check if at least one dock clear
-  {
+  } else if (!hasClearDock()) {
+    // skip check if at least one dock clear
     // Put ship in queue if we've got incoming or outgoing traffic or
     // if the player is waiting for manual clearance and we are not
     // the player
@@ -2462,8 +2446,8 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
         ((currentlyInDockingQueues() && last_launch_time < timeNow) ||
          (!(other != nullptr ? other->getIsPlayer() : false) &&
           (player != nullptr ? player->getDockingClearanceStatus()
-                             : OODockingClearanceStatus{}) ==
-              OODockingClearanceStatus::kRequested))) {
+                             : oo::DockingClearanceStatus{}) ==
+              oo::DockingClearanceStatus::kRequested))) {
       sendExpandedMessage(
           oo::str::formatRuntime(
               OO_DESC(
@@ -2489,7 +2473,7 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
       // docking, so deny clearance
       if ((other != nullptr ? other->getIsPlayer() : false)) {
         if (player != nullptr)
-          player->setDockingClearanceStatus(OODockingClearanceStatus::kNone);
+          player->setDockingClearanceStatus(oo::DockingClearanceStatus::kNone);
       }
       result = "DOCKING_CLEARANCE_DENIED_NO_DOCKS";
       // but can check to see if we'll open some for later.
@@ -2541,20 +2525,16 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
     last_launch_time = timeNow + DOCKING_CLEARANCE_WINDOW;
     if ((other != nullptr ? other->getIsPlayer() : false)) {
       if (player != nullptr)
-        player->setDockingClearanceStatus(OODockingClearanceStatus::kGranted);
+        player->setDockingClearanceStatus(oo::DockingClearanceStatus::kGranted);
       player_reserved_dock = selectDockForDocking();
     }
 
     if (hasMultipleDocks() &&
         (other != nullptr ? other->getIsPlayer() : false)) {
-      const std::string grantedFormat = OO_DESC(
-          "station-docking-clearance-granted-in-@-until-@");  // the format
-                                                              // first, as Clang
-                                                              // evaluates the
-                                                              // arguments: a
-                                                              // description
-                                                              // that is an
-                                                              // array draws.
+      // the format first, as Clang evaluates the arguments: a description that
+      // is an array draws.
+      const std::string grantedFormat =
+          OO_DESC("station-docking-clearance-granted-in-@-until-@");
       sendExpandedMessage(
           oo::str::formatRuntime(
               grantedFormat,
@@ -2567,12 +2547,10 @@ std::optional<std::string> StationEntity::acceptDockingClearanceRequestFrom(
                              false)}),
           other);
     } else {
-      const std::string grantedFormat = OO_DESC(
-          "station-docking-clearance-granted-until-@");  // the format first, as
-                                                         // Clang evaluates the
-                                                         // arguments: a
-                                                         // description that is
-                                                         // an array draws.
+      // the format first, as Clang evaluates the arguments: a description that
+      // is an array draws.
+      const std::string grantedFormat =
+          OO_DESC("station-docking-clearance-granted-until-@");
       sendExpandedMessage(
           oo::str::formatRuntime(
               grantedFormat,

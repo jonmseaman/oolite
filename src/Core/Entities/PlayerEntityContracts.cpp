@@ -24,21 +24,26 @@ MA 02110-1301, USA.
 
 #include "PlayerEntityContracts.h"
 
+#include <cstdint>
 #include <format>
+#include <memory>
 #include <set>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "AI.h"
+#include "Character.h"
+#include "Color.h"
+#include "EquipmentType.h"
 #include "GuiDisplayGen.h"
 #include "HeadUpDisplay.h"
-#include "OOCharacter.h"
-#include "OOColor.h"
-#include "OOEquipmentType.h"
-#include "OOShipRegistry.h"
-#include "OOStringExpander.h"
-#include "OOStringParsing.h"
 #include "PlayerEntity.h"
 #include "ShipEntityAI.h"
+#include "ShipRegistry.h"
 #include "StationEntity.h"
+#include "StringExpander.h"
+#include "StringParsing.h"
 #include "Universe.h"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
@@ -82,38 +87,40 @@ void SetReputationValue(oo::PList::Dict& reputation, const std::string& key,
 
 }  // namespace
 
-std::optional<std::string>
-PlayerEntity::processEscapePods()  // removes pods from cargo bay and treats
-                                   // categories of characters carried
-{
+std::optional<std::string> PlayerEntity::processEscapePods() {
+  // removes pods from cargo bay and treats
+  // categories of characters carried
   unsigned i;
-  bool added_entry =
-      false;  // to prevent empty lines for slaves and the rare empty report.
+  // to prevent empty lines for slaves and the rare empty report.
+  bool added_entry = false;
   std::string result;
-  std::vector<std::shared_ptr<OOCharacter>> rescuees;
+  std::vector<std::shared_ptr<oo::Character>> rescuees;
   // -intValue of the system's government: a string's leading integer, a number
   // truncated, nil 0
   const oo::PList systemData =
       (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList());
   const oo::PList* governmentValue = systemData.find(KEY_GOVERNMENT);
-  OOGovernmentID government = 0;
+  oo::GovernmentID government = 0;
   if (governmentValue != nullptr && governmentValue->isString())
-    government = oo::str::intValue(*governmentValue->getIf<std::string>());
+    government = static_cast<oo::GovernmentID>(
+        oo::str::intValue(*governmentValue->getIf<std::string>()));
   else if (governmentValue != nullptr)
-    government = static_cast<int>(governmentValue->int64Value());
+    government = static_cast<oo::GovernmentID>(
+        static_cast<int>(governmentValue->int64Value()));
   if ((UNIVERSE != nullptr ? UNIVERSE->inInterstellarSpace() : false))
-    government = 1;  // equivalent to Feudal. I'm assuming any station in
-                     // interstellar space is military. -- Ahruman 2008-05-29
+    // equivalent to Feudal. I'm assuming any station in interstellar space is
+    // military. -- Ahruman 2008-05-29
+    government = 1;
 
   // step through the cargo removing crew from any escape pods
   // No enumerator because we're mutating the array -- Ahruman
   for (i = 0; i < cargo.size(); i++) {
     ::ShipEntity* cargoItem = oo::ToShip(cargo[i].get());
 
-    const std::optional<std::vector<std::shared_ptr<OOCharacter>>> podCrew =
+    const std::optional<std::vector<std::shared_ptr<oo::Character>>> podCrew =
         (cargoItem != nullptr
              ? cargoItem->getCrew()
-             : std::optional<std::vector<std::shared_ptr<OOCharacter>>>());
+             : std::optional<std::vector<std::shared_ptr<oo::Character>>>());
     if (podCrew.has_value()) {
       // Has crew -> is escape pod.
       rescuees.insert(rescuees.end(), podCrew->begin(), podCrew->end());
@@ -125,7 +132,7 @@ PlayerEntity::processEscapePods()  // removes pods from cargo bay and treats
 
   // step through the rescuees awarding insurance or bounty or adding to slaves
   for (i = 0; i < rescuees.size(); i++) {
-    ::OOCharacter* rescuee = rescuees[i].get();
+    ::oo::Character* rescuee = rescuees[i].get();
 
     if (rescuee->script()) {
       rescuee->doScriptEvent(OOJSID("unloadCharacter"));
@@ -136,16 +143,19 @@ PlayerEntity::processEscapePods()  // removes pods from cargo bay and treats
                       rescuee->name().value_or("(null)")),
           nullptr);
     } else if (rescuee->insuranceCredits() && rescuee->legalStatus()) {
-      float reward = (5.0 + government) * rescuee->legalStatus();
-      float insurance = 10 * rescuee->insuranceCredits();
+      float reward =
+          static_cast<float>((5.0 + government) * rescuee->legalStatus());
+      float insurance = static_cast<float>(10 * rescuee->insuranceCredits());
       if (government > (Ranrot() & 7) || reward >= insurance) {
         // claim bounty for capture, ignore insurance
         result += oo::str::formatRuntime(
             OO_DESC("capture-reward-for-@@-@-credits-@-alt"),
             {rescuee->name().value_or("(null)"),
              rescuee->shortDescription().value_or("(null)"),
-             OOStringFromDeciCredits(reward, true, false),
-             OOStringFromDeciCredits(insurance, true, false)});
+             oo::StringFromDeciCredits(static_cast<oo::CreditsQuantity>(reward),
+                                       true, false),
+             oo::StringFromDeciCredits(
+                 static_cast<oo::CreditsQuantity>(insurance), true, false)});
         doScriptEvent(
             OOJSID("playerRescuedEscapePod"),
             {oo::PList::unsignedInteger(static_cast<std::size_t>(reward)),
@@ -156,15 +166,19 @@ PlayerEntity::processEscapePods()  // removes pods from cargo bay and treats
             OO_DESC("rescue-reward-for-@@-@-credits-@-alt"),
             {rescuee->name().value_or("(null)"),
              rescuee->shortDescription().value_or("(null)"),
-             OOStringFromDeciCredits(insurance - reward, true, false),
-             OOStringFromDeciCredits(reward, true, false)});
+             oo::StringFromDeciCredits(
+                 static_cast<oo::CreditsQuantity>(insurance - reward), true,
+                 false),
+             oo::StringFromDeciCredits(static_cast<oo::CreditsQuantity>(reward),
+                                       true, false)});
         reward = insurance - reward;
         doScriptEvent(
             OOJSID("playerRescuedEscapePod"),
             {oo::PList::unsignedInteger(static_cast<std::size_t>(reward)),
              oo::PList("insurance"), rescuee->infoForScripting()});
       }
-      credits += reward;
+      credits = static_cast<oo::CreditsQuantity>(static_cast<float>(credits) +
+                                                 (reward));
       added_entry = true;
     } else if (rescuee->insuranceCredits()) {
       // claim insurance reward
@@ -172,8 +186,8 @@ PlayerEntity::processEscapePods()  // removes pods from cargo bay and treats
           OO_DESC("rescue-reward-for-@@-@-credits"),
           {rescuee->name().value_or("(null)"),
            rescuee->shortDescription().value_or("(null)"),
-           OOStringFromDeciCredits(rescuee->insuranceCredits() * 10, true,
-                                   false)});
+           oo::StringFromDeciCredits(rescuee->insuranceCredits() * 10, true,
+                                     false)});
       credits += 10 * rescuee->insuranceCredits();
       doScriptEvent(OOJSID("playerRescuedEscapePod"),
                     {oo::PList::unsignedInteger(static_cast<std::size_t>(
@@ -183,13 +197,16 @@ PlayerEntity::processEscapePods()  // removes pods from cargo bay and treats
       added_entry = true;
     } else if (rescuee->legalStatus()) {
       // claim bounty for capture
-      float reward = (5.0 + government) * rescuee->legalStatus();
+      float reward =
+          static_cast<float>((5.0 + government) * rescuee->legalStatus());
       result += oo::str::formatRuntime(
           OO_DESC("capture-reward-for-@@-@-credits"),
           {rescuee->name().value_or("(null)"),
            rescuee->shortDescription().value_or("(null)"),
-           OOStringFromDeciCredits(reward, true, false)});
-      credits += reward;
+           oo::StringFromDeciCredits(static_cast<oo::CreditsQuantity>(reward),
+                                     true, false)});
+      credits = static_cast<oo::CreditsQuantity>(static_cast<float>(credits) +
+                                                 (reward));
       doScriptEvent(
           OOJSID("playerRescuedEscapePod"),
           {oo::PList::unsignedInteger(static_cast<std::size_t>(reward)),
@@ -209,18 +226,19 @@ PlayerEntity::processEscapePods()  // removes pods from cargo bay and treats
 
   calculateCurrentCargo();
 
-  return result;  // never nil (the old method returned an empty string when
-                  // nothing was reported)
+  // never nil (the old method returned an empty string when nothing was
+  // reported)
+  return result;
 }
 
-std::optional<std::string>
-PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
-                                         // whose status have changed
-{
-  if (dockedStation() != (UNIVERSE != nullptr
-                              ? UNIVERSE->station()
-                              : nullptr))  // only drop off passengers or fulfil
-                                           // contracts at main station
+std::optional<std::string> PlayerEntity::checkPassengerContracts() {
+  // returns messages from any passengers
+  // whose status have changed
+  if (dockedStation() !=
+      (UNIVERSE != nullptr
+           ? UNIVERSE->station()
+           // only drop off passengers or fulfil contracts at main station
+           : nullptr))
     return std::nullopt;
 
   // check escape pods...
@@ -232,48 +250,45 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
 
   // check passenger contracts
   for (i = 0; i < passengers.size(); i++) {
-    const oo::PList passenger_info =
-        passengers[i];  // a copy: the entry may be removed below (it was
-                        // retained)
+    // a copy: the entry may be removed below (it was retained)
+    const oo::PList passenger_info = passengers[i];
     const std::optional<std::string> passenger_name =
-        OptionalStringForKey(passenger_info, std::string(PASSENGER_KEY_NAME));
-    int dest = passenger_info.get<int>(std::string(CONTRACT_KEY_DESTINATION));
+        OptionalStringForKey(passenger_info, PASSENGER_KEY_NAME);
+    int dest = passenger_info.get<int>(CONTRACT_KEY_DESTINATION);
     // the system name can change via script
     const std::optional<std::string> passenger_dest_name =
-        (UNIVERSE != nullptr ? UNIVERSE->getSystemName(dest)
-                             : std::optional<std::string>());
-    int dest_eta =
-        passenger_info.get<double>(std::string(CONTRACT_KEY_ARRIVAL_TIME)) -
-        ship_clock;
+        (UNIVERSE != nullptr
+             ? UNIVERSE->getSystemName(static_cast<oo::SystemID>(dest))
+             : std::optional<std::string>());
+    int dest_eta = static_cast<int>(
+        passenger_info.get<double>(CONTRACT_KEY_ARRIVAL_TIME) - ship_clock);
 
     if (system_id == dest) {
       // we've arrived in system!
       if (dest_eta > 0) {
         // and in good time
-        long long fee =
-            passenger_info.get<long long>(std::string(CONTRACT_KEY_FEE));
-        while ((randf() < 0.75) &&
-               (dest_eta > 3600))  // delivered with more than an hour to spare
-                                   // and a decent customer?
-        {
+        std::int64_t fee = passenger_info.get<std::int64_t>(CONTRACT_KEY_FEE);
+        while ((randf() < 0.75) && (dest_eta > 3600)) {
+          // delivered with more than an hour to spare
+          // and a decent customer?
           fee *= 110;  // tip + 10%
           fee /= 100;
-          dest_eta *= 0.5;
+          dest_eta = static_cast<int>(dest_eta * (0.5));
         }
-        credits += 10 * fee;
+        credits += static_cast<oo::CreditsQuantity>(10 * fee);
 
-        result +=
-            oo::str::formatRuntime(OO_DESC("passenger-delivered-okay-@-@-@"),
-                                   {TextArg(passenger_name), OOIntCredits(fee),
-                                    TextArg(passenger_dest_name)}) +
-            "\n";
-        if (passenger_info.get<unsigned int>(std::string(CONTRACT_KEY_RISK),
-                                             0) > 0) {
+        result += oo::str::formatRuntime(
+                      OO_DESC("passenger-delivered-okay-@-@-@"),
+                      {TextArg(passenger_name),
+                       oo::IntCredits(static_cast<oo::CreditsQuantity>(fee)),
+                       TextArg(passenger_dest_name)}) +
+                  "\n";
+        if (passenger_info.get<unsigned int>(CONTRACT_KEY_RISK, 0) > 0) {
           addRoleToPlayer("trader-courier+");
         }
 
-        increasePassengerReputation(RepForRisk(passenger_info.get<unsigned int>(
-            std::string(CONTRACT_KEY_RISK), 0)));
+        increasePassengerReputation(
+            RepForRisk(passenger_info.get<unsigned int>(CONTRACT_KEY_RISK, 0)));
         passengers.erase(passengers.begin() + i--);
         doScriptEvent(
             OOJSID("playerCompletedContract"),
@@ -282,20 +297,20 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
              passenger_info});
       } else {
         // but we're late!
-        long long fee =
-            passenger_info.get<long long>(std::string(CONTRACT_KEY_FEE)) /
-            2;                 // halve fare
+        // halve fare
+        std::int64_t fee =
+            passenger_info.get<std::int64_t>(CONTRACT_KEY_FEE) / 2;
         while (randf() < 0.5)  // maybe halve fare a few times!
           fee /= 2;
-        credits += 10 * fee;
+        credits += static_cast<oo::CreditsQuantity>(10 * fee);
 
-        result +=
-            oo::str::formatRuntime(OO_DESC("passenger-delivered-late-@-@-@"),
-                                   {TextArg(passenger_name), OOIntCredits(fee),
-                                    TextArg(passenger_dest_name)}) +
-            "\n";
-        if (passenger_info.get<unsigned int>(std::string(CONTRACT_KEY_RISK),
-                                             0) > 0) {
+        result += oo::str::formatRuntime(
+                      OO_DESC("passenger-delivered-late-@-@-@"),
+                      {TextArg(passenger_name),
+                       oo::IntCredits(static_cast<oo::CreditsQuantity>(fee)),
+                       TextArg(passenger_dest_name)}) +
+                  "\n";
+        if (passenger_info.get<unsigned int>(CONTRACT_KEY_RISK, 0) > 0) {
           addRoleToPlayer("trader-courier+");
         }
 
@@ -313,8 +328,8 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
                                          {TextArg(passenger_name)}) +
                   "\n";
 
-        decreasePassengerReputation(RepForRisk(passenger_info.get<unsigned int>(
-            std::string(CONTRACT_KEY_RISK), 0)));
+        decreasePassengerReputation(
+            RepForRisk(passenger_info.get<unsigned int>(CONTRACT_KEY_RISK, 0)));
         passengers.erase(passengers.begin() + i--);
         doScriptEvent(OOJSID("playerCompletedContract"),
                       {oo::PList("passenger"), oo::PList("failed"),
@@ -326,43 +341,40 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
 
   // check parcel contracts
   for (i = 0; i < parcels.size(); i++) {
-    const oo::PList parcel_info =
-        parcels[i];  // a copy: the entry may be removed below (it was retained)
+    // a copy: the entry may be removed below (it was retained)
+    const oo::PList parcel_info = parcels[i];
     const std::optional<std::string> parcel_name =
-        OptionalStringForKey(parcel_info, std::string(PASSENGER_KEY_NAME));
-    int dest = parcel_info.get<int>(std::string(CONTRACT_KEY_DESTINATION));
-    int dest_eta =
-        parcel_info.get<double>(std::string(CONTRACT_KEY_ARRIVAL_TIME)) -
-        ship_clock;
+        OptionalStringForKey(parcel_info, PASSENGER_KEY_NAME);
+    int dest = parcel_info.get<int>(CONTRACT_KEY_DESTINATION);
+    int dest_eta = static_cast<int>(
+        parcel_info.get<double>(CONTRACT_KEY_ARRIVAL_TIME) - ship_clock);
 
     if (system_id == dest) {
       // we've arrived in system!
       if (dest_eta > 0) {
         // and in good time
-        long long fee =
-            parcel_info.get<long long>(std::string(CONTRACT_KEY_FEE));
-        while ((randf() < 0.75) &&
-               (dest_eta > 86400))  // delivered with more than a day to spare
-                                    // and a decent customer?
-        {
+        std::int64_t fee = parcel_info.get<std::int64_t>(CONTRACT_KEY_FEE);
+        while ((randf() < 0.75) && (dest_eta > 86400)) {
+          // delivered with more than a day to spare
+          // and a decent customer?
           // lower tips than passengers
           fee *= 110;  // tip + 10%
           fee /= 100;
-          dest_eta *= 0.5;
+          dest_eta = static_cast<int>(dest_eta * (0.5));
         }
-        credits += 10 * fee;
+        credits += static_cast<oo::CreditsQuantity>(10 * fee);
 
-        result +=
-            oo::str::formatRuntime(OO_DESC("parcel-delivered-okay-@-@"),
-                                   {TextArg(parcel_name), OOIntCredits(fee)}) +
-            "\n";
+        result += oo::str::formatRuntime(
+                      OO_DESC("parcel-delivered-okay-@-@"),
+                      {TextArg(parcel_name),
+                       oo::IntCredits(static_cast<oo::CreditsQuantity>(fee))}) +
+                  "\n";
 
-        increaseParcelReputation(RepForRisk(
-            parcel_info.get<unsigned int>(std::string(CONTRACT_KEY_RISK), 0)));
+        increaseParcelReputation(
+            RepForRisk(parcel_info.get<unsigned int>(CONTRACT_KEY_RISK, 0)));
 
         parcels.erase(parcels.begin() + i--);
-        if (parcel_info.get<unsigned int>(std::string(CONTRACT_KEY_RISK), 0) >
-            0) {
+        if (parcel_info.get<unsigned int>(CONTRACT_KEY_RISK, 0) > 0) {
           addRoleToPlayer("trader-courier+");
         }
         doScriptEvent(
@@ -370,22 +382,20 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
             {oo::PList("parcel"), oo::PList("success"),
              oo::PList::unsignedInteger(static_cast<std::size_t>(10 * fee)),
              parcel_info});
-
       } else {
         // but we're late!
-        long long fee =
-            parcel_info.get<long long>(std::string(CONTRACT_KEY_FEE)) /
-            2;                 // halve fare
+        // halve fare
+        std::int64_t fee = parcel_info.get<std::int64_t>(CONTRACT_KEY_FEE) / 2;
         while (randf() < 0.5)  // maybe halve fare a few times!
           fee /= 2;
-        credits += 10 * fee;
+        credits += static_cast<oo::CreditsQuantity>(10 * fee);
 
-        result +=
-            oo::str::formatRuntime(OO_DESC("parcel-delivered-late-@-@"),
-                                   {TextArg(parcel_name), OOIntCredits(fee)}) +
-            "\n";
-        if (parcel_info.get<unsigned int>(std::string(CONTRACT_KEY_RISK), 0) >
-            0) {
+        result += oo::str::formatRuntime(
+                      OO_DESC("parcel-delivered-late-@-@"),
+                      {TextArg(parcel_name),
+                       oo::IntCredits(static_cast<oo::CreditsQuantity>(fee))}) +
+                  "\n";
+        if (parcel_info.get<unsigned int>(CONTRACT_KEY_RISK, 0) > 0) {
           addRoleToPlayer("trader-courier+");
         }
         parcels.erase(parcels.begin() + i--);
@@ -402,8 +412,8 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
                                          {TextArg(parcel_name)}) +
                   "\n";
 
-        decreaseParcelReputation(RepForRisk(
-            parcel_info.get<unsigned int>(std::string(CONTRACT_KEY_RISK), 0)));
+        decreaseParcelReputation(
+            RepForRisk(parcel_info.get<unsigned int>(CONTRACT_KEY_RISK, 0)));
         parcels.erase(parcels.begin() + i--);
         doScriptEvent(OOJSID("playerCompletedContract"),
                       {oo::PList("parcel"), oo::PList("failed"),
@@ -415,31 +425,30 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
 
   // check cargo contracts
   for (i = 0; i < contracts.size(); i++) {
-    const oo::PList contract_info =
-        contracts[i];  // a copy: the entry may be removed below (it was
-                       // retained)
+    // a copy: the entry may be removed below (it was retained)
+    const oo::PList contract_info = contracts[i];
     const std::optional<std::string> contract_cargo_desc =
-        OptionalStringForKey(contract_info, std::string(CARGO_KEY_DESCRIPTION));
-    int dest = contract_info.get<int>(std::string(CONTRACT_KEY_DESTINATION));
-    int dest_eta =
-        contract_info.get<double>(std::string(CONTRACT_KEY_ARRIVAL_TIME)) -
-        ship_clock;
+        OptionalStringForKey(contract_info, CARGO_KEY_DESCRIPTION);
+    int dest = contract_info.get<int>(CONTRACT_KEY_DESTINATION);
+    int dest_eta = static_cast<int>(
+        contract_info.get<double>(CONTRACT_KEY_ARRIVAL_TIME) - ship_clock);
 
     if (system_id == dest) {
       // no longer needed
       // int premium = 10 *
       // oo::PListView(contract_info).get<float>(CONTRACT_KEY_PREMIUM);
-      int fee = 10 * contract_info.get<float>(std::string(CONTRACT_KEY_FEE));
+      int fee =
+          static_cast<int>(10 * contract_info.get<float>(CONTRACT_KEY_FEE));
 
-      const std::string contract_cargo_type = contract_info.get<std::string>(
-          std::string(CARGO_KEY_TYPE));  // a missing type was nil, which the
-                                         // market read as ""
-      int contract_amount =
-          contract_info.get<int>(std::string(CARGO_KEY_AMOUNT));
+      // a missing type was nil, which the market read as ""
+      const std::string contract_cargo_type =
+          contract_info.get<std::string>(CARGO_KEY_TYPE);
+      int contract_amount = contract_info.get<int>(CARGO_KEY_AMOUNT);
 
       int quantity_on_hand =
           (shipCommodityData != nullptr
-               ? shipCommodityData->quantityForGood(contract_cargo_type)
+               ? static_cast<int>(
+                     shipCommodityData->quantityForGood(contract_cargo_type))
                : 0);
 
       // we've arrived in system!
@@ -450,8 +459,9 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
 
           // remove the goods...
           if (shipCommodityData != nullptr)
-            shipCommodityData->removeQuantity(contract_amount,
-                                              contract_cargo_type);
+            shipCommodityData->removeQuantity(
+                static_cast<oo::CargoQuantity>(contract_amount),
+                contract_cargo_type);
 
           // pay the premium and fee
           // credits += fee + premium;
@@ -467,10 +477,11 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
             addRoleToPlayer("trader");
           }
 
-          credits += fee;
+          credits += static_cast<oo::CreditsQuantity>(fee);
           result += oo::str::formatRuntime(
                         OO_DESC("cargo-delivered-okay-@-@"),
-                        {TextArg(contract_cargo_desc), OOCredits(fee)}) +
+                        {TextArg(contract_cargo_desc),
+                         oo::Credits(static_cast<oo::CreditsQuantity>(fee))}) +
                     "\n";
 
           contracts.erase(contracts.begin() + i--);
@@ -482,15 +493,15 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
               {oo::PList("cargo"), oo::PList("success"),
                oo::PList::unsignedInteger(static_cast<std::size_t>(fee)),
                contract_info});
-
         } else {
           // see if the amount of goods delivered is acceptable
 
-          float percent_delivered = 100.0 *
-                                    static_cast<float>(quantity_on_hand) /
-                                    static_cast<float>(contract_amount);
+          float percent_delivered =
+              static_cast<float>(100.0 * static_cast<float>(quantity_on_hand) /
+                                 static_cast<float>(contract_amount));
+          // down to 90%
           float acceptable_ratio =
-              100.0 - 10.0 * system_id / 256.0;  // down to 90%
+              static_cast<float>(100.0 - 10.0 * system_id / 256.0);
 
           if (percent_delivered >= acceptable_ratio) {
             // remove the goods...
@@ -498,9 +509,10 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
               shipCommodityData->setQuantity(0, contract_cargo_type);
 
             // pay the fee
-            int shortfall = 100 - percent_delivered;
-            int payment = percent_delivered * (fee) / 100.0;
-            credits += payment;
+            int shortfall = static_cast<int>(100 - percent_delivered);
+            int payment = static_cast<int>(percent_delivered *
+                                           (static_cast<float>(fee)) / 100.0);
+            credits += static_cast<oo::CreditsQuantity>(payment);
 
             if ((shipCommodityData != nullptr
                      ? shipCommodityData->exportLegalityForGood(
@@ -512,9 +524,11 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
             }
 
             result +=
-                oo::str::formatRuntime(OO_DESC("cargo-delivered-short-@-@-d"),
-                                       {TextArg(contract_cargo_desc),
-                                        OOCredits(payment), shortfall}) +
+                oo::str::formatRuntime(
+                    OO_DESC("cargo-delivered-short-@-@-d"),
+                    {TextArg(contract_cargo_desc),
+                     oo::Credits(static_cast<oo::CreditsQuantity>(payment)),
+                     shortfall}) +
                 "\n";
 
             contracts.erase(contracts.begin() + i--);
@@ -524,7 +538,6 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
                 {oo::PList("cargo"), oo::PList("short"),
                  oo::PList::unsignedInteger(static_cast<std::size_t>(payment)),
                  contract_info});
-
           } else {
             result += oo::str::formatRuntime(OO_DESC("cargo-refused-short-%@"),
                                              {TextArg(contract_cargo_desc)}) +
@@ -576,8 +589,9 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
       bool on_board = false;
       unsigned j;
       for (j = 0; j < passengers.size(); j++) {
-        const oo::PList* passenger_name = passengers[j].find(
-            std::string(PASSENGER_KEY_NAME));  // -isEqual: to the record's key
+        // -isEqual: to the record's key
+        const oo::PList* passenger_name =
+            passengers[j].find(PASSENGER_KEY_NAME);
         if (passenger_name != nullptr && passenger_name->isString() &&
             *passenger_name->getIf<std::string>() == names[i])
           on_board = true;
@@ -593,8 +607,8 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
   std::vector<std::string> ids;
   for (const auto& record : contract_record) ids.push_back(record.first);
   for (i = 0; i < ids.size(); i++) {
-    double dest_eta =
-        DoubleForKey(contract_record, ids[i]) - ship_clock;  // -doubleValue
+    // -doubleValue
+    double dest_eta = DoubleForKey(contract_record, ids[i]) - ship_clock;
     if (dest_eta < 0) {
       contract_record.erase(ids[i]);
     }
@@ -605,8 +619,8 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
   std::vector<std::string> parcel_ids;
   for (const auto& record : parcel_record) parcel_ids.push_back(record.first);
   for (i = 0; i < parcel_ids.size(); i++) {
-    double dest_eta = DoubleForKey(parcel_record, parcel_ids[i]) -
-                      ship_clock;  // -doubleValue
+    // -doubleValue
+    double dest_eta = DoubleForKey(parcel_record, parcel_ids[i]) - ship_clock;
     if (dest_eta < 0) {
       parcel_record.erase(parcel_ids[i]);
     }
@@ -622,13 +636,13 @@ PlayerEntity::checkPassengerContracts()  // returns messages from any passengers
   return result;
 }
 
-OOCargoQuantity PlayerEntity::contractedVolumeForGood(const std::string& good) {
-  OOCargoQuantity total = 0;
+oo::CargoQuantity PlayerEntity::contractedVolumeForGood(
+    const std::string& good) {
+  oo::CargoQuantity total = 0;
   for (unsigned i = 0; i < contracts.size(); i++) {
     const oo::PList& contract_info = contracts[i];
-    if (OptionalStringForKey(contract_info, std::string(CARGO_KEY_TYPE)) ==
-        good) {
-      total += contract_info.get<std::size_t>(std::string(CARGO_KEY_AMOUNT));
+    if (OptionalStringForKey(contract_info, CARGO_KEY_TYPE) == good) {
+      total += contract_info.get<std::size_t>(CARGO_KEY_AMOUNT);
     }
   }
   return total;
@@ -655,8 +669,8 @@ int PlayerEntity::passengerReputation() {
   else
     unknown = MAX_CONTRACT_REP;
 
-  return (good + unknown - 3 * bad) /
-         2;  // return a number from -MAX_CONTRACT_REP to +MAX_CONTRACT_REP
+  // return a number from -MAX_CONTRACT_REP to +MAX_CONTRACT_REP
+  return (good + unknown - 3 * bad) / 2;
 }
 
 void PlayerEntity::increasePassengerReputation(unsigned amount) {
@@ -711,8 +725,8 @@ int PlayerEntity::parcelReputation() {
   else
     unknown = MAX_CONTRACT_REP;
 
-  return (good + unknown - 3 * bad) /
-         2;  // return a number from -MAX_CONTRACT_REP to +MAX_CONTRACT_REP
+  // return a number from -MAX_CONTRACT_REP to +MAX_CONTRACT_REP
+  return (good + unknown - 3 * bad) / 2;
 }
 
 void PlayerEntity::increaseParcelReputation(unsigned amount) {
@@ -767,8 +781,8 @@ int PlayerEntity::contractReputation() {
   else
     unknown = MAX_CONTRACT_REP;
 
-  return (good + unknown - 3 * bad) /
-         2;  // return a number from -MAX_CONTRACT_REP to +MAX_CONTRACT_REP
+  // return a number from -MAX_CONTRACT_REP to +MAX_CONTRACT_REP
+  return (good + unknown - 3 * bad) / 2;
 }
 
 void PlayerEntity::increaseContractReputation(unsigned amount) {
@@ -826,27 +840,27 @@ void PlayerEntity::erodeReputation() {
   int pl_unknown = ReputationValue(reputation, std::string(PARCEL_UNKNOWN_KEY));
 
   if (c_unknown < MAX_CONTRACT_REP) {
-    if (c_bad > 0)
+    if (c_bad > 0) {
       c_bad--;
-    else {
+    } else {
       if (c_good > 0) c_good--;
     }
     c_unknown++;
   }
 
   if (p_unknown < MAX_CONTRACT_REP) {
-    if (p_bad > 0)
+    if (p_bad > 0) {
       p_bad--;
-    else {
+    } else {
       if (p_good > 0) p_good--;
     }
     p_unknown++;
   }
 
   if (pl_unknown < MAX_CONTRACT_REP) {
-    if (pl_bad > 0)
+    if (pl_bad > 0) {
       pl_bad--;
-    else {
+    } else {
       if (pl_good > 0) pl_good--;
     }
     pl_unknown++;
@@ -951,10 +965,9 @@ bool PlayerEntity::addPassenger(const std::string& Name, unsigned start,
   return true;
 }
 
-bool PlayerEntity::removePassenger(
-    const std::string& Name)  // removes the first passenger that answers to
-                              // Name, returns NO if none found
-{
+bool PlayerEntity::removePassenger(const std::string& Name) {
+  // removes the first passenger that answers to
+  // Name, returns NO if none found
   // extra check, just in case.
   if (passengers.empty()) return false;
 
@@ -962,7 +975,7 @@ bool PlayerEntity::removePassenger(
 
   for (i = 0; i < passengers.size(); i++) {
     const std::optional<std::string> this_name =
-        OptionalStringForKey(passengers[i], std::string(PASSENGER_KEY_NAME));
+        OptionalStringForKey(passengers[i], PASSENGER_KEY_NAME);
 
     if (this_name == Name) {
       passengers.erase(passengers.begin() + i);
@@ -1012,10 +1025,9 @@ bool PlayerEntity::addParcel(const std::string& Name, unsigned start,
   return true;
 }
 
-bool PlayerEntity::removeParcel(
-    const std::string& Name)  // removes the first parcel that answers to Name,
-                              // returns NO if none found
-{
+bool PlayerEntity::removeParcel(const std::string& Name) {
+  // removes the first parcel that answers to Name,
+  // returns NO if none found
   // extra check, just in case.
   if (parcels.empty()) return false;
 
@@ -1023,7 +1035,7 @@ bool PlayerEntity::removeParcel(
 
   for (i = 0; i < parcels.size(); i++) {
     const std::optional<std::string> this_name =
-        OptionalStringForKey(parcels[i], std::string(PASSENGER_KEY_NAME));
+        OptionalStringForKey(parcels[i], PASSENGER_KEY_NAME);
 
     if (this_name == Name) {
       parcels.erase(parcels.begin() + i);
@@ -1079,13 +1091,14 @@ bool PlayerEntity::awardContract(unsigned qty, const std::string& type,
 
   // check available space
 
-  OOCargoQuantity cargoSpaceRequired = qty;
-  OOMassUnit contractCargoUnits =
+  oo::CargoQuantity cargoSpaceRequired = qty;
+  oo::MassUnit contractCargoUnits =
       (shipCommodityData != nullptr ? shipCommodityData->massUnitForGood(type)
-                                    : OOMassUnit::kTons);
+                                    : oo::MassUnit::kTons);
 
-  if (contractCargoUnits == OOMassUnit::kKilograms) cargoSpaceRequired /= 1000;
-  if (contractCargoUnits == OOMassUnit::kGrams) cargoSpaceRequired /= 1000000;
+  if (contractCargoUnits == oo::MassUnit::kKilograms)
+    cargoSpaceRequired /= 1000;
+  if (contractCargoUnits == oo::MassUnit::kGrams) cargoSpaceRequired /= 1000000;
 
   if (cargoSpaceRequired > availableCargoSpace()) return false;
 
@@ -1115,10 +1128,8 @@ bool PlayerEntity::awardContract(unsigned qty, const std::string& type,
   return true;
 }
 
-bool PlayerEntity::removeContract(
-    const std::string& type,
-    unsigned dest)  // removes the first match found, returns NO if none found
-{
+bool PlayerEntity::removeContract(const std::string& type, unsigned dest) {
+  // removes the first match found, returns NO if none found
   if (contracts.empty() || dest > 255) return false;
 
   if (!((UNIVERSE != nullptr ? UNIVERSE->getCommodities() : nullptr) != nullptr
@@ -1130,14 +1141,14 @@ bool PlayerEntity::removeContract(
 
   for (i = 0; i < contracts.size(); i++) {
     const oo::PList& contractInfo = contracts[i];
-    unsigned cargoDest =
-        contractInfo.get<int>(std::string(CONTRACT_KEY_DESTINATION));
+    unsigned cargoDest = static_cast<unsigned int>(
+        contractInfo.get<int>(CONTRACT_KEY_DESTINATION));
     const std::optional<std::string> cargoType =
-        OptionalStringForKey(contractInfo, std::string(CARGO_KEY_TYPE));
+        OptionalStringForKey(contractInfo, CARGO_KEY_TYPE);
 
     if (cargoType == type && cargoDest == dest) {
       const std::optional<std::string> cargoID =
-          OptionalStringForKey(contractInfo, std::string(CARGO_KEY_ID));
+          OptionalStringForKey(contractInfo, CARGO_KEY_ID);
       if (cargoID) contract_record.erase(*cargoID);
       contracts.erase(contracts.begin() + i);
       return true;
@@ -1175,20 +1186,20 @@ std::vector<std::string> PlayerEntity::contractsListFromEntries(
     // the system name can change via script. The following PASSENGER_KEYs are
     // identical to the corresponding CONTRACT_KEYs
     const std::optional<std::string> destination =
-        (UNIVERSE != nullptr ? UNIVERSE->getSystemName(contract_info.get<int>(
-                                   std::string(CONTRACT_KEY_DESTINATION)))
-                             : std::optional<std::string>());
-    int dest_eta =
-        contract_info.get<double>(std::string(CONTRACT_KEY_ARRIVAL_TIME)) -
-        ship_clock;
+        (UNIVERSE != nullptr
+             ? UNIVERSE->getSystemName(static_cast<oo::SystemID>(
+                   contract_info.get<int>(CONTRACT_KEY_DESTINATION)))
+             : std::optional<std::string>());
+    int dest_eta = static_cast<int>(
+        contract_info.get<double>(CONTRACT_KEY_ARRIVAL_TIME) - ship_clock);
     const std::optional<std::string> deadline =
         (UNIVERSE != nullptr ? UNIVERSE->shortTimeDescription(dest_eta)
                              : std::optional<std::string>());
 
-    OOCreditsQuantity fee =
-        contract_info.get<int>(std::string(CONTRACT_KEY_FEE));
+    oo::CreditsQuantity fee = static_cast<oo::CreditsQuantity>(
+        contract_info.get<int>(CONTRACT_KEY_FEE));
     const std::optional<std::string> feeDesc =
-        std::optional<std::string>(OOIntCredits(fee));
+        std::optional<std::string>(oo::IntCredits(fee));
 
     // OOExpandKey(formatString, label, destination, deadline, feeDesc),
     // spelled out: the macro names each argument after its expression, so the
@@ -1198,26 +1209,27 @@ std::vector<std::string> PlayerEntity::contractsListFromEntries(
     if (destination) arguments["destination"] = oo::PList(*destination);
     if (deadline) arguments["deadline"] = oo::PList(*deadline);
     if (feeDesc) arguments["feeDesc"] = oo::PList(*feeDesc);
-    result.push_back(
-        OOExpandDescriptionString(OOStringExpanderDefaultRandomSeed(),
-                                  std::string(formatString),
-                                  oo::PList(std::move(arguments)), oo::PList(),
-                                  std::nullopt, OOExpandOptions::kKey)
-            .value_or(std::string()));
+    result.push_back(oo::ExpandDescriptionString(
+                         oo::StringExpanderDefaultRandomSeed(),
+                         std::string(formatString),
+                         oo::PList(std::move(arguments)), oo::PList(),
+                         std::nullopt, oo::ExpandOptions::kKey)
+                         .value_or(std::string()));
   }
 
   return result;
 }
 
 // only use within setGuiToManifestScreen
-#define SET_MANIFEST_ROW(obj, color, row) \
-  (setManifestScreenRow(obj, color, row, max_rows, page_offset, multi_page))
+#define SET_MANIFEST_ROW(obj, color, row)                                   \
+  (setManifestScreenRow(obj, color, row, static_cast<oo::GUIRow>(max_rows), \
+                        page_offset, multi_page))
 
 void PlayerEntity::setGuiToManifestScreen() {
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
 
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  gui_screen = OOGUIScreenID::kManifest;
+  gui_screen = oo::GUIScreenID::kManifest;
   bool guiChanged = (oldScreen != gui_screen);
   if (guiChanged) {
     gui->setStatusPage(0);  // need to do this earlier than the rest
@@ -1226,18 +1238,18 @@ void PlayerEntity::setGuiToManifestScreen() {
   // GUI stuff
   {
     std::ptrdiff_t current, max;
-    std::shared_ptr<OOColor> subheadColor = gui->colorFromSetting(
-        kGuiManifestSubheadColor, OOColor::greenColor().get());
-    std::shared_ptr<OOColor> entryColor =
+    std::shared_ptr<oo::Color> subheadColor = gui->colorFromSetting(
+        kGuiManifestSubheadColor, oo::Color::greenColor().get());
+    std::shared_ptr<oo::Color> entryColor =
         gui->colorFromSetting(kGuiManifestEntryColor, nullptr);
-    std::shared_ptr<OOColor> scrollColor = gui->colorFromSetting(
-        kGuiManifestScrollColor, OOColor::greenColor().get());
-    std::shared_ptr<OOColor> noScrollColor = gui->colorFromSetting(
-        kGuiManifestNoScrollColor, OOColor::darkGrayColor().get());
+    std::shared_ptr<oo::Color> scrollColor = gui->colorFromSetting(
+        kGuiManifestScrollColor, oo::Color::greenColor().get());
+    std::shared_ptr<oo::Color> noScrollColor = gui->colorFromSetting(
+        kGuiManifestNoScrollColor, oo::Color::darkGrayColor().get());
 
     const std::vector<std::string> cargoManifest = cargoList();
-    const oo::PList missionsList =
-        this->missionsList();  // strings and arrays of strings
+    // strings and arrays of strings
+    const oo::PList missionsList = this->missionsList();
     // Its entries as the Foundation array carried them: a null element was
     // dropped.
     auto nonNull = [](const oo::PList& list) {
@@ -1255,10 +1267,10 @@ void PlayerEntity::setGuiToManifestScreen() {
     std::size_t max_rows = 20;
     std::size_t manifestCount = cargoManifest.size();
     std::size_t cargoRowCount = (manifestCount + 1) / 2;
-    OOGUIRow cargoRow = 2;
-    OOGUIRow missionsRow = 2;
+    oo::GUIRow cargoRow = 2;
+    oo::GUIRow missionsRow = 2;
 
-    OOGUIRow nextPageRow = MANIFEST_SCREEN_ROW_NEXT;
+    oo::GUIRow nextPageRow = MANIFEST_SCREEN_ROW_NEXT;
     // show extra lines if no HUD is displayed.
     if (getHud() != nullptr &&
         (getHud()->isHidden() || getHud()->getAllowBigGui())) {
@@ -1278,12 +1290,13 @@ void PlayerEntity::setGuiToManifestScreen() {
     std::ptrdiff_t page_offset = 0;
     bool multi_page = false;
     //		std::size_t total_rows = cargoRowCount +
-    // MAX(1U,[passengerManifest count]) + MAX(1U,[contractManifest count]) +
-    // mmRows + MAX(1U,[parcelManifest count]) + 5;
+    // std::max(1U,[passengerManifest count]) + std::max(1U,[contractManifest
+    // count]) + mmRows + std::max(1U,[parcelManifest count]) + 5;
     std::size_t total_rows = cargoRowCount + mmRows + 5;
     if (total_rows > max_rows) {
       max_rows -= 2;
-      page_offset = (gui->getStatusPage() - 1) * max_rows;
+      page_offset =
+          static_cast<std::ptrdiff_t>((gui->getStatusPage() - 1) * max_rows);
       if (page_offset < 0 ||
           static_cast<std::size_t>(page_offset) >= total_rows) {
         gui->setStatusPage(0);
@@ -1292,7 +1305,7 @@ void PlayerEntity::setGuiToManifestScreen() {
       multi_page = true;
     }
 
-    OOGUITabSettings tab_stops;
+    oo::GUITabSettings tab_stops;
     tab_stops[0] = 0;
     tab_stops[1] = 256;
     gui->overrideTabs(tab_stops, kGuiManifestTabs, 3);
@@ -1309,7 +1322,7 @@ void PlayerEntity::setGuiToManifestScreen() {
     const std::string cargoString =
         OOExpandKey("oolite-manifest-cargo", current, max)
             .value_or(std::string());
-    current = passengerList().size();
+    current = static_cast<std::ptrdiff_t>(passengerList().size());
     max = max_passengers;
     const std::string cabinString =
         OOExpandKey("oolite-manifest-cabins", current, max)
@@ -1330,7 +1343,7 @@ void PlayerEntity::setGuiToManifestScreen() {
           row_info.push_back(oo::PList(std::string()));
         }
         SET_MANIFEST_ROW(oo::PList(std::move(row_info)), subheadColor.get(),
-                         cargoRow + i);
+                         cargoRow + static_cast<oo::GUIRow>(i));
       }
     } else {
       SET_MANIFEST_ROW((oo::PList(OO_DESC("manifest-none"))),
@@ -1338,7 +1351,8 @@ void PlayerEntity::setGuiToManifestScreen() {
       cargoRowCount = 1;
     }
 
-    missionsRow = cargoRow + cargoRowCount + 1;
+    missionsRow = static_cast<oo::GUIRow>(static_cast<std::size_t>(cargoRow) +
+                                          cargoRowCount + 1);
 
     // Missions Manifest
     manifestCount = missionsManifest.size();
@@ -1357,20 +1371,22 @@ void PlayerEntity::setGuiToManifestScreen() {
       for (i = 0; i < manifestCount; i++) {
         const oo::PList& mmEntry = missionsManifest[i];
         if (mmEntry.isString()) {
-          const std::string mmItem =
-              "\t" + oo::DescriptionOf(mmEntry);  // @"\t%@"
+          // @"\t%@"
+          const std::string mmItem = "\t" + oo::DescriptionOf(mmEntry);
           SET_MANIFEST_ROW(oo::PList(mmItem), subheadColor.get(),
-                           missionsRow + mmRow);
+                           missionsRow + static_cast<oo::GUIRow>(mmRow));
           ++mmRow;
         } else if (mmEntry.isArray()) {
           bool isHeading = true;
           for (const oo::PList& mmItem : nonNull(mmEntry)) {
             if (isHeading) {
-              SET_MANIFEST_ROW(mmItem, entryColor.get(), missionsRow + mmRow);
+              SET_MANIFEST_ROW(mmItem, entryColor.get(),
+                               missionsRow + static_cast<oo::GUIRow>(mmRow));
             } else {
-              SET_MANIFEST_ROW(oo::PList("\t" + oo::DescriptionOf(mmItem)),
-                               subheadColor.get(),
-                               missionsRow + mmRow);  // @"\t%@"
+              SET_MANIFEST_ROW(
+                  oo::PList("\t" + oo::DescriptionOf(mmItem)),
+                  subheadColor.get(),
+                  missionsRow + static_cast<oo::GUIRow>(mmRow));  // @"\t%@"
             }
             isHeading = false;
             ++mmRow;
@@ -1380,8 +1396,8 @@ void PlayerEntity::setGuiToManifestScreen() {
     }
 
     if (multi_page) {
-      OOGUIRow r_start = MANIFEST_SCREEN_ROW_BACK;
-      OOGUIRow r_end = nextPageRow;
+      oo::GUIRow r_start = MANIFEST_SCREEN_ROW_BACK;
+      oo::GUIRow r_end = nextPageRow;
       if (page_offset > 0) {
         gui->setColor(scrollColor.get(), MANIFEST_SCREEN_ROW_BACK);
         gui->setKey(std::string(GUI_KEY_OK), MANIFEST_SCREEN_ROW_BACK);
@@ -1391,7 +1407,7 @@ void PlayerEntity::setGuiToManifestScreen() {
       }
       gui->setArray({OO_DESC("gui-back"), " <-- "}, MANIFEST_SCREEN_ROW_BACK);
 
-      if (total_rows > max_rows + page_offset) {
+      if (total_rows > max_rows + static_cast<std::size_t>(page_offset)) {
         gui->setColor(scrollColor.get(), nextPageRow);
         gui->setKey(std::string(GUI_KEY_OK), nextPageRow);
       } else {
@@ -1400,7 +1416,9 @@ void PlayerEntity::setGuiToManifestScreen() {
       }
       gui->setArray({OO_DESC("gui-more"), " --> "}, nextPageRow);
 
-      gui->setSelectableRange(NSMakeRange(r_start, r_end + 1 - r_start));
+      gui->setSelectableRange(
+          NSMakeRange(static_cast<std::size_t>(r_start),
+                      static_cast<std::size_t>(r_end + 1 - r_start)));
       gui->setSelectedRow(r_start);
     }
 
@@ -1416,17 +1434,17 @@ void PlayerEntity::setGuiToManifestScreen() {
 
   if (guiChanged) {
     gui->setForegroundTextureKey(std::optional<std::string>(
-        status() == OOEntityStatus::kDocked ? "docked_overlay" : "overlay"));
+        status() == oo::EntityStatus::kDocked ? "docked_overlay" : "overlay"));
     gui->setBackgroundTextureKey("manifest");
     noteGUIDidChangeFrom(oldScreen, gui_screen);
   }
 }
 
 void PlayerEntity::setManifestScreenRow(const oo::PList& object,
-                                        ::OOColor* color, OOGUIRow row,
-                                        OOGUIRow max_rows, OOGUIRow offset,
+                                        ::oo::Color* color, oo::GUIRow row,
+                                        oo::GUIRow max_rows, oo::GUIRow offset,
                                         bool multi) {
-  OOGUIRow disp_row = row - offset;
+  oo::GUIRow disp_row = row - offset;
   if (disp_row < 1 || disp_row > max_rows) return;
   if (multi) disp_row++;
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
@@ -1448,11 +1466,11 @@ void PlayerEntity::setManifestScreenRow(const oo::PList& object,
 void PlayerEntity::setGuiToDockingReportScreen() {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
 
-  OOGUIScreenID oldScreen = gui_screen;
-  gui_screen = OOGUIScreenID::kReport;
+  oo::GUIScreenID oldScreen = gui_screen;
+  gui_screen = oo::GUIScreenID::kReport;
   bool guiChanged = (oldScreen != gui_screen);
 
-  OOGUIRow i, text_row = 1;
+  oo::GUIRow i, text_row = 1;
 
   dockingReport = oo::str::trimWhitespaceAndNewlines(dockingReport);
 
@@ -1477,12 +1495,12 @@ void PlayerEntity::setGuiToDockingReportScreen() {
           const std::size_t line_break = dockingReport.find('\n');
           const std::string line = dockingReport.substr(0, line_break);
           dockingReport.erase(0, line_break + 1);
-          text_row = gui->addLongText(line, text_row, OOGUIAlignment::kLeft);
+          text_row = gui->addLongText(line, text_row, oo::GUIAlignment::kLeft);
         }
         dockingReport = oo::str::trimWhitespaceAndNewlines(dockingReport);
       } else {
         text_row =
-            gui->addLongText(dockingReport, text_row, OOGUIAlignment::kLeft);
+            gui->addLongText(dockingReport, text_row, oo::GUIAlignment::kLeft);
         dockingReport.clear();
       }
     }
@@ -1492,7 +1510,7 @@ void PlayerEntity::setGuiToDockingReportScreen() {
             OO_DESC_PLURAL(
                 "contracts-cash-@-load-d-of-d-passengers-d-of-d-berths",
                 max_passengers),
-            {OOCredits(credits), current_cargo, maxAvailableCargoSpace(),
+            {oo::Credits(credits), current_cargo, maxAvailableCargoSpace(),
              passengers.size(), max_passengers}),
         GUI_ROW_MARKET_CASH);
     gui->setColor(
@@ -1500,7 +1518,8 @@ void PlayerEntity::setGuiToDockingReportScreen() {
             .get(),
         GUI_ROW_MARKET_CASH);
 
-    gui->setText(OO_DESC("press-space-commander"), 21, OOGUIAlignment::kCenter);
+    gui->setText(OO_DESC("press-space-commander"), 21,
+                 oo::GUIAlignment::kCenter);
     gui->setColor(
         gui->colorFromSetting(std::string(kGuiDockingContinueColor), nullptr)
             .get(),
@@ -1516,8 +1535,8 @@ void PlayerEntity::setGuiToDockingReportScreen() {
     UNIVERSE->enterGUIViewModeWithMouseInteraction(false);
 
   if (guiChanged) {
-    gui->setForegroundTextureKey(
-        std::string("docked_overlay"));  // has to be docked!
+    // has to be docked!
+    gui->setForegroundTextureKey(std::string("docked_overlay"));
 
     oo::PList bgDescriptor =
         (UNIVERSE != nullptr ? UNIVERSE->screenTextureDescriptorForKey("report")
@@ -1564,10 +1583,10 @@ std::optional<std::string> OptionalStringAt(const oo::PList& array,
 // OOExpandKey(key, ...) with the arguments it would have named after their
 // variables; nothing expanded is "".
 std::string ExpandKey(std::string_view key, oo::PList::Dict arguments) {
-  return OOExpandDescriptionString(OOStringExpanderDefaultRandomSeed(),
-                                   std::string(key),
-                                   oo::PList(std::move(arguments)), oo::PList(),
-                                   std::nullopt, OOExpandOptions::kKey)
+  return oo::ExpandDescriptionString(
+             oo::StringExpanderDefaultRandomSeed(), std::string(key),
+             oo::PList(std::move(arguments)), oo::PList(), std::nullopt,
+             oo::ExpandOptions::kKey)
       .value_or(std::string());
 }
 
@@ -1593,22 +1612,22 @@ std::vector<std::string> ShipyardLabelsRow(GuiDisplayGen* gui) {
 
 }  // namespace
 
-OOCreditsQuantity PlayerEntity::priceForShipKey(const std::string& key) {
-  return CurrentShipyardEntry(key).get<unsigned long long>(
-      "price");  // SHIPYARD_KEY_PRICE
+oo::CreditsQuantity PlayerEntity::priceForShipKey(const std::string& key) {
+  // SHIPYARD_KEY_PRICE
+  return CurrentShipyardEntry(key).get<std::uint64_t>("price");
 }
 
 void PlayerEntity::setGuiToShipyardScreen(std::size_t skip) {
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
 
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  gui_screen = OOGUIScreenID::kShipyard;
+  gui_screen = oo::GUIScreenID::kShipyard;
   bool guiChanged = (oldScreen != gui_screen);
 
   unsigned i;
 
   // set up initial market if there is none
-  OOTechLevelID stationTechLevel;
+  oo::TechLevelID stationTechLevel;
   ::StationEntity* station = dockedStation();
 
   if (station != nullptr) {
@@ -1634,8 +1653,9 @@ void PlayerEntity::setGuiToShipyardScreen(std::size_t skip) {
   currentShipyard.clear();
 
   for (i = 0; i < shipyard.size(); i++) {
+    // SHIPYARD_KEY_ID
     const std::optional<std::string> shipID =
-        OptionalStringForKey(shipyard[i], "id");         // SHIPYARD_KEY_ID
+        OptionalStringForKey(shipyard[i], "id");
     if (shipID) currentShipyard[*shipID] = shipyard[i];  // (a nil key raised)
   }
 
@@ -1656,7 +1676,7 @@ void PlayerEntity::setGuiToShipyardScreen(std::size_t skip) {
                   {{"system", systemName.has_value() ? oo::PList(*systemName)
                                                      : oo::PList()}}));
 
-    OOGUITabSettings tab_stops;
+    oo::GUITabSettings tab_stops;
     tab_stops[0] = 0;
     tab_stops[1] = -258;
     tab_stops[2] = 270;
@@ -1669,21 +1689,22 @@ void PlayerEntity::setGuiToShipyardScreen(std::size_t skip) {
     int startRow = GUI_ROW_SHIPYARD_START;
     std::ptrdiff_t previous = 0;
 
-    if (shipCount <= MAX_ROWS_SHIPS_FOR_SALE)
+    if (shipCount <= MAX_ROWS_SHIPS_FOR_SALE) {
       skip = 0;
-    else {
+    } else {
       if (skip > 0) {
         rowCount -= 1;
         startRow += 1;
-        previous = skip - MAX_ROWS_SHIPS_FOR_SALE + 2;
+        previous =
+            static_cast<std::ptrdiff_t>(skip - MAX_ROWS_SHIPS_FOR_SALE + 2);
         if (previous < 2) previous = 0;
       }
-      if (skip + rowCount < shipCount) rowCount -= 1;
+      if (skip + static_cast<std::size_t>(rowCount) < shipCount) rowCount -= 1;
     }
 
     if (shipCount > 0) {
       gui->setColor(gui->colorFromSetting(kGuiShipyardHeadingColor,
-                                          OOColor::greenColor().get())
+                                          oo::Color::greenColor().get())
                         .get(),
                     GUI_ROW_SHIPYARD_LABELS);
       gui->setArray(
@@ -1693,7 +1714,7 @@ void PlayerEntity::setGuiToShipyardScreen(std::size_t skip) {
 
       if (skip > 0) {
         gui->setColor(gui->colorFromSetting(kGuiShipyardScrollColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
                       GUI_ROW_SHIPYARD_START);
         gui->setArray({OO_DESC("gui-back"), " <-- "}, GUI_ROW_SHIPYARD_START);
@@ -1702,10 +1723,10 @@ void PlayerEntity::setGuiToShipyardScreen(std::size_t skip) {
       for (i = 0; i < (shipCount - skip) && static_cast<int>(i) < rowCount;
            i++) {
         const oo::PList& ship_info = shipyard[i + skip];
-        OOCreditsQuantity ship_price =
-            ship_info.get<unsigned long long>("price");  // SHIPYARD_KEY_PRICE
-        const oo::PList* ship =
-            ship_info.get<oo::PList::Dict>("ship");  // SHIPYARD_KEY_SHIP
+        // SHIPYARD_KEY_PRICE
+        oo::CreditsQuantity ship_price = ship_info.get<std::uint64_t>("price");
+        // SHIPYARD_KEY_SHIP
+        const oo::PList* ship = ship_info.get<oo::PList::Dict>("ship");
         std::optional<std::string> shipName =
             ship != nullptr ? OptionalStringForKey(*ship, "display_name")
                             : std::nullopt;
@@ -1713,33 +1734,38 @@ void PlayerEntity::setGuiToShipyardScreen(std::size_t skip) {
           shipName = OptionalStringForKey(*ship, "name");  // KEY_NAME
         gui->setColor(
             gui->colorFromSetting(kGuiShipyardEntryColor, nullptr).get(),
-            startRow + i);
-        gui->setArray(
-            {" " + shipName.value_or("(null)") + " ", OOIntCredits(ship_price)},
-            startRow + i);
-        gui->setKey(OptionalStringForKey(ship_info, "id").value_or(""),
-                    startRow + i);  // SHIPYARD_KEY_ID
+            static_cast<unsigned int>(startRow) + i);
+        gui->setArray({" " + shipName.value_or("(null)") + " ",
+                       oo::IntCredits(ship_price)},
+                      static_cast<unsigned int>(startRow) + i);
+        gui->setKey(
+            OptionalStringForKey(ship_info, "id").value_or(""),
+            static_cast<unsigned int>(startRow) + i);  // SHIPYARD_KEY_ID
       }
       if (i < shipCount - skip) {
         gui->setColor(gui->colorFromSetting(kGuiShipyardScrollColor,
-                                            OOColor::greenColor().get())
+                                            oo::Color::greenColor().get())
                           .get(),
-                      startRow + i);
-        gui->setArray({OO_DESC("gui-more"), " --> "}, startRow + i);
-        gui->setKey(std::format("More:{}", rowCount + skip), startRow + i);
+                      static_cast<unsigned int>(startRow) + i);
+        gui->setArray({OO_DESC("gui-more"), " --> "},
+                      static_cast<unsigned int>(startRow) + i);
+        gui->setKey(
+            std::format("More:{}", static_cast<std::size_t>(rowCount) + skip),
+            static_cast<unsigned int>(startRow) + i);
         i++;
       }
 
       gui->setSelectableRange(NSMakeRange(
-          GUI_ROW_SHIPYARD_START, i + startRow - GUI_ROW_SHIPYARD_START));
+          GUI_ROW_SHIPYARD_START,
+          i + static_cast<unsigned int>(startRow) - GUI_ROW_SHIPYARD_START));
       // ensure that at least one row is selected at all times
       if (shipCount == 1) gui->setFirstSelectableRow();
       showShipyardInfoForSelection();
     } else {
       gui->setText(OO_DESC("shipyard-no-ships-available-for-purchase"),
-                   GUI_ROW_NO_SHIPS, OOGUIAlignment::kCenter);
+                   GUI_ROW_NO_SHIPS, oo::GUIAlignment::kCenter);
       gui->setColor(gui->colorFromSetting(kGuiShipyardNoshipColor,
-                                          OOColor::greenColor().get())
+                                          oo::Color::greenColor().get())
                         .get(),
                     GUI_ROW_NO_SHIPS);
 
@@ -1765,7 +1791,7 @@ void PlayerEntity::setGuiToShipyardScreen(std::size_t skip) {
 void PlayerEntity::showShipyardInfoForSelection() {
   std::size_t i;
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUIRow sel_row = gui->getSelectedRow();
+  oo::GUIRow sel_row = gui->getSelectedRow();
 
   if (sel_row <= 0) return;
 
@@ -1777,30 +1803,32 @@ void PlayerEntity::showShipyardInfoForSelection() {
   row_info[2] = "";
   row_info[3] = "";
   for (i = GUI_ROW_SHIPYARD_INFO_START; i < GUI_ROW_MARKET_CASH - 1; i++) {
-    gui->setText("", i);
+    gui->setText("", static_cast<oo::GUIRow>(i));
     gui->setColor(gui->colorFromSetting(kGuiShipyardDescriptionColor,
-                                        OOColor::greenColor().get())
+                                        oo::Color::greenColor().get())
                       .get(),
-                  i);
+                  static_cast<oo::GUIRow>(i));
   }
   if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
 
   if (!info.isNull()) {
     // the key is a particular ship - show the details
-    const std::optional<std::string> salesPitch = OptionalStringForKey(
-        info, "short_description");  // KEY_SHORT_DESCRIPTION
-    const oo::PList* shipDictNode =
-        info.get<oo::PList::Dict>("ship");  // SHIPYARD_KEY_SHIP
+    // KEY_SHORT_DESCRIPTION
+    const std::optional<std::string> salesPitch =
+        OptionalStringForKey(info, "short_description");
+    // SHIPYARD_KEY_SHIP
+    const oo::PList* shipDictNode = info.get<oo::PList::Dict>("ship");
     const oo::PList shipDict =
         shipDictNode != nullptr ? *shipDictNode : oo::PList();
 
     int cargoRating = shipDict.get<int>("max_cargo");
     int cargo_extra;
     cargo_extra = shipDict.get<int>("extra_cargo", 15);
-    float speedRating = 0.001 * shipDict.get<int>("max_flight_speed");
+    float speedRating =
+        static_cast<float>(0.001 * shipDict.get<int>("max_flight_speed"));
 
-    const oo::PList* shipExtras =
-        info.get<oo::PList::Array>("extras");  // KEY_EQUIPMENT_EXTRAS
+    // KEY_EQUIPMENT_EXTRAS
+    const oo::PList* shipExtras = info.get<oo::PList::Array>("extras");
     for (i = 0; shipExtras != nullptr && i < shipExtras->count(); i++) {
       if (shipExtras->at<std::string>(i) == "EQ_CARGO_BAY") {
         cargoRating += cargo_extra;
@@ -1817,26 +1845,27 @@ void PlayerEntity::showShipyardInfoForSelection() {
     // Show footer first. It'll be overwritten by the sales_pitch if that text
     // is longer than usual.
     showTradeInInformationFooter();
-    i = gui->addLongText(salesPitch, GUI_ROW_SHIPYARD_INFO_START,
-                         OOGUIAlignment::kLeft);
+    i = static_cast<std::size_t>(gui->addLongText(
+        salesPitch, GUI_ROW_SHIPYARD_INFO_START, oo::GUIAlignment::kLeft));
     if (i - 1 >= GUI_ROW_MARKET_CASH - 1) {
       gui->setColor(gui->colorFromSetting(kGuiShipyardDescriptionColor,
-                                          OOColor::greenColor().get())
+                                          oo::Color::greenColor().get())
                         .get(),
-                    i - 1);
+                    static_cast<oo::GUIRow>(i - 1));
       gui->setColor(gui->colorFromSetting(kGuiShipyardDescriptionColor,
-                                          OOColor::greenColor().get())
+                                          oo::Color::greenColor().get())
                         .get(),
                     GUI_ROW_MARKET_CASH - 1);
     }
 
     // now display the ship
-    const std::optional<std::string> shipKey = OptionalStringForKey(
-        info, "shipdata_key");  // SHIPYARD_KEY_SHIPDATA_KEY
+    // SHIPYARD_KEY_SHIPDATA_KEY
+    const std::optional<std::string> shipKey =
+        OptionalStringForKey(info, "shipdata_key");
     if (shipKey) {
       showShipyardModel(
           *shipKey, shipDict,
-          info.get<unsigned short>("personality"));  // SHIPYARD_KEY_PERSONALITY
+          info.get<std::uint16_t>("personality"));  // SHIPYARD_KEY_PERSONALITY
     }
   } else {
     // the key is a particular model of ship which we must expand...
@@ -1850,8 +1879,8 @@ void PlayerEntity::showShipyardInfoForSelection() {
 
 void PlayerEntity::showTradeInInformationFooter() {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOCreditsQuantity tradeIn = tradeInValue();
-  OOCreditsQuantity total = tradeIn + credits;
+  oo::CreditsQuantity tradeIn = tradeInValue();
+  oo::CreditsQuantity total = tradeIn + credits;
   const oo::PList shipType = oo::PList(getDisplayName().value_or(""));
 
   gui->setColor(gui->colorFromSetting(kGuiShipyardTradeinColor, nullptr).get(),
@@ -1874,18 +1903,19 @@ void PlayerEntity::showShipyardModel(const std::string& shipKey,
                                      const oo::PList& shipData,
                                      uint16_t personality) {
   if (dockedStation() == nullptr) return;
-  showShipModelWithKey(shipKey, shipData, personality, 1.2, 0.8, 6.4,
-                       "shipyard");
+  showShipModelWithKey(shipKey, shipData, personality,
+                       static_cast<GLfloat>(1.2), static_cast<GLfloat>(0.8),
+                       static_cast<GLfloat>(6.4), "shipyard");
 }
 
 std::ptrdiff_t PlayerEntity::missingSubEntitiesAdjustment() {
   // each missing subentity depreciates the ship by 5%, up to a maximum of 35%
   // depreciation.
   std::size_t percent = 5 * (maxShipSubEntities() - shipSubEntities().size());
-  return (percent > 35 ? 35 : percent);
+  return (percent > 35 ? 35 : static_cast<std::ptrdiff_t>(percent));
 }
 
-OOCreditsQuantity PlayerEntity::tradeInValue() {
+oo::CreditsQuantity PlayerEntity::tradeInValue() {
   // returns down to ship_trade_in_factor% of the full credit value of your ship
 
   /*	FIXME: the trade-in value can be more than the sale value, and
@@ -1898,24 +1928,28 @@ OOCreditsQuantity PlayerEntity::tradeInValue() {
           for-sale ships.
           -- Ahruman 20070707, fix applied 20070708
   */
-  unsigned long long value =
+  std::uint64_t value =
       (UNIVERSE != nullptr ? UNIVERSE->tradeInValueForCommanderDictionary(
                                  commanderDataDictionary())
                            : 0);
-  value -=
-      value * 0.006 *
-      missingSubEntitiesAdjustment();  // TODO: 0.006 might need rethinking.
-  const unsigned long long rounded =
-      ((value * 75 * ship_trade_in_factor) + 5000) /
-      10000;  // Multiply by two percentages, divide by 100*100. The +5000 is to
-              // get normal rounding.
-  value = cunningFee(rounded, 0.005);
+  // TODO: 0.006 might need rethinking.
+  value = static_cast<std::uint64_t>(
+      static_cast<double>(value) -
+      static_cast<double>(value) * 0.006 *
+          static_cast<double>(missingSubEntitiesAdjustment()));
+  // Multiply by two percentages, divide by 100*100. The +5000 is to get normal
+  // rounding.
+  const std::uint64_t rounded =
+      ((value * 75 * static_cast<std::uint64_t>(ship_trade_in_factor)) + 5000) /
+      10000;
+  value = static_cast<std::uint64_t>(
+      cunningFee(static_cast<double>(rounded), 0.005));
   return value * 10;
 }
 
 bool PlayerEntity::buySelectedShip() {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUIRow selectedRow = gui->getSelectedRow();
+  oo::GUIRow selectedRow = gui->getSelectedRow();
 
   if (selectedRow <= 0) return false;
 
@@ -1927,7 +1961,7 @@ bool PlayerEntity::buySelectedShip() {
         keyParts.size() > 1 ? oo::str::longLongValue(keyParts[1]) : 0;
     if (fromShip < 0) fromShip = 0;
 
-    setGuiToShipyardScreen(fromShip);
+    setGuiToShipyardScreen(static_cast<std::size_t>(fromShip));
     if (UNIVERSE->getGui()->getSelectedRow() < 0) {
       UNIVERSE->getGui()->setSelectedRow(GUI_ROW_SHIPYARD_START);
     }
@@ -1942,11 +1976,11 @@ bool PlayerEntity::buySelectedShip() {
     row_info[3] = "";
     std::size_t i;
     for (i = GUI_ROW_SHIPYARD_INFO_START; i < GUI_ROW_MARKET_CASH - 1; i++) {
-      gui->setText("", i);
+      gui->setText("", static_cast<oo::GUIRow>(i));
       gui->setColor(gui->colorFromSetting(kGuiShipyardDescriptionColor,
-                                          OOColor::greenColor().get())
+                                          oo::Color::greenColor().get())
                         .get(),
-                    i);
+                    static_cast<oo::GUIRow>(i));
     }
     gui->setArray(row_info, GUI_ROW_SHIPYARD_LABELS);
     if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
@@ -1955,21 +1989,23 @@ bool PlayerEntity::buySelectedShip() {
 
   // first check you can afford it!
   const oo::PList shipInfo = CurrentShipyardEntry(key);
-  OOCreditsQuantity price =
-      shipInfo.get<unsigned long long>("price");  // SHIPYARD_KEY_PRICE
-  OOCreditsQuantity tradeIn = tradeInValue();
+  // SHIPYARD_KEY_PRICE
+  oo::CreditsQuantity price = shipInfo.get<std::uint64_t>("price");
+  oo::CreditsQuantity tradeIn = tradeInValue();
 
   if (credits + tradeIn < price * 10) return false;  // you can't afford it!
 
   // from this point, the player is committed to buying - raise a pre-buy script
   // event
-  const std::optional<std::string> shipDataKey = OptionalStringForKey(
-      shipInfo, "shipdata_key");  // SHIPYARD_KEY_SHIPDATA_KEY
+  // SHIPYARD_KEY_SHIPDATA_KEY
+  const std::optional<std::string> shipDataKey =
+      OptionalStringForKey(shipInfo, "shipdata_key");
   std::vector<oo::PList>* dockedShipyard =
       (dockedStation() != nullptr
            ? dockedStation()->getLocalShipyard()
            : static_cast<std::vector<oo::PList>*>(nullptr));
-  const std::size_t boughtIndex = selectedRow - GUI_ROW_SHIPYARD_START;
+  const std::size_t boughtIndex =
+      static_cast<const std::size_t>(selectedRow - GUI_ROW_SHIPYARD_START);
   oo::PList::Array buyArguments;
   for (const oo::PList& argument :
        {shipDataKey ? oo::PList(*shipDataKey) : oo::PList(),
@@ -1998,16 +2034,16 @@ bool PlayerEntity::buySelectedShip() {
   // pay over the mazoolah
   credits -= 10 * price - tradeIn;
 
-  const oo::PList* shipDictNode =
-      shipInfo.get<oo::PList::Dict>("ship");  // SHIPYARD_KEY_SHIP
+  // SHIPYARD_KEY_SHIP
+  const oo::PList* shipDictNode = shipInfo.get<oo::PList::Dict>("ship");
   newShipCommonSetup(shipDataKey.value_or(""), shipInfo,
                      shipDictNode != nullptr ? *shipDictNode : oo::PList());
 
   // this ship has a clean record
   legalStatusValue = 0;
 
-  const oo::PList* extras =
-      shipInfo.get<oo::PList::Array>("extras");  // KEY_EQUIPMENT_EXTRAS
+  // KEY_EQUIPMENT_EXTRAS
+  const oo::PList* extras = shipInfo.get<oo::PList::Array>("extras");
   for (std::size_t i = 0; extras != nullptr && i < extras->count(); i++) {
     const std::optional<std::string> eq_key = OptionalStringAt(*extras, i);
     if (eq_key == "EQ_PASSENGER_BERTH") {
@@ -2020,12 +2056,13 @@ bool PlayerEntity::buySelectedShip() {
   }
 
   // add bought ship to shipyard_record
+  // SHIPYARD_KEY_ID
   const std::optional<std::string> shipID =
-      OptionalStringForKey(shipInfo, "id");  // SHIPYARD_KEY_ID
+      OptionalStringForKey(shipInfo, "id");
   if (shipID) {
     const std::optional<std::string> dataKey = this->shipDataKey();
-    shipyard_record[*shipID] =
-        dataKey ? oo::PList(*dataKey) : oo::PList();  // (a nil key raised)
+    // (a nil key raised)
+    shipyard_record[*shipID] = dataKey ? oo::PList(*dataKey) : oo::PList();
   }
 
   // remove the ship from the localShipyard
@@ -2040,9 +2077,9 @@ bool PlayerEntity::buySelectedShip() {
   if (!setCommanderDataFromDictionary(commanderDataDictionary()))
     return false;  // gather up all the info
 
-  setStatus(OOEntityStatus::kDocked);
-  setEntityPersonalityInt(
-      shipInfo.get<unsigned short>("personality"));  // SHIPYARD_KEY_PERSONALITY
+  setStatus(oo::EntityStatus::kDocked);
+  // SHIPYARD_KEY_PERSONALITY
+  setEntityPersonalityInt(shipInfo.get<std::uint16_t>("personality"));
 
   // adjust the clock forward by an hour
   ship_clock_adjust += 3600.0;
@@ -2059,10 +2096,10 @@ bool PlayerEntity::buySelectedShip() {
 
 bool PlayerEntity::replaceShipWithNamedShip(const std::string& shipKey) {
   const oo::PList ship_info =
-      OOShipRegistry::sharedRegistry()->shipyardInfoForKey(shipKey);
+      oo::ShipRegistry::sharedRegistry()->shipyardInfoForKey(shipKey);
 
   const oo::PList ship_base_dict =
-      OOShipRegistry::sharedRegistry()->shipInfoForKey(shipKey);
+      oo::ShipRegistry::sharedRegistry()->shipInfoForKey(shipKey);
 
   if (ship_info.isNull() || ship_base_dict.isNull()) {
     return false;
@@ -2079,8 +2116,9 @@ bool PlayerEntity::replaceShipWithNamedShip(const std::string& shipKey) {
     return false;  // gather up all the info
 
   // refill from ship_info
-  const oo::PList* standardEquipment = ship_info.get<oo::PList::Dict>(
-      "standard_equipment");  // KEY_STANDARD_EQUIPMENT
+  // KEY_STANDARD_EQUIPMENT
+  const oo::PList* standardEquipment =
+      ship_info.get<oo::PList::Dict>("standard_equipment");
   const oo::PList* extrasNode =
       standardEquipment != nullptr
           ? standardEquipment->get<oo::PList::Array>("extras")
@@ -2097,8 +2135,8 @@ bool PlayerEntity::replaceShipWithNamedShip(const std::string& shipKey) {
     }
   }
 
-  setEntityPersonalityInt(ship_info.get<unsigned short>(
-      "personality"));  // SHIPYARD_KEY_PERSONALITY
+  // SHIPYARD_KEY_PERSONALITY
+  setEntityPersonalityInt(ship_info.get<std::uint16_t>("personality"));
 
   return true;
 }
@@ -2129,40 +2167,45 @@ void PlayerEntity::newShipCommonSetup(const std::string& shipKey,
   setFuel(fuelCapacity());
 
   // get forward_weapon aft_weapon port_weapon starboard_weapon from ship_info
+  // KEY_WEAPON_FACINGS
   int base_facings =
-      shipDict.get<unsigned int>("weapon_facings", 15);  // KEY_WEAPON_FACINGS
-  int available_facings =
-      ship_info.get<unsigned int>("weapon_facings", base_facings);
+      static_cast<int>(shipDict.get<unsigned int>("weapon_facings", 15));
+  int available_facings = static_cast<int>(ship_info.get<unsigned int>(
+      "weapon_facings", static_cast<unsigned int>(base_facings)));
 
   // not retained - weapon types are references to the objects in
   // OOEquipmentType's cache
-  if (OOWeaponFacingIsIn(available_facings, OOWeaponFacing::kAft))
-    aft_weapon_type = OOWeaponTypeFromEquipmentIdentifierSloppy(
+  if (oo::WeaponFacingIsIn(static_cast<unsigned int>(available_facings),
+                           oo::WeaponFacing::kAft))
+    aft_weapon_type = oo::WeaponTypeFromEquipmentIdentifierSloppy(
         OptionalStringForKey(shipDict, "aft_weapon_type").value_or(""));
   else
     aft_weapon_type =
-        OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
+        oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
 
-  if (OOWeaponFacingIsIn(available_facings, OOWeaponFacing::kPort))
-    port_weapon_type = OOWeaponTypeFromEquipmentIdentifierSloppy(
+  if (oo::WeaponFacingIsIn(static_cast<unsigned int>(available_facings),
+                           oo::WeaponFacing::kPort))
+    port_weapon_type = oo::WeaponTypeFromEquipmentIdentifierSloppy(
         OptionalStringForKey(shipDict, "port_weapon_type").value_or(""));
   else
     port_weapon_type =
-        OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
+        oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
 
-  if (OOWeaponFacingIsIn(available_facings, OOWeaponFacing::kStarboard))
-    starboard_weapon_type = OOWeaponTypeFromEquipmentIdentifierSloppy(
+  if (oo::WeaponFacingIsIn(static_cast<unsigned int>(available_facings),
+                           oo::WeaponFacing::kStarboard))
+    starboard_weapon_type = oo::WeaponTypeFromEquipmentIdentifierSloppy(
         OptionalStringForKey(shipDict, "starboard_weapon_type").value_or(""));
   else
     starboard_weapon_type =
-        OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
+        oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
 
-  if (OOWeaponFacingIsIn(available_facings, OOWeaponFacing::kForward))
-    forward_weapon_type = OOWeaponTypeFromEquipmentIdentifierSloppy(
+  if (oo::WeaponFacingIsIn(static_cast<unsigned int>(available_facings),
+                           oo::WeaponFacing::kForward))
+    forward_weapon_type = oo::WeaponTypeFromEquipmentIdentifierSloppy(
         OptionalStringForKey(shipDict, "forward_weapon_type").value_or(""));
   else
     forward_weapon_type =
-        OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
+        oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_NONE");
 
   // new ships start with weapons online
   weapons_online = 1;
@@ -2189,8 +2232,8 @@ void PlayerEntity::newShipCommonSetup(const std::string& shipKey,
   std::set<std::string> portable_equipment;
 
   for (const std::string& eq_desc : equipmentKeys()) {
-    ::OOEquipmentType* item =
-        OOEquipmentType::equipmentTypeWithIdentifier(eq_desc).get();
+    ::oo::EquipmentType* item =
+        oo::EquipmentType::equipmentTypeWithIdentifier(eq_desc).get();
     if ((item != nullptr ? item->isPortableBetweenShips() : false))
       portable_equipment.insert(eq_desc);
   }
@@ -2215,7 +2258,7 @@ void PlayerEntity::newShipCommonSetup(const std::string& shipKey,
   // new ship, so lose some memory of actions
   // new ship, so lose some memory of player actions
   if (ship_kills >= 6400) {
-    clearRolesFromPlayer(0.1);
+    clearRolesFromPlayer(static_cast<float>(0.1));
   } else if (ship_kills >= 2560) {
     clearRolesFromPlayer(0.25);
   } else {

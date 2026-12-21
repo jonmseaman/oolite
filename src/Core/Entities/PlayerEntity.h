@@ -32,50 +32,55 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "CommodityMarket.h"
+#include "Foundation.h"
 #include "GuiDisplayGen.h"
-#include "OOCommodityMarket.h"
-#include "OOFoundation.h"
+#include "LaserShotEntity.h"
 #include "OOJSPropID.h"
-#include "OOLaserShotEntity.h"
-#include "OOTrumble.h"
-#include "OOTypes.h"
 #include "ShipEntity.h"
+#include "Trumble.h"
+#include "Types.h"
 #include "WormholeEntity.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
-#include "oofnd/objc/OOAssert.h"
+#include "oofnd/objc/Assert.h"
 
 class MyOpenGLView;
 class ShipEntity;
 class GuiDisplayGen;
 #include "HeadUpDisplay.h"  // the player keeps its HUD (std::shared_ptr)
-class OOSound;
-class OOSoundSource;
-class OOTexture;
+
+namespace oo {
+
+class Sound;
+class SoundSource;
+
+}  // namespace oo
+
+namespace oo {
+
+class Texture;
+
+}  // namespace oo
+
 #include "OOJSGuiScreenKeyDefinition.h"  // extraGuiScreenKeys keeps it (std::shared_ptr)
 #include "OOScript.h"      // std::shared_ptr<OOScript> members and results
 class StickProfileScreen;  // PlayerEntityStickProfile.h
 
 #define ALLOW_CUSTOM_VIEWS_WHILE_PAUSED 1
-#define SCRIPT_TIMER_INTERVAL 10.0
+inline constexpr double SCRIPT_TIMER_INTERVAL = 10.0;
 
 #ifndef OO_VARIABLE_TORUS_SPEED
 #define OO_VARIABLE_TORUS_SPEED 1
@@ -83,36 +88,42 @@ class StickProfileScreen;  // PlayerEntityStickProfile.h
 
 #define GUI_ROW_INIT(GUI) /*int n_rows = [(GUI) rows]*/
 
-#define CUSTOM_VIEW_MAX_ZOOM_IN 1.5
-#define CUSTOM_VIEW_MAX_ZOOM_OUT 25
+inline constexpr double CUSTOM_VIEW_MAX_ZOOM_IN = 1.5;
+inline constexpr int CUSTOM_VIEW_MAX_ZOOM_OUT = 25;
 
 // OOGUIScreenID, OOGalacticHyperspaceBehaviour and their defaults (plain
 // header).
-#include "OOEntityEnums.h"
-#include "OOEnumFlags.h"
+#include "EntityEnums.h"
+#include "EnumFlags.h"
 
-enum class OOPrimedEquipmentMode : int { kActivated, kMode };
+namespace oo {
 
-enum class OOSpeechSettings : std::int32_t { kOff = 0, kComms = 1, kAll = 2 };
+enum class PrimedEquipmentMode : int { kActivated, kMode };
+
+enum class SpeechSettings : std::int32_t { kOff = 0, kComms = 1, kAll = 2 };
+
+}  // namespace oo
+
 // The numbers the saved game's speech_on sees.
-static_assert(oo::ToUnderlying(OOSpeechSettings::kOff) == 0);
-static_assert(oo::ToUnderlying(OOSpeechSettings::kComms) == 1);
-static_assert(oo::ToUnderlying(OOSpeechSettings::kAll) == 2);
+static_assert(oo::ToUnderlying(oo::SpeechSettings::kOff) == 0);
+static_assert(oo::ToUnderlying(oo::SpeechSettings::kComms) == 1);
+static_assert(oo::ToUnderlying(oo::SpeechSettings::kAll) == 2);
 
 // When fully zoomed in, chart shows area of galaxy that's 64x64 galaxy units.
 #define CHART_WIDTH_AT_MAX_ZOOM 64.0
-#define CHART_HEIGHT_AT_MAX_ZOOM 64.0
+inline constexpr double CHART_HEIGHT_AT_MAX_ZOOM = 64.0;
 // Galaxy width / width of chart area at max zoom
-#define CHART_MAX_ZOOM (256.0 / CHART_WIDTH_AT_MAX_ZOOM)
+inline constexpr auto CHART_MAX_ZOOM = (256.0 / CHART_WIDTH_AT_MAX_ZOOM);
 // start scrolling when cursor is this number of units away from centre
-#define CHART_SCROLL_AT_X 25.0
-#define CHART_SCROLL_AT_Y 31.0
-#define CHART_CLIP_BORDER 10.0
-#define CHART_SCREEN_VERTICAL_CENTRE (10 * MAIN_GUI_ROW_HEIGHT)
-#define CHART_SCREEN_VERTICAL_CENTRE_COMPACT (7 * MAIN_GUI_ROW_HEIGHT)
-#define CHART_ZOOM_SPEED_FACTOR 1.05
+inline constexpr double CHART_SCROLL_AT_X = 25.0;
+inline constexpr double CHART_SCROLL_AT_Y = 31.0;
+inline constexpr double CHART_CLIP_BORDER = 10.0;
+inline constexpr auto CHART_SCREEN_VERTICAL_CENTRE = (10 * MAIN_GUI_ROW_HEIGHT);
+inline constexpr auto CHART_SCREEN_VERTICAL_CENTRE_COMPACT =
+    (7 * MAIN_GUI_ROW_HEIGHT);
+inline constexpr double CHART_ZOOM_SPEED_FACTOR = 1.05;
 
-#define CHART_ZOOM_SHOW_LABELS 2.0
+inline constexpr double CHART_ZOOM_SHOW_LABELS = 2.0;
 
 // OO_RESOLUTION_OPTION: true if full screen resolution can be changed.
 #define OO_RESOLUTION_OPTION 1
@@ -124,8 +135,9 @@ inline constexpr std::string_view CUSTOMEQUIP_KEYACTIVATE = "keyActivate";
 inline constexpr std::string_view CUSTOMEQUIP_KEYMODE = "keyMode";
 inline constexpr std::string_view CUSTOMEQUIP_BUTTONACTIVATE = "buttonActivate";
 inline constexpr std::string_view CUSTOMEQUIP_BUTTONMODE = "buttonMode";
+// preferences key (oo::Defaults)
 inline constexpr std::string_view KEYCONFIG_CUSTOMEQUIP =
-    "CustomEquipActivation";  // preferences key (oo::Defaults)
+    "CustomEquipActivation";
 
 // The rows of the options screen and the game options screen, each one more
 // than the row before it; the screens place them with OOGUIOptionsRow() and
@@ -177,17 +189,24 @@ inline constexpr int GUI_ROW_PLANET_FINDER = 20;
 
 // The row the first item of a list of endOfList rows goes on: the list
 // centred in the GUI's rows.
-constexpr int OOGUIFirstRow(int endOfList) {
+namespace oo {
+
+constexpr int GUIFirstRow(int endOfList) {
   return (GUI_DEFAULT_ROWS - endOfList) / 2;
 }
+
 // The row an item of such a list goes on (the menu is moved up four rows).
-constexpr int OOGUIListRow(int endOfList, int item) {
-  return OOGUIFirstRow(endOfList) - 4 + item;
+constexpr int GUIListRow(int endOfList, int item) {
+  return GUIFirstRow(endOfList) - 4 + item;
 }
-constexpr int OOGUIOptionsRow(int item) {
-  return OOGUIListRow(GUI_ROW_OPTIONS_END_OF_LIST, item);
+
+constexpr int GUIOptionsRow(int item) {
+  return GUIListRow(GUI_ROW_OPTIONS_END_OF_LIST, item);
 }
-static_assert(OOGUIFirstRow(GUI_ROW_OPTIONS_END_OF_LIST) >= 0,
+
+}  // namespace oo
+
+static_assert(oo::GUIFirstRow(GUI_ROW_OPTIONS_END_OF_LIST) >= 0,
               "Too many items in OPTIONS list!");
 
 inline constexpr int GUI_ROW_GAMEOPTIONS_AUTOSAVE = 0;
@@ -242,35 +261,46 @@ inline constexpr int GUI_ROW_GAMEOPTIONS_SPACER3 =
 inline constexpr int GUI_ROW_GAMEOPTIONS_BACK = GUI_ROW_GAMEOPTIONS_SPACER3 + 1;
 inline constexpr int GUI_ROW_GAMEOPTIONS_END_OF_LIST =
     GUI_ROW_GAMEOPTIONS_BACK + 1;
-static_assert(OOGUIFirstRow(GUI_ROW_GAMEOPTIONS_END_OF_LIST) >= 0,
+static_assert(oo::GUIFirstRow(GUI_ROW_GAMEOPTIONS_END_OF_LIST) >= 0,
               "Too many items in GAMEOPTIONS list!");
 
-constexpr int OOGUIGameOptionsRow(int item) {
-  return OOGUIListRow(GUI_ROW_GAMEOPTIONS_END_OF_LIST, item);
+namespace oo {
+
+constexpr int GUIGameOptionsRow(int item) {
+  return GUIListRow(GUI_ROW_GAMEOPTIONS_END_OF_LIST, item);
 }
+
+}  // namespace oo
 
 inline constexpr int GUI_ROW_GAMEOPTIONS_HDRPAPERWHITE =
     GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS;
 inline constexpr int GUI_ROW_GAMEOPTIONS_HDRMAXBRIGHTNESS =
     GUI_ROW_GAMEOPTIONS_DETAIL;
 
-enum class OOFuelScoopStatus : std::int32_t {
+namespace oo {
+
+enum class FuelScoopStatus : std::int32_t {
   // Exposed to shaders.
   kNotInstalled = 0,
   kFullHold,
   kOkay,
   kActive
 };
+
+}  // namespace oo
+
 // The numbers the shader binding sees.
-static_assert(oo::ToUnderlying(OOFuelScoopStatus::kNotInstalled) == 0);
-static_assert(oo::ToUnderlying(OOFuelScoopStatus::kFullHold) == 1);
-static_assert(oo::ToUnderlying(OOFuelScoopStatus::kOkay) == 2);
-static_assert(oo::ToUnderlying(OOFuelScoopStatus::kActive) == 3);
+static_assert(oo::ToUnderlying(oo::FuelScoopStatus::kNotInstalled) == 0);
+static_assert(oo::ToUnderlying(oo::FuelScoopStatus::kFullHold) == 1);
+static_assert(oo::ToUnderlying(oo::FuelScoopStatus::kOkay) == 2);
+static_assert(oo::ToUnderlying(oo::FuelScoopStatus::kActive) == 3);
 
 // The bits of PlayerEntity's alert flags, which the player keeps as a number
 // (getAlertFlags(), the by-name "alertFlags"). kYellowLimit is not a bit: flags
 // above it are condition red.
-enum class OOAlertFlags : std::uint16_t {
+namespace oo {
+
+enum class AlertFlags : std::uint16_t {
   kNone = 0,
   kDocked = 0x010,
   kMassLock = 0x020,
@@ -280,47 +310,62 @@ enum class OOAlertFlags : std::uint16_t {
   kEnergy = 0x100,
   kHostiles = 0x200
 };
-constexpr std::true_type OOEnableFlagOperators(OOAlertFlags);
+
+constexpr std::true_type OOEnableFlagOperators(AlertFlags);
+
+}  // namespace oo
 
 // The numbers a by-name "alertFlags" call answers.
-static_assert(oo::ToUnderlying(OOAlertFlags::kDocked) == 0x010);
-static_assert(oo::ToUnderlying(OOAlertFlags::kMassLock) == 0x020);
-static_assert(oo::ToUnderlying(OOAlertFlags::kYellowLimit) == 0x03f);
-static_assert(oo::ToUnderlying(OOAlertFlags::kTemp) == 0x040);
-static_assert(oo::ToUnderlying(OOAlertFlags::kAlt) == 0x080);
-static_assert(oo::ToUnderlying(OOAlertFlags::kEnergy) == 0x100);
-static_assert(oo::ToUnderlying(OOAlertFlags::kHostiles) == 0x200);
+static_assert(oo::ToUnderlying(oo::AlertFlags::kDocked) == 0x010);
+static_assert(oo::ToUnderlying(oo::AlertFlags::kMassLock) == 0x020);
+static_assert(oo::ToUnderlying(oo::AlertFlags::kYellowLimit) == 0x03f);
+static_assert(oo::ToUnderlying(oo::AlertFlags::kTemp) == 0x040);
+static_assert(oo::ToUnderlying(oo::AlertFlags::kAlt) == 0x080);
+static_assert(oo::ToUnderlying(oo::AlertFlags::kEnergy) == 0x100);
+static_assert(oo::ToUnderlying(oo::AlertFlags::kHostiles) == 0x200);
 
-inline bool OOAlertFlagIsOn(int flags, OOAlertFlags flag) noexcept {
+namespace oo {
+
+inline bool AlertFlagIsOn(int flags, AlertFlags flag) noexcept {
   return (flags & oo::ToUnderlying(flag)) != 0;
 }
 
-enum class OOMissileStatus : std::int32_t {
+enum class MissileStatus : std::int32_t {
   // Exposed to shaders.
   kSafe,
   kArmed,
   kTargetLocked
 };
-// The numbers the shader binding sees.
-static_assert(oo::ToUnderlying(OOMissileStatus::kSafe) == 0);
-static_assert(oo::ToUnderlying(OOMissileStatus::kArmed) == 1);
-static_assert(oo::ToUnderlying(OOMissileStatus::kTargetLocked) == 2);
 
-enum class OOPlayerFleeingStatus : std::int32_t {
+}  // namespace oo
+
+// The numbers the shader binding sees.
+static_assert(oo::ToUnderlying(oo::MissileStatus::kSafe) == 0);
+static_assert(oo::ToUnderlying(oo::MissileStatus::kArmed) == 1);
+static_assert(oo::ToUnderlying(oo::MissileStatus::kTargetLocked) == 2);
+
+namespace oo {
+
+enum class PlayerFleeingStatus : std::int32_t {
   kUnlikely = -1,
   kNone = 0,
   kMaybe = 1,
   kCargo = 2,
   kLikely = 3
 };
-// The numbers JS sees.
-static_assert(oo::ToUnderlying(OOPlayerFleeingStatus::kUnlikely) == -1);
-static_assert(oo::ToUnderlying(OOPlayerFleeingStatus::kNone) == 0);
-static_assert(oo::ToUnderlying(OOPlayerFleeingStatus::kMaybe) == 1);
-static_assert(oo::ToUnderlying(OOPlayerFleeingStatus::kCargo) == 2);
-static_assert(oo::ToUnderlying(OOPlayerFleeingStatus::kLikely) == 3);
 
-enum class OOMarketFilterMode : std::int32_t {
+}  // namespace oo
+
+// The numbers JS sees.
+static_assert(oo::ToUnderlying(oo::PlayerFleeingStatus::kUnlikely) == -1);
+static_assert(oo::ToUnderlying(oo::PlayerFleeingStatus::kNone) == 0);
+static_assert(oo::ToUnderlying(oo::PlayerFleeingStatus::kMaybe) == 1);
+static_assert(oo::ToUnderlying(oo::PlayerFleeingStatus::kCargo) == 2);
+static_assert(oo::ToUnderlying(oo::PlayerFleeingStatus::kLikely) == 3);
+
+namespace oo {
+
+enum class MarketFilterMode : std::int32_t {
   kOff = 0,
   kTrade = 1,
   kHold = 2,
@@ -329,15 +374,20 @@ enum class OOMarketFilterMode : std::int32_t {
   kRestricted = 5  // import or export
 };
 // The number of modes (the description keys oolite-market-filter-0 to -5).
-inline constexpr std::size_t kOOMarketFilterModeCount = 6;
-static_assert(oo::ToUnderlying(OOMarketFilterMode::kOff) == 0);
-static_assert(oo::ToUnderlying(OOMarketFilterMode::kTrade) == 1);
-static_assert(oo::ToUnderlying(OOMarketFilterMode::kHold) == 2);
-static_assert(oo::ToUnderlying(OOMarketFilterMode::kStock) == 3);
-static_assert(oo::ToUnderlying(OOMarketFilterMode::kLegal) == 4);
-static_assert(oo::ToUnderlying(OOMarketFilterMode::kRestricted) == 5);
+inline constexpr std::size_t kMarketFilterModeCount = 6;
 
-enum class OOMarketSorterMode : std::int32_t {
+}  // namespace oo
+
+static_assert(oo::ToUnderlying(oo::MarketFilterMode::kOff) == 0);
+static_assert(oo::ToUnderlying(oo::MarketFilterMode::kTrade) == 1);
+static_assert(oo::ToUnderlying(oo::MarketFilterMode::kHold) == 2);
+static_assert(oo::ToUnderlying(oo::MarketFilterMode::kStock) == 3);
+static_assert(oo::ToUnderlying(oo::MarketFilterMode::kLegal) == 4);
+static_assert(oo::ToUnderlying(oo::MarketFilterMode::kRestricted) == 5);
+
+namespace oo {
+
+enum class MarketSorterMode : std::int32_t {
   kOff = 0,
   kAlpha = 1,
   kPrice = 2,
@@ -346,62 +396,65 @@ enum class OOMarketSorterMode : std::int32_t {
   kUnit = 5
 };
 // The number of modes (the description keys oolite-market-sorter-0 to -5).
-inline constexpr std::size_t kOOMarketSorterModeCount = 6;
-static_assert(oo::ToUnderlying(OOMarketSorterMode::kOff) == 0);
-static_assert(oo::ToUnderlying(OOMarketSorterMode::kAlpha) == 1);
-static_assert(oo::ToUnderlying(OOMarketSorterMode::kPrice) == 2);
-static_assert(oo::ToUnderlying(OOMarketSorterMode::kStock) == 3);
-static_assert(oo::ToUnderlying(OOMarketSorterMode::kHold) == 4);
-static_assert(oo::ToUnderlying(OOMarketSorterMode::kUnit) == 5);
+inline constexpr std::size_t kMarketSorterModeCount = 6;
 
-#define ECM_ENERGY_DRAIN_FACTOR 20.0f
-#define ECM_DURATION 2.5f
+}  // namespace oo
 
-#define ROLL_DAMPING_FACTOR 1.0f
-#define PITCH_DAMPING_FACTOR 1.0f
-#define YAW_DAMPING_FACTOR 1.0f
+static_assert(oo::ToUnderlying(oo::MarketSorterMode::kOff) == 0);
+static_assert(oo::ToUnderlying(oo::MarketSorterMode::kAlpha) == 1);
+static_assert(oo::ToUnderlying(oo::MarketSorterMode::kPrice) == 2);
+static_assert(oo::ToUnderlying(oo::MarketSorterMode::kStock) == 3);
+static_assert(oo::ToUnderlying(oo::MarketSorterMode::kHold) == 4);
+static_assert(oo::ToUnderlying(oo::MarketSorterMode::kUnit) == 5);
 
-#define PLAYER_MAX_WEAPON_TEMP 256.0f
+inline constexpr float ECM_ENERGY_DRAIN_FACTOR = 20.0f;
+inline constexpr float ECM_DURATION = 2.5f;
+
+inline constexpr float ROLL_DAMPING_FACTOR = 1.0f;
+inline constexpr float PITCH_DAMPING_FACTOR = 1.0f;
+inline constexpr float YAW_DAMPING_FACTOR = 1.0f;
+
+inline constexpr float PLAYER_MAX_WEAPON_TEMP = 256.0f;
 #ifdef OO_DUMP_PLANETINFO
 // debugging
-#define PLAYER_MAX_FUEL 7000
+inline constexpr int PLAYER_MAX_FUEL = 7000;
 #else
-#define PLAYER_MAX_FUEL 70
+inline constexpr int PLAYER_MAX_FUEL = 70;
 #endif
-#define PLAYER_MAX_MISSILES 16
-#define PLAYER_STARTING_MAX_MISSILES 4
-#define PLAYER_STARTING_MISSILES 3
-#define PLAYER_DIAL_MAX_ALTITUDE 40000.0
-#define PLAYER_SUPER_ALTITUDE2 10000000000.0
+inline constexpr int PLAYER_MAX_MISSILES = 16;
+inline constexpr int PLAYER_STARTING_MAX_MISSILES = 4;
+inline constexpr int PLAYER_STARTING_MISSILES = 3;
+inline constexpr double PLAYER_DIAL_MAX_ALTITUDE = 40000.0;
+inline constexpr double PLAYER_SUPER_ALTITUDE2 = 10000000000.0;
 
-#define PLAYER_MAX_TRUMBLES 24
+inline constexpr int PLAYER_MAX_TRUMBLES = 24;
 
-#define PLAYER_TARGET_MEMORY_SIZE 16
+inline constexpr int PLAYER_TARGET_MEMORY_SIZE = 16;
 
 #if OO_VARIABLE_TORUS_SPEED
 #define HYPERSPEED_FACTOR \
   (PLAYER != nullptr ? PLAYER->getHyperspeedFactor() : 0.0f)
-#define MIN_HYPERSPEED_FACTOR 32.0
-#define MAX_HYPERSPEED_FACTOR 1024.0
+inline constexpr double MIN_HYPERSPEED_FACTOR = 32.0;
+inline constexpr double MAX_HYPERSPEED_FACTOR = 1024.0;
 #else
-#define HYPERSPEED_FACTOR 32.0
+inline constexpr double HYPERSPEED_FACTOR = 32.0;
 #endif
 
 inline constexpr std::string_view PLAYER_SHIP_DESC = "cobra3-player";
 
-#define ESCAPE_SEQUENCE_TIME 10.0
+inline constexpr double ESCAPE_SEQUENCE_TIME = 10.0;
 
 #define FORWARD_FACING_STRING OO_DESC("forward-facing-string")
 #define AFT_FACING_STRING OO_DESC("aft-facing-string")
 #define PORT_FACING_STRING OO_DESC("port-facing-string")
 #define STARBOARD_FACING_STRING OO_DESC("starboard-facing-string")
 
-#define KEY_REPEAT_INTERVAL 0.20
+inline constexpr double KEY_REPEAT_INTERVAL = 0.20;
 
-#define PLAYER_SHIP_CLOCK_START (2084004 * 86400.0)
+inline constexpr auto PLAYER_SHIP_CLOCK_START = (2084004 * 86400.0);
 // adding or removing a player ship subentity increases or decreases the ship's
 // trade-in factor respectively by this amount
-#define PLAYER_SHIP_SUBENTITY_TRADE_IN_VALUE 3
+inline constexpr int PLAYER_SHIP_SUBENTITY_TRADE_IN_VALUE = 3;
 
 inline constexpr std::string_view CONTRACTS_GOOD_KEY = "contracts_fulfilled";
 inline constexpr std::string_view CONTRACTS_BAD_KEY = "contracts_expired";
@@ -413,21 +466,22 @@ inline constexpr std::string_view PARCEL_GOOD_KEY = "parcels_fulfilled";
 inline constexpr std::string_view PARCEL_BAD_KEY = "parcels_expired";
 inline constexpr std::string_view PARCEL_UNKNOWN_KEY = "parcels_unknown";
 
-#define SCANNER_ZOOM_RATE_UP 2.0
-#define SCANNER_ZOOM_RATE_DOWN -8.0
-#define SCANNER_ECM_FUZZINESS 1.25
+inline constexpr double SCANNER_ZOOM_RATE_UP = 2.0;
+inline constexpr double SCANNER_ZOOM_RATE_DOWN = -8.0;
+inline constexpr double SCANNER_ECM_FUZZINESS = 1.25;
 
-#define PLAYER_INTERNAL_DAMAGE_FACTOR 31
+inline constexpr int PLAYER_INTERNAL_DAMAGE_FACTOR = 31;
 
 inline constexpr std::string_view PLAYER_DOCKING_AI_NAME =
     "oolite-player-AI.plist";
 
-#define MANIFEST_SCREEN_ROW_BACK 1
+inline constexpr int MANIFEST_SCREEN_ROW_BACK = 1;
+// a nil HUD answered NO
 #define MANIFEST_SCREEN_ROW_NEXT                        \
   ((PLAYER != nullptr && PLAYER->getHud() != nullptr && \
     PLAYER->getHud()->isHidden())                       \
        ? 27                                             \
-       : 20)  // a nil HUD answered NO
+       : 20)
 
 inline constexpr std::string_view MISSION_DEST_LEGACY =
     "__oolite_legacy_destinations";
@@ -458,7 +512,7 @@ class PlayerEntity : public ShipEntity {
   void willDealloc();
 
   // Members named for a data member the player keeps.
-  OOAlertCondition alertCondition() override;
+  oo::AlertCondition alertCondition() override;
   int legalStatus() override;
   void suppressTargetLost() override;
   JSClassID jsClassID() override;
@@ -469,43 +523,45 @@ class PlayerEntity : public ShipEntity {
   void setName(const std::optional<std::string>& /*inName*/) override;
   GLfloat baseMass();
   void unloadAllCargoPodsForType(const std::string& type,
-                                 ::OOCommodityMarket* manifest);
+                                 ::oo::CommodityMarket* manifest);
   void unloadCargoPodsForType(const std::string& type,
-                              OOCargoQuantity quantity);
+                              oo::CargoQuantity quantity);
   void unloadCargoPods();
-  void createCargoPodWithType(const std::string& type, OOCargoQuantity amount);
+  void createCargoPodWithType(const std::string& type,
+                              oo::CargoQuantity amount);
   void loadCargoPodsForType(const std::string& type,
-                            ::OOCommodityMarket* manifest);
-  void loadCargoPodsForType(const std::string& type, OOCargoQuantity quantity);
+                            ::oo::CommodityMarket* manifest);
+  void loadCargoPodsForType(const std::string& type,
+                            oo::CargoQuantity quantity);
   void loadCargoPods();
-  ::OOCommodityMarket* getShipCommodityData();
-  OOCreditsQuantity deciCredits();
+  ::oo::CommodityMarket* getShipCommodityData();
+  oo::CreditsQuantity deciCredits();
   int random_factor();
   void setRandom_factor(int rf);
-  virtual OOGalaxyID galaxyNumber();
+  virtual oo::GalaxyID galaxyNumber();
   virtual NSPoint getGalaxy_coordinates();
   void setGalaxyCoordinates(NSPoint newPosition);
   virtual NSPoint getCursor_coordinates();
   NSPoint getChart_centre_coordinates();
-  OOScalar getChart_zoom();
-  OOScalar getCustom_chart_zoom();
-  void setCustomChartZoom(OOScalar zoom);
+  oo::Scalar getChart_zoom();
+  oo::Scalar getCustom_chart_zoom();
+  void setCustomChartZoom(oo::Scalar zoom);
   NSPoint getCustom_chart_centre_coordinates();
   void setCustomChartCentre(NSPoint coords);
   NSPoint adjusted_chart_centre();
-  virtual OORouteType ANAMode();
-  virtual OOSystemID systemID();
-  void setSystemID(OOSystemID sid);
-  virtual OOSystemID previousSystemID();
-  void setPreviousSystemID(OOSystemID sid);
+  virtual oo::RouteType ANAMode();
+  virtual oo::SystemID systemID();
+  void setSystemID(oo::SystemID sid);
+  virtual oo::SystemID previousSystemID();
+  void setPreviousSystemID(oo::SystemID sid);
 
   // target, next-hop and info systems, the wormhole, the commander data
   // dictionary (save).
-  virtual OOSystemID targetSystemID();
-  virtual void setTargetSystemID(OOSystemID sid);
-  virtual OOSystemID nextHopTargetSystemID();
-  virtual OOSystemID infoSystemID();
-  virtual void setInfoSystemID(OOSystemID sid, bool moveChart);
+  virtual oo::SystemID targetSystemID();
+  virtual void setTargetSystemID(oo::SystemID sid);
+  virtual oo::SystemID nextHopTargetSystemID();
+  virtual oo::SystemID infoSystemID();
+  virtual void setInfoSystemID(oo::SystemID sid, bool moveChart);
   void nextInfoSystem();
   void previousInfoSystem();
   void homeInfoSystem();
@@ -531,11 +587,11 @@ class PlayerEntity : public ShipEntity {
   bool canCollide() override;
 
   // sun glare, the atmosphere, update:.
-  OOComparisonResult compareZeroDistance(Entity* /*otherEntity*/) override;
+  oo::ComparisonResult compareZeroDistance(Entity* /*otherEntity*/) override;
   bool validForAddToUniverse() override;
   GLfloat lookingAtSunWithThresholdAngleCos(GLfloat thresholdAngleCos) override;
   GLfloat insideAtmosphereFraction();
-  void update(OOTimeDelta delta_t) override;
+  void update(oo::TimeDelta delta_t) override;
 
   // the bookkeeping tick (doBookkeeping:), movement flags.
   void doBookkeeping(double delta_t);
@@ -547,13 +603,13 @@ class PlayerEntity : public ShipEntity {
   void setMaxFlightPitch(GLfloat newValue) override;
   void setMaxFlightRoll(GLfloat newValue) override;
   void setMaxFlightYaw(GLfloat newValue) override;
-  bool checkEntityForMassLock(Entity* ent, OOScanClass theirClass);
+  bool checkEntityForMassLock(Entity* ent, oo::ScanClass theirClass);
   void updateAlertCondition();
-  void updateFuelScoops(OOTimeDelta delta_t);
-  void updateClocks(OOTimeDelta delta_t);
+  void updateFuelScoops(oo::TimeDelta delta_t);
+  void updateClocks(oo::TimeDelta delta_t);
   void checkScriptsIfAppropriate();
-  void updateTrumbles(OOTimeDelta delta_t);
-  void performAutopilotUpdates(OOTimeDelta delta_t);
+  void updateTrumbles(oo::TimeDelta delta_t);
+  void performAutopilotUpdates(oo::TimeDelta delta_t);
   void performDockingRequest(::StationEntity* stationForDocking);
   virtual void requestDockingClearance(::StationEntity* stationForDocking);
   virtual void cancelDockingRequest(::StationEntity* stationForDocking);
@@ -568,12 +624,12 @@ class PlayerEntity : public ShipEntity {
 #endif
   virtual bool injectorsEngaged();
   virtual bool hyperspeedEngaged();
-  void performInFlightUpdates(OOTimeDelta delta_t);
-  void performWitchspaceCountdownUpdates(OOTimeDelta delta_t);
-  void performWitchspaceExitUpdates(OOTimeDelta delta_t);
-  void performLaunchingUpdates(OOTimeDelta delta_t);
-  void performDockingUpdates(OOTimeDelta /*delta_t*/);
-  void performDeadUpdates(OOTimeDelta /*delta_t*/);
+  void performInFlightUpdates(oo::TimeDelta delta_t);
+  void performWitchspaceCountdownUpdates(oo::TimeDelta delta_t);
+  void performWitchspaceExitUpdates(oo::TimeDelta delta_t);
+  void performLaunchingUpdates(oo::TimeDelta delta_t);
+  void performDockingUpdates(oo::TimeDelta /*delta_t*/);
+  void performDeadUpdates(oo::TimeDelta /*delta_t*/);
   void gameOverFadeToBW();
   bool isValidTarget(Entity* target) override;
   void showGameOver();
@@ -587,12 +643,12 @@ class PlayerEntity : public ShipEntity {
   // station, the HUD and its custom dials, shield levels.
   void orientationChanged() override;
   void applyAttitudeChanges(double delta_t) override;
-  using ShipEntity::applyRoll;  // the yaw overload, which the player does not
-                                // override
+  // the yaw overload, which the player does not override
+  using ShipEntity::applyRoll;
   void applyRoll(GLfloat roll1, GLfloat climb1) override;
   void applyYaw(GLfloat yaw);
-  OOMatrix drawRotationMatrix() override;
-  OOMatrix drawTransformationMatrix() override;
+  oo::Matrix drawRotationMatrix() override;
+  oo::Matrix drawTransformationMatrix() override;
   Quaternion normalOrientation() override;
   void setNormalOrientation(Quaternion quat) override;
   void moveForward(double amount) override;
@@ -620,7 +676,7 @@ class PlayerEntity : public ShipEntity {
   virtual bool switchHudTo(const std::string& hudFileName);
   float dialCustomFloat(const std::string& dialKey);
   std::string dialCustomString(const std::string& dialKey);
-  std::shared_ptr<OOColor> dialCustomColor(const std::string& dialKey);
+  std::shared_ptr<oo::Color> dialCustomColor(const std::string& dialKey);
   virtual void setDialCustom(const oo::PList& value,
                              const std::string& dialKey);
   void setShowDemoShips(bool value);
@@ -670,9 +726,9 @@ class PlayerEntity : public ShipEntity {
   std::string dial_fpsinfo();
   std::string dial_objinfo();
   unsigned countMissiles();
-  virtual OOMissileStatus dialMissileStatus();
+  virtual oo::MissileStatus dialMissileStatus();
   bool canScoop(::ShipEntity* other) override;
-  virtual OOFuelScoopStatus dialFuelScoopStatus();
+  virtual oo::FuelScoopStatus dialFuelScoopStatus();
   virtual float fuelLeakRate();
   virtual void setFuelLeakRate(float value);
   std::vector<std::string>* getCommLog();
@@ -685,17 +741,16 @@ class PlayerEntity : public ShipEntity {
   void clearRolesFromPlayer(float chance);
   std::size_t maxPlayerRoles();
   void updateSystemMemory();
-  virtual Entity*
-  getCompassTargetEntity();  // the compass target's C++ entity, null for none
-                             // or once its object has gone
+  // the compass target's C++ entity, null for none or once its object has gone
+  virtual Entity* getCompassTargetEntity();
   void setCompassTargetEntity(Entity* value);
   virtual void validateCompassTarget();
   std::optional<std::string> compassTargetLabel();
 
   // compass mode, missiles and pylons, special cargo, the multi-function
   // displays, alert flags.
-  virtual OOCompassMode getCompassMode();
-  virtual void setCompassMode(OOCompassMode value);
+  virtual oo::CompassMode getCompassMode();
+  virtual void setCompassMode(oo::CompassMode value);
   void setPrevCompassMode();
   virtual void setNextCompassMode();
   virtual std::size_t getActiveMissile();
@@ -722,13 +777,13 @@ class PlayerEntity : public ShipEntity {
   void selectNextMissile();
   void clearAlertFlags();
   int getAlertFlags();
-  void setAlertFlag(OOAlertFlags flag, bool value);
-  OOAlertCondition realAlertCondition() override;
+  void setAlertFlag(oo::AlertFlags flag, bool value);
+  oo::AlertCondition realAlertCondition() override;
 
   // alert condition, AI messages, mounting and firing missiles and mines, the
   // cloak, ECM, energy units, the main weapons.
-  virtual OOAlertCondition getAlertCondition();
-  virtual OOPlayerFleeingStatus fleeingStatus();
+  virtual oo::AlertCondition getAlertCondition();
+  virtual oo::PlayerFleeingStatus fleeingStatus();
   void interpretAIMessage(const std::string& message) override;
   bool mountMissile(::ShipEntity* missile);
   bool mountMissileWithRole(const std::string& role);
@@ -740,22 +795,22 @@ class PlayerEntity : public ShipEntity {
   double scannerFuzziness();
   void noticeECM() override;
   bool fireECM() override;
-  OOEnergyUnitType installedEnergyUnitType();
-  OOEnergyUnitType energyUnitType();
+  oo::EnergyUnitType installedEnergyUnitType();
+  oo::EnergyUnitType energyUnitType();
   void currentWeaponStats();
   virtual bool weaponsOnline();
   void setWeaponsOnline(bool newValue);
   std::vector<Vector> currentLaserOffset();
-  using ShipEntity::fireMainWeapon;  // the ship's fireMainWeapon(range),
-                                     // another selector
+  // the ship's fireMainWeapon(range), another selector
+  using ShipEntity::fireMainWeapon;
   bool fireMainWeapon();
-  OOWeaponType weaponForFacing(OOWeaponFacing facing);
-  OOWeaponType currentWeapon();
+  oo::WeaponType weaponForFacing(oo::WeaponFacing facing);
+  oo::WeaponType currentWeapon();
 
   // hit testing, damage, the doppelganger, the escape capsule, dumping cargo,
   // bounty.
-  using ShipEntity::doesHitLine;  // the ship's other overloads, which the
-                                  // player does not override
+  // the ship's other overloads, which the player does not override
+  using ShipEntity::doesHitLine;
   GLfloat doesHitLine(HPVector v0, HPVector v1,
                       ::ShipEntity** hitEntity) override;
   void takeEnergyDamage(double amount, Entity* entPart, Entity* otherPart,
@@ -766,19 +821,21 @@ class PlayerEntity : public ShipEntity {
   ::ShipEntity* launchEscapeCapsule() override;
   void dumpCargo() override;
   void rotateCargo();
-  void setBounty(OOCreditsQuantity amount) override;
-  void setBounty(OOCreditsQuantity amount, OOLegalStatusReason reason) override;
-  void setBounty(OOCreditsQuantity amount, const std::string& reason) override;
+  void setBounty(oo::CreditsQuantity amount) override;
+  void setBounty(oo::CreditsQuantity amount,
+                 oo::LegalStatusReason reason) override;
+  void setBounty(oo::CreditsQuantity amount,
+                 const std::string& reason) override;
 
   // legal status, offences, bounties collected, internal damage, destruction,
   // ending a scenario, docking and leaving dock.
-  OOCreditsQuantity getBounty() override;
+  oo::CreditsQuantity getBounty() override;
   int getLegalStatus();
   void markAsOffender(int offence_value) override;
-  void markAsOffender(int offence_value, OOLegalStatusReason reason) override;
+  void markAsOffender(int offence_value, oo::LegalStatusReason reason) override;
   void collectBountyFor(::ShipEntity* other) override;
   virtual bool takeInternalDamage();
-  void getDestroyedBy(Entity* whom, OOShipDamageType type) override;
+  void getDestroyedBy(Entity* whom, oo::ShipDamageType type) override;
   void loseTargetStatus();
   bool endScenario(const std::string& key);
   void enterDock(::StationEntity* station) override;
@@ -792,15 +849,15 @@ class PlayerEntity : public ShipEntity {
   virtual bool witchJumpChecklist(bool isGalacticJump);
   virtual void setJumpType(bool isGalacticJump);
   double hyperspaceJumpDistance();
-  virtual OOFuelQuantity fuelRequiredForJump();
+  virtual oo::FuelQuantity fuelRequiredForJump();
   bool hasSufficientFuelForJump();
   void noteCompassLostTarget();
   void enterGalacticWitchspace();
-  using ShipEntity::enterWormhole;  // the ship's other overloads, which the
-                                    // player does not override
+  // the ship's other overloads, which the player does not override
+  using ShipEntity::enterWormhole;
   void enterWormhole(::WormholeEntity* w_hole) override;
   void enterWitchspace() override;
-  void witchJumpTo(OOSystemID sTo, bool misjump);
+  void witchJumpTo(oo::SystemID sTo, bool misjump);
 
   // leaving witchspace, the status screen, the equipment list, primed and fast
   // equipment, weapon types.
@@ -811,17 +868,18 @@ class PlayerEntity : public ShipEntity {
   std::optional<std::string> primedEquipmentName(std::ptrdiff_t offset);
   virtual std::string currentPrimedEquipment();
   virtual bool setPrimedEquipment(const std::string& eqKey, bool showMsg);
-  void activatePrimableEquipment(std::size_t index, OOPrimedEquipmentMode mode);
+  void activatePrimableEquipment(std::size_t index,
+                                 oo::PrimedEquipmentMode mode);
   virtual std::optional<std::string> fastEquipmentA();
   virtual std::optional<std::string> fastEquipmentB();
   virtual void setFastEquipmentA(const std::optional<std::string>& eqKey);
   virtual void setFastEquipmentB(const std::optional<std::string>& eqKey);
-  ::OOEquipmentType* weaponTypeForFacing(OOWeaponFacing facing,
-                                         bool /*strict*/) override;
+  ::oo::EquipmentType* weaponTypeForFacing(oo::WeaponFacing facing,
+                                           bool /*strict*/) override;
 
   // scripting lists (missiles, cargo, contracts), the system data screen,
   // marked destinations, the chart screens.
-  std::vector<std::shared_ptr<::OOEquipmentType>> missilesList() override;
+  std::vector<std::shared_ptr<::oo::EquipmentType>> missilesList() override;
   std::vector<std::string> cargoList();
   oo::PList cargoListForScripting() override;
   unsigned legalStatusOfCargoList();
@@ -836,14 +894,14 @@ class PlayerEntity : public ShipEntity {
   std::optional<std::map<int, std::vector<oo::PList>>> markedDestinations();
   void setGuiToLongRangeChartScreen();
   void setGuiToShortRangeChartScreen();
-  void setGuiToChartScreenFrom(OOGUIScreenID oldScreen);
+  void setGuiToChartScreenFrom(oo::GUIScreenID oldScreen);
 
   // the game options and load / save screens, equip-screen key highlight,
   // available facings.
   void setGuiToGameOptionsScreen();
   void setGuiToLoadSaveScreen();
   void highlightEquipShipScreenKey(const std::string& highlightKey);
-  virtual OOWeaponFacingSet availableFacings();
+  virtual oo::WeaponFacingSet availableFacings();
 
   // the equip-ship screen and upgrade information.
   virtual void setGuiToEquipShipScreen(
@@ -861,41 +919,43 @@ class PlayerEntity : public ShipEntity {
   void setupStartScreenGui();
   void setGuiToIntroFirstGo(bool justCobra);
   void setGuiToOXZManager();
-  void noteGUIWillChangeTo(OOGUIScreenID toScreen);
-  void noteGUIDidChangeFrom(OOGUIScreenID fromScreen, OOGUIScreenID toScreen);
-  virtual void noteGUIDidChangeFrom(OOGUIScreenID fromScreen,
-                                    OOGUIScreenID toScreen, bool refresh);
-  void noteViewDidChangeFrom(OOViewID fromView, OOViewID toView);
+  void noteGUIWillChangeTo(oo::GUIScreenID toScreen);
+  void noteGUIDidChangeFrom(oo::GUIScreenID fromScreen,
+                            oo::GUIScreenID toScreen);
+  virtual void noteGUIDidChangeFrom(oo::GUIScreenID fromScreen,
+                                    oo::GUIScreenID toScreen, bool refresh);
+  void noteViewDidChangeFrom(oo::ViewID fromView, oo::ViewID toView);
 
   // buying equipment, script price adjustment, weapon mounts, passenger berths,
   // removing missiles, trade-in.
   void buySelectedItem();
-  OOCreditsQuantity adjustPriceByScriptForEqKey(const std::string& eqKey,
-                                                OOCreditsQuantity price);
+  oo::CreditsQuantity adjustPriceByScriptForEqKey(const std::string& eqKey,
+                                                  oo::CreditsQuantity price);
   bool tryBuyingItem(const std::string& eqKey);
-  bool setWeaponMount(OOWeaponFacing facing, const std::string& eqKey) override;
-  virtual bool setWeaponMount(OOWeaponFacing facing, const std::string& eqKey,
+  bool setWeaponMount(oo::WeaponFacing facing,
+                      const std::string& eqKey) override;
+  virtual bool setWeaponMount(oo::WeaponFacing facing, const std::string& eqKey,
                               const std::optional<std::string>& context);
   bool changePassengerBerths(int addRemove);
-  OOCreditsQuantity removeMissiles() override;
-  void doTradeIn(OOCreditsQuantity tradeInValue, double priceFactor);
+  oo::CreditsQuantity removeMissiles() override;
+  void doTradeIn(oo::CreditsQuantity tradeInValue, double priceFactor);
 
   // cargo quantities, the local market, market filters and sorters, market
   // screen rows.
-  OOCargoQuantity cargoQuantityForType(const std::string& type);
-  OOCargoQuantity setCargoQuantityForType(const std::string& type,
-                                          OOCargoQuantity amount);
+  oo::CargoQuantity cargoQuantityForType(const std::string& type);
+  oo::CargoQuantity setCargoQuantityForType(const std::string& type,
+                                            oo::CargoQuantity amount);
   void calculateCurrentCargo();
-  OOCargoQuantity cargoQuantityOnBoard() override;
-  ::OOCommodityMarket* localMarket();
+  oo::CargoQuantity cargoQuantityOnBoard() override;
+  ::oo::CommodityMarket* localMarket();
   std::vector<std::string> applyMarketFilter(
-      const std::vector<std::string>& goods, ::OOCommodityMarket* market);
+      const std::vector<std::string>& goods, ::oo::CommodityMarket* market);
   std::vector<std::string> applyMarketSorter(
-      const std::vector<std::string>& goods, ::OOCommodityMarket* market);
+      const std::vector<std::string>& goods, ::oo::CommodityMarket* market);
   void showMarketScreenHeaders();
-  void showMarketScreenDataLine(OOGUIRow row, const std::string& good,
-                                ::OOCommodityMarket* localMarket,
-                                OOCargoQuantity quantity);
+  void showMarketScreenDataLine(oo::GUIRow row, const std::string& good,
+                                ::oo::CommodityMarket* localMarket,
+                                oo::CargoQuantity quantity);
   std::optional<std::string> marketScreenTitle();
 
   // the market screens, buying and selling commodities, mining and speech
@@ -903,11 +963,11 @@ class PlayerEntity : public ShipEntity {
   void setGuiToMarketScreen();
   void setGuiToMarketInfoScreen();
   void showMarketCashAndLoadLine();
-  OOGUIScreenID guiScreen();
+  oo::GUIScreenID guiScreen();
   bool tryBuyingCommodity(const std::string& index, bool all);
   bool trySellingCommodity(const std::string& index, bool all);
   bool isMining() override;
-  OOSpeechSettings getIsSpeechOn();
+  oo::SpeechSettings getIsSpeechOn();
   bool canAddEquipment(const std::string& equipmentKey,
                        const std::string& context) override;
   bool addEquipmentItem(const std::string& equipmentKey,
@@ -923,12 +983,11 @@ class PlayerEntity : public ShipEntity {
   void validateCustomEquipActivationArray();
   void removeEquipmentItem(const std::string& equipmentKey) override;
   void addEquipmentFromCollection(const oo::PList& equipment);
-  using ShipEntity::hasOneEquipmentItem;  // the ship's (itemKey,
-                                          // includeWeapons, loading), another
-                                          // selector
+  // the ship's (itemKey, includeWeapons, loading), another selector
+  using ShipEntity::hasOneEquipmentItem;
   bool hasOneEquipmentItem(const std::string& itemKey, bool includeMissiles);
-  bool hasPrimaryWeapon(OOWeaponType weaponType) override;
-  bool removeExternalStore(::OOEquipmentType* eqType) override;
+  bool hasPrimaryWeapon(oo::WeaponType weaponType) override;
+  bool removeExternalStore(::oo::EquipmentType* eqType) override;
   bool removeFromPylon(std::size_t pylon);
   std::size_t parcelCount() override;
   std::size_t passengerCount() override;
@@ -945,9 +1004,9 @@ class PlayerEntity : public ShipEntity {
   void setDefaultCustomViews();
   Vector weaponViewOffset();
   void setUpTrumbles();
-  void addTrumble(OOTrumble* papaTrumble);
-  void removeTrumble(OOTrumble* deadTrumble);
-  std::shared_ptr<OOTrumble>* trumbleArray();
+  void addTrumble(oo::Trumble* papaTrumble);
+  void removeTrumble(oo::Trumble* deadTrumble);
+  std::shared_ptr<oo::Trumble>* trumbleArray();
   virtual std::size_t getTrumbleCount();
 
   // trumble values, checksums, screen modes, target memory, missile ident,
@@ -970,27 +1029,27 @@ class PlayerEntity : public ShipEntity {
   virtual void printIdentLockedOnForMissile(bool missile);
   Quaternion getCustomViewQuaternion();
   void setCustomViewQuaternion(Quaternion q);
-  OOMatrix getCustomViewMatrix();
+  oo::Matrix getCustomViewMatrix();
   Vector getCustomViewOffset();
   void setCustomViewOffset(Vector offset);
   Vector getCustomViewRotationCenter();
   void setCustomViewRotationCenter(Vector center);
-  void customViewZoomIn(OOScalar rate);
-  void customViewZoomOut(OOScalar rate);
-  void customViewRotateLeft(OOScalar angle);
-  void customViewRotateRight(OOScalar angle);
-  void customViewRotateUp(OOScalar angle);
-  void customViewRotateDown(OOScalar angle);
-  void customViewRollRight(OOScalar angle);
-  void customViewRollLeft(OOScalar angle);
-  void customViewPanUp(OOScalar angle);
-  void customViewPanDown(OOScalar angle);
+  void customViewZoomIn(oo::Scalar rate);
+  void customViewZoomOut(oo::Scalar rate);
+  void customViewRotateLeft(oo::Scalar angle);
+  void customViewRotateRight(oo::Scalar angle);
+  void customViewRotateUp(oo::Scalar angle);
+  void customViewRotateDown(oo::Scalar angle);
+  void customViewRollRight(oo::Scalar angle);
+  void customViewRollLeft(oo::Scalar angle);
+  void customViewPanUp(oo::Scalar angle);
+  void customViewPanDown(oo::Scalar angle);
 
   // custom view vectors and data, the mission overlay and background, world
   // scripts and script events, galactic hyperspace, jump cause, commander and
   // save names.
-  void customViewPanLeft(OOScalar angle);
-  void customViewPanRight(OOScalar angle);
+  void customViewPanLeft(oo::Scalar angle);
+  void customViewPanRight(oo::Scalar angle);
   Vector getCustomViewForwardVector();
   Vector getCustomViewUpVector();
   Vector getCustomViewRightVector();
@@ -1006,10 +1065,10 @@ class PlayerEntity : public ShipEntity {
   oo::PList missionBackgroundDescriptor();
   oo::PList missionBackgroundDescriptorOrDefault();
   void setMissionBackgroundDescriptor(const oo::PList& descriptor);
-  OOGUIBackgroundSpecial missionBackgroundSpecial();
+  oo::GUIBackgroundSpecial missionBackgroundSpecial();
   void setMissionBackgroundSpecial(const std::string& special);
-  void setMissionExitScreen(OOGUIScreenID screen);
-  OOGUIScreenID missionExitScreen();
+  void setMissionExitScreen(oo::GUIScreenID screen);
+  oo::GUIScreenID missionExitScreen();
   oo::PList equipScreenBackgroundDescriptor();
   void setEquipScreenBackgroundDescriptor(const oo::PList& descriptor);
   bool scriptsLoaded();
@@ -1018,28 +1077,29 @@ class PlayerEntity : public ShipEntity {
   worldScriptsByName();
   ::OOScript* commodityScriptNamed(
       const std::optional<std::string>& scriptName);
-  using ShipEntity::doScriptEvent;  // the ship's other overloads, which the
-                                    // player does not override
+  // the ship's other overloads, which the player does not override
+  using ShipEntity::doScriptEvent;
   void doScriptEvent(OOJSPropID message, JSContext* context, JSValue* argv,
                      int argc) override;
   bool doWorldEventUntilMissionScreen(OOJSPropID message);
   // argv is borrowed: the caller remains responsible for freeing the values.
   void doWorldScriptEvent(OOJSPropID message, JSContext* context, JSValue* argv,
-                          int argc, OOTimeDelta limit);
+                          int argc, oo::TimeDelta limit);
   virtual void setGalacticHyperspaceBehaviour(
-      OOGalacticHyperspaceBehaviour inBehaviour);
-  virtual OOGalacticHyperspaceBehaviour getGalacticHyperspaceBehaviour();
+      oo::GalacticHyperspaceBehaviour inBehaviour);
+  virtual oo::GalacticHyperspaceBehaviour getGalacticHyperspaceBehaviour();
   virtual void setGalacticHyperspaceFixedCoords(NSPoint point);
   void setGalacticHyperspaceFixedCoordsX(unsigned char x, unsigned char y);
   virtual NSPoint getGalacticHyperspaceFixedCoords();
   virtual void setWitchspaceCountdown(int spin_time);
-  virtual OOLongRangeChartMode getLongRangeChartMode();
-  virtual void setLongRangeChartMode(OOLongRangeChartMode mode);
+  virtual oo::LongRangeChartMode getLongRangeChartMode();
+  virtual void setLongRangeChartMode(oo::LongRangeChartMode mode);
   virtual bool getScoopOverride();
   virtual void setScoopOverride(bool newValue);
   GLfloat fuelChargeRate()
-      override;  // the ship's rate unless MASS_DEPENDENT_FUEL_PRICES
-                 // (Universe.h, not seen here)
+      // the ship's rate unless MASS_DEPENDENT_FUEL_PRICES (Universe.h, not seen
+      // here)
+      override;
   void setDockTarget(::ShipEntity* entity);
   std::optional<std::string> jumpCause();
   void setJumpCause(const std::optional<std::string>& value);
@@ -1052,8 +1112,8 @@ class PlayerEntity : public ShipEntity {
   // record, extra mission and GUI-screen keys, the state dump.
   virtual bool isDocked();
   bool clearedToDock();
-  void setDockingClearanceStatus(OODockingClearanceStatus newValue);
-  OODockingClearanceStatus getDockingClearanceStatus();
+  void setDockingClearanceStatus(oo::DockingClearanceStatus newValue);
+  oo::DockingClearanceStatus getDockingClearanceStatus();
   void penaltyForUnauthorizedDocking();
   void addScannedWormhole(::WormholeEntity* whole);
   void updateWormholes();
@@ -1066,11 +1126,12 @@ class PlayerEntity : public ShipEntity {
   bool removeMissionDestinationMarker(const oo::PList& marker);
   oo::PList getMissionDestinations();
   oo::PList::Dict* shipyardRecord();
-  void setLastShot(const std::vector<std::shared_ptr<OOLaserShotEntity>>& shot);
+  void setLastShot(
+      const std::vector<std::shared_ptr<oo::LaserShotEntity>>& shot);
   void clearExtraMissionKeys();
   void setExtraMissionKeys(const oo::PList& keys);
-  void clearExtraGuiScreenKeys(OOGUIScreenID gui, const std::string& key);
-  bool setExtraGuiScreenKeys(OOGUIScreenID gui,
+  void clearExtraGuiScreenKeys(oo::GUIScreenID gui, const std::string& key);
+  bool setExtraGuiScreenKeys(oo::GUIScreenID gui,
                              ::OOJSGuiScreenKeyDefinition* definition);
 #ifdef OO_DEBUG_MONITOR_ENABLED
   void dumpSelfState() override;
@@ -1085,10 +1146,10 @@ class PlayerEntity : public ShipEntity {
   std::optional<std::string> dockedStationName();
   std::optional<std::string> dockedStationDisplayName();
   bool dockedAtMainStation();
-  void awardCommodityType(const std::string& type, OOCargoQuantity amount);
+  void awardCommodityType(const std::string& type, oo::CargoQuantity amount);
   virtual void resetScannerZoom();
-  virtual OOGalaxyID currentGalaxyID();
-  virtual OOSystemID currentSystemID();
+  virtual oo::GalaxyID currentGalaxyID();
+  virtual oo::SystemID currentSystemID();
   void setMissionChoice(const std::optional<std::string>& newChoice);
   void setMissionChoice(const std::optional<std::string>& newChoice,
                         bool withEvent);
@@ -1098,19 +1159,19 @@ class PlayerEntity : public ShipEntity {
                         const std::optional<std::string>& keyPress,
                         bool withEvent);
   void allowMissionInterrupt();
-  OOTimeDelta scriptTimer();
+  oo::TimeDelta scriptTimer();
   virtual unsigned systemPseudoRandom100();
   virtual unsigned systemPseudoRandom256();
   virtual double systemPseudoRandomFloat();
-  oo::PList passengerContractMarker(OOSystemID system);
-  oo::PList parcelContractMarker(OOSystemID system);
-  oo::PList cargoContractMarker(OOSystemID system);
-  oo::PList defaultMarker(OOSystemID system);
+  oo::PList passengerContractMarker(oo::SystemID system);
+  oo::PList parcelContractMarker(oo::SystemID system);
+  oo::PList cargoContractMarker(oo::SystemID system);
+  oo::PList defaultMarker(oo::SystemID system);
   oo::PList validatedMarker(const oo::PList& marker);
   std::optional<std::string> keyBindingDescription2(const std::string& binding);
   std::optional<std::string> getKeyBindingDescription(const oo::PList& keyList);
-  std::optional<std::string> keyCodeDescription(OOKeyCode code);
-  std::optional<std::string> keyCodeDescriptionShort(OOKeyCode code);
+  std::optional<std::string> keyCodeDescription(oo::KeyCode code);
+  std::optional<std::string> keyCodeDescriptionShort(oo::KeyCode code);
   std::optional<std::string> commanderKillsAsString();
   std::optional<std::string> commanderBountyAsString();
   std::optional<std::string> creditsFormattedForSubstitution();
@@ -1161,7 +1222,7 @@ class PlayerEntity : public ShipEntity {
   void playDismissedReportScreen();
   void playDismissedMissionScreen();
   void playChangedOption();
-  void updateFuelScoopSoundWithInterval(OOTimeDelta delta_t);
+  void updateFuelScoopSoundWithInterval(oo::TimeDelta delta_t);
   void updateAfterburnerSound();
   void startAfterburnerSound();
   void stopAfterburnerSound();
@@ -1249,7 +1310,7 @@ class PlayerEntity : public ShipEntity {
   void clearPlanetSearchString();
   void targetNewSystem(int direction);
   void switchToMainView();
-  virtual void noteSwitchToView(OOViewID toView, OOViewID fromView);
+  virtual void noteSwitchToView(oo::ViewID toView, oo::ViewID fromView);
   virtual void beginWitchspaceCountdown(int spin_time);
   void beginWitchspaceCountdown();
   virtual void cancelWitchspaceCountdown();
@@ -1274,9 +1335,9 @@ class PlayerEntity : public ShipEntity {
   void pollMissionInterruptControls();
   void handleMissionCallback();
   void setGuiToMissionEndScreen();
-  void switchToThisView(OOViewID viewDirection);
-  void switchToThisView(OOViewID viewDirection, bool processWeaponFacing);
-  void switchToThisView(OOViewID viewDirection, OOViewID oldViewDirection,
+  void switchToThisView(oo::ViewID viewDirection);
+  void switchToThisView(oo::ViewID viewDirection, bool processWeaponFacing);
+  void switchToThisView(oo::ViewID viewDirection, oo::ViewID oldViewDirection,
                         bool processWeaponFacing, bool justNotify);
   void handleAutopilotOn(bool fastDocking);
   void handleButtonIdent();
@@ -1476,9 +1537,9 @@ class PlayerEntity : public ShipEntity {
   void blowUpStation();
   virtual void sendAllShipsAway();
   void addPlanet(const std::string& planetKey);
-  virtual ::OOPlanetEntity* addPlanetEntity(const std::string& planetKey);
+  virtual ::oo::PlanetEntity* addPlanetEntity(const std::string& planetKey);
   void addMoon(const std::string& moonKey);
-  virtual ::OOPlanetEntity* addMoonEntity(const std::string& moonKey);
+  virtual ::oo::PlanetEntity* addMoonEntity(const std::string& moonKey);
   void debugOn();
   void debugOff();
   void debugMessage(const std::string& args);
@@ -1508,7 +1569,7 @@ class PlayerEntity : public ShipEntity {
   // PlayerEntityContracts.cpp, the categories Contracts: defined in that file.
   std::optional<std::string> processEscapePods();
   std::optional<std::string> checkPassengerContracts();
-  OOCargoQuantity contractedVolumeForGood(const std::string& good);
+  oo::CargoQuantity contractedVolumeForGood(const std::string& good);
   void addMessageToReport(const std::string& report);
   oo::PList getReputation();
   int passengerReputation();
@@ -1540,18 +1601,18 @@ class PlayerEntity : public ShipEntity {
   std::vector<std::string> contractsListFromEntries(
       const oo::PList::Array& contracts_array, bool forCargo, bool forParcels);
   void setGuiToManifestScreen();
-  void setManifestScreenRow(const oo::PList& object, ::OOColor* color,
-                            OOGUIRow row, OOGUIRow max_rows, OOGUIRow offset,
-                            bool multi);
+  void setManifestScreenRow(const oo::PList& object, ::oo::Color* color,
+                            oo::GUIRow row, oo::GUIRow max_rows,
+                            oo::GUIRow offset, bool multi);
   void setGuiToDockingReportScreen();
-  OOCreditsQuantity priceForShipKey(const std::string& key);
+  oo::CreditsQuantity priceForShipKey(const std::string& key);
   void setGuiToShipyardScreen(std::size_t skip);
   void showShipyardInfoForSelection();
   void showTradeInInformationFooter();
   void showShipyardModel(const std::string& shipKey, const oo::PList& shipData,
                          uint16_t personality);
   std::ptrdiff_t missingSubEntitiesAdjustment();
-  OOCreditsQuantity tradeInValue();
+  oo::CreditsQuantity tradeInValue();
   bool buySelectedShip();
   bool replaceShipWithNamedShip(const std::string& shipKey);
   void newShipCommonSetup(const std::string& shipKey,
@@ -1593,27 +1654,28 @@ class PlayerEntity : public ShipEntity {
   friend struct PlayerEntityTestAccess;
 
  private:
-  OOSystemID system_id = {};
-  OOSystemID target_system_id = {};
-  OOSystemID info_system_id = {};
-  OOSystemID previous_system_id = {};
+  oo::SystemID system_id = {};
+  oo::SystemID target_system_id = {};
+  oo::SystemID info_system_id = {};
+  oo::SystemID previous_system_id = {};
 
   float occlusion_dial = {};
 
-  OOSystemID found_system_id = {};
+  oo::SystemID found_system_id = {};
   int ship_trade_in_factor = {};
 
-  std::vector<std::pair<std::string, std::shared_ptr<OOScript>>>
-      worldScripts;  // in load order (+loadScripts)
+  // in load order (+loadScripts)
+  std::vector<std::pair<std::string, std::shared_ptr<OOScript>>> worldScripts;
+  // PlayerEntityLegacyScriptEngine's cache; nullopt: not built
   std::optional<std::vector<std::pair<std::string, std::shared_ptr<OOScript>>>>
-      worldScriptsRequiringTickle;  // PlayerEntityLegacyScriptEngine's cache;
-                                    // nullopt: not built
+      worldScriptsRequiringTickle;
+  // by script file name
   std::map<std::string, std::shared_ptr<OOScript>, std::less<>>
-      commodityScripts;         // by script file name
-  oo::PList mission_variables;  // a Dict (saved as mission_variables); null
-                                // before set-up
-  std::map<std::string, oo::PList, std::less<>>
-      localVariables;  // mission key -> that mission's variables (a Dict)
+      commodityScripts;
+  // a Dict (saved as mission_variables); null before set-up
+  oo::PList mission_variables;
+  // mission key -> that mission's variables (a Dict)
+  std::map<std::string, oo::PList, std::less<>> localVariables;
   std::optional<std::string>
       _missionTitle;  // nullopt: the mission screen falls back on its default
   std::ptrdiff_t /*OOGUIRow*/ missionTextRow = {};
@@ -1622,18 +1684,18 @@ class PlayerEntity : public ShipEntity {
   bool _missionWithCallback = {};
   bool _missionAllowInterrupt = {};
   bool _missionTextEntry = {};
-  OOGUIScreenID _missionExitScreen = {};
+  oo::GUIScreenID _missionExitScreen = {};
 
   std::optional<std::string> specialCargo;
 
   std::vector<std::string> commLog;  // trimmed by -commLog
 
-  std::vector<std::pair<std::string, std::shared_ptr<OOScript>>>
-      eqScripts;  // (key, script), in insertion order
+  // (key, script), in insertion order
+  std::vector<std::pair<std::string, std::shared_ptr<OOScript>>> eqScripts;
 
   oo::PList _missionOverlayDescriptor;  // null = none (was nil)
   oo::PList _missionBackgroundDescriptor;
-  OOGUIBackgroundSpecial _missionBackgroundSpecial = {};
+  oo::GUIBackgroundSpecial _missionBackgroundSpecial = {};
   oo::PList _equipScreenBackgroundDescriptor;
   std::optional<std::string> _missionScreenID;
 
@@ -1656,13 +1718,13 @@ class PlayerEntity : public ShipEntity {
   oo::PList::Dict
       shipyard_record;  // shipdata key by shipyard ID of each ship bought
 
-  std::map<std::string, oo::PList, std::less<>>
-      missionDestinations;  // validated marker Dicts by -markerKey:
+  // validated marker Dicts by -markerKey:
+  std::map<std::string, oo::PList, std::less<>> missionDestinations;
   std::vector<std::string> roleWeights;
   // temporary flags for role actions taking multiple steps, cleared on jump
   // (signed integers)
   oo::PList::Dict roleWeightFlags;
-  std::vector<OOSystemID> roleSystemList;  // list of recently visited sysids
+  std::vector<oo::SystemID> roleSystemList;  // list of recently visited sysids
 
   double script_time = {};
   double script_time_check = {};
@@ -1681,23 +1743,23 @@ class PlayerEntity : public ShipEntity {
   std::optional<std::string>
       planetSearchString;  // the lower-cased typed prefix; nullopt: no search
 
-  OOMatrix playerRotMatrix = {};
+  oo::Matrix playerRotMatrix = {};
 
   bool showingLongRangeChart = {};
 
   // For OO-GUI based save screen
-  std::string commanderNameString;  // owned; the save screen refreshes it from
-                                    // the typed string each frame
-  std::vector<oo::PList> cdrDetailArray;  // the load/save screen's entries
-                                          // (PlayerEntity (LoadSave))
+  // owned; the save screen refreshes it from the typed string each frame
+  std::string commanderNameString;
+  // the load/save screen's entries (PlayerEntity (LoadSave))
+  std::vector<oo::PList> cdrDetailArray;
   int currentPage = {};
   bool pollControls = {};
   // ...end save screen
 
   std::ptrdiff_t marketOffset = {};
   std::optional<std::string> marketSelectedCommodity;
-  OOMarketFilterMode marketFilterMode = {};
-  OOMarketSorterMode marketSorterMode = {};
+  oo::MarketFilterMode marketFilterMode = {};
+  oo::MarketSorterMode marketSorterMode = {};
 
   std::weak_ptr<Entity>
       _dockedStation;  // a weak reference to the station's C++ part
@@ -1708,11 +1770,10 @@ class PlayerEntity : public ShipEntity {
   ::StationEntity* targetDockStation = {};
 
   std::shared_ptr<HeadUpDisplay> hud;
-  std::map<std::string, std::string, std::less<>>
-      multiFunctionDisplayText;  // MFD key -> text
-  std::vector<std::optional<std::string>>
-      multiFunctionDisplaySettings;  // one key per MFD; nullopt = inactive (was
-                                     // [OONull null])
+  // MFD key -> text
+  std::map<std::string, std::string, std::less<>> multiFunctionDisplayText;
+  // one key per MFD; nullopt = inactive (was [OONull null])
+  std::vector<std::optional<std::string>> multiFunctionDisplaySettings;
   std::size_t activeMFD = {};
   oo::PList::Dict
       customDialSettings;  // a mixed configuration: whatever scripts set
@@ -1723,26 +1784,26 @@ class PlayerEntity : public ShipEntity {
   GLfloat forward_shield = {}, aft_shield = {};
   GLfloat max_forward_shield = {}, max_aft_shield = {},
           forward_shield_recharge_rate = {}, aft_shield_recharge_rate = {};
-  OOTimeDelta forward_shot_time = {}, aft_shot_time = {}, port_shot_time = {},
-              starboard_shot_time = {};
+  oo::TimeDelta forward_shot_time = {}, aft_shot_time = {}, port_shot_time = {},
+                starboard_shot_time = {};
 
-  OOWeaponFacing chosen_weapon_facing = {};  // for purchasing weapons
+  oo::WeaponFacing chosen_weapon_facing = {};  // for purchasing weapons
 
   double ecm_start_time = {};
   double last_ecm_time = {};
 
-  OOGUIScreenID gui_screen = {};
-  std::uint16_t alertFlags = {};              // OOAlertFlags bits
-  OOAlertCondition alertConditionLevel = {};  // the ivar alertCondition
-  OOAlertCondition lastScriptAlertCondition = {};
-  OOPlayerFleeingStatus fleeing_status = {};
-  OOMissileStatus missile_status = {};
+  oo::GUIScreenID gui_screen = {};
+  std::uint16_t alertFlags = {};                // OOAlertFlags bits
+  oo::AlertCondition alertConditionLevel = {};  // the ivar alertCondition
+  oo::AlertCondition lastScriptAlertCondition = {};
+  oo::PlayerFleeingStatus fleeing_status = {};
+  oo::MissileStatus missile_status = {};
   std::size_t activeMissile = {};
   std::size_t primedEquipment = {};
   std::optional<std::string> _fastEquipmentA;  // nullopt = never set (was nil)
   std::optional<std::string> _fastEquipmentB;
 
-  OOCargoQuantity current_cargo = {};
+  oo::CargoQuantity current_cargo = {};
 
   NSPoint cursor_coordinates = {};
   NSPoint chart_focus_coordinates = {};
@@ -1754,12 +1815,12 @@ class PlayerEntity : public ShipEntity {
   // Chart zoom is 1.0 when fully zoomed in and increases as we zoom out.  The
   // reason I've done it that way round is because we might want to implement
   // bigger galaxies one day, and thus may need to zoom out indefinitely.
-  OOScalar chart_zoom = {};
-  OOScalar custom_chart_zoom = {};
-  OOScalar target_chart_zoom = {};
-  OOScalar saved_chart_zoom = {};
-  OORouteType ANA_mode = {};
-  OOTimeDelta witchspaceCountdown = {};
+  oo::Scalar chart_zoom = {};
+  oo::Scalar custom_chart_zoom = {};
+  oo::Scalar target_chart_zoom = {};
+  oo::Scalar saved_chart_zoom = {};
+  oo::RouteType ANA_mode = {};
+  oo::TimeDelta witchspaceCountdown = {};
 
   std::optional<std::string> _jumpCause;
 
@@ -1768,22 +1829,23 @@ class PlayerEntity : public ShipEntity {
   std::optional<std::string> _lastsaveName;
   NSPoint galaxy_coordinates = {};
 
-  OOCreditsQuantity credits = {};
-  OOGalaxyID galaxy_number = {};
+  oo::CreditsQuantity credits = {};
+  oo::GalaxyID galaxy_number = {};
 
-  std::shared_ptr<OOCommodityMarket> shipCommodityData;
+  std::shared_ptr<oo::CommodityMarket> shipCommodityData;
 
   oo::EntityHold
-      missile_entity[PLAYER_MAX_MISSILES];  // holds the actual missile entities
-                                            // or equivalents (held)
-  OOUniversalID _dockTarget = {};           // used by the escape pod code
+      // holds the actual missile entities or equivalents (held)
+      missile_entity[PLAYER_MAX_MISSILES];
+  oo::UniversalID _dockTarget = {};  // used by the escape pod code
 
-  int legalStatusValue = {};  // the ivar legalStatus; it both is and isn't an
-                              // OOCreditsQuantity, because of quantum.
+  // the ivar legalStatus; it both is and isn't an OOCreditsQuantity, because of
+  // quantum.
+  int legalStatusValue = {};
   int market_rnd = {};
   unsigned ship_kills = {};
 
-  OOCompassMode compassMode = {};
+  oo::CompassMode compassMode = {};
   std::weak_ptr<Entity>
       compassTarget;  // a weak reference to the target's C++ part
 
@@ -1795,8 +1857,8 @@ class PlayerEntity : public ShipEntity {
 
   // keys!
   oo::PList::Dict keyconfig2_settings;
-  std::map<std::string, uint16_t, std::less<>>
-      keyCodeLookups;  // lower-case key names -> key codes
+  // lower-case key names -> key codes
+  std::map<std::string, uint16_t, std::less<>> keyCodeLookups;
 
   oo::PList n_key_roll_left;
   oo::PList n_key_roll_right;
@@ -1951,18 +2013,19 @@ class PlayerEntity : public ShipEntity {
   // dict to hold custom key config for OXP equipment with activate/mode
   // functions
   std::vector<oo::PList>
-      customEquipActivation;                // Dict entries, edited in place by
-                                            // KeyMapper/StickMapper/Controls
+      // Dict entries, edited in place by KeyMapper/StickMapper/Controls
+      customEquipActivation;
   std::vector<bool> customActivatePressed;  // parallel to customEquipActivation
   std::vector<bool> customModePressed;
 
   // dict to hold extra keys for missions screen.
-  std::map<std::string, oo::PList, std::less<>>
-      extraMissionKeys;  // key name -> processed key definitions
+  // key name -> processed key definitions
+  std::map<std::string, oo::PList, std::less<>> extraMissionKeys;
 
-  std::map<OOGUIScreenID,
+  std::map<oo::GUIScreenID,
+           // by GUI screen ID
            std::vector<std::shared_ptr<::OOJSGuiScreenKeyDefinition>>>
-      extraGuiScreenKeys;  // by GUI screen ID
+      extraGuiScreenKeys;
 
   // save-file
   std::optional<std::string> save_path;
@@ -1975,7 +2038,7 @@ class PlayerEntity : public ShipEntity {
 
   // trumbles
   std::size_t trumbleCount = {};
-  std::shared_ptr<OOTrumble> trumble[PLAYER_MAX_TRUMBLES];
+  std::shared_ptr<oo::Trumble> trumble[PLAYER_MAX_TRUMBLES];
   float _trumbleAppetiteAccumulator = {};
 
   // smart zoom
@@ -1983,13 +2046,13 @@ class PlayerEntity : public ShipEntity {
 
   // target memory
   // TODO: this should use weakrefs
-  std::vector<std::weak_ptr<Entity>>
-      target_memory;  // an empty ref = an empty slot (was [OONull null])
+  // an empty ref = an empty slot (was [OONull null])
+  std::vector<std::weak_ptr<Entity>> target_memory;
   std::size_t target_memory_index = {};
 
   // custom view points
   Quaternion customViewQuaternion = {};
-  OOMatrix customViewMatrix = {};
+  oo::Matrix customViewMatrix = {};
   Vector customViewOffset = {}, customViewForwardVector = {},
          customViewUpVector = {}, customViewRightVector = {},
          customViewRotationCenter = {};
@@ -2027,9 +2090,9 @@ class PlayerEntity : public ShipEntity {
         mouse_control_on : 1 = 0,
 
         keyboardRollOverride : 1 = 0,  // Handle keyboard roll...
-      keyboardPitchOverride : 1 =
-          0,  // ...and pitch override separately - (fix for BUG #17490)
-      keyboardYawOverride : 1 = 0, waitingForStickCallback : 1 = 0,
+      // ...and pitch override separately - (fix for BUG #17490)
+      keyboardPitchOverride : 1 = 0, keyboardYawOverride : 1 = 0,
+        waitingForStickCallback : 1 = 0,
 
         weapons_online : 1 = 0,
 
@@ -2040,29 +2103,29 @@ class PlayerEntity : public ShipEntity {
   unsigned int voice_no = {};
   bool voice_gender_m = {};
 #endif
-  OOSpeechSettings isSpeechOn = {};
+  oo::SpeechSettings isSpeechOn = {};
 
   // For PlayerEntity (StickMapper)
   int selFunctionIdx = {};
-  std::vector<oo::PList> stickFunctions;  // PlayerEntity (StickMapper)'s
-                                          // function list; empty until built
-  std::vector<oo::PList> keyFunctions;    // PlayerEntity (KeyMapper)'s function
-                                          // list; empty until built
-  std::vector<oo::PList> kbdLayouts;      // PlayerEntity (KeyMapper)'s keyboard
-                                          // layouts; empty until built
+  // PlayerEntity (StickMapper)'s function list; empty until built
+  std::vector<oo::PList> stickFunctions;
+  // PlayerEntity (KeyMapper)'s function list; empty until built
+  std::vector<oo::PList> keyFunctions;
+  // PlayerEntity (KeyMapper)'s keyboard layouts; empty until built
+  std::vector<oo::PList> kbdLayouts;
   std::string keyShiftText;
   std::string keyMod1Text;
   std::string keyMod2Text;
 
-  OOGalacticHyperspaceBehaviour galacticHyperspaceBehaviour = {};
+  oo::GalacticHyperspaceBehaviour galacticHyperspaceBehaviour = {};
   NSPoint galacticHyperspaceFixedCoords = {};
 
-  OOLongRangeChartMode longRangeChartMode = {};
+  oo::LongRangeChartMode longRangeChartMode = {};
 
   std::vector<oo::PList> _customViews;  // the ship's custom view Dicts
   std::size_t _customViewIndex = {};
 
-  OODockingClearanceStatus dockingClearanceStatus = {};
+  oo::DockingClearanceStatus dockingClearanceStatus = {};
 
   std::vector<oo::EntityHold> scannedWormholes;  // their objects held
   WormholeEntity* wormhole = {};                 // wormholeObject holds it
@@ -2070,9 +2133,8 @@ class PlayerEntity : public ShipEntity {
 
   oo::EntityHold
       demoShip;  // Used while docked to maintain demo ship rotation. (held)
-  std::vector<std::shared_ptr<OOLaserShotEntity>>
-      lastShot;  // used to correctly position laser shots on first frame of
-                 // firing
+  // used to correctly position laser shots on first frame of firing
+  std::vector<std::shared_ptr<oo::LaserShotEntity>> lastShot;
 
   std::shared_ptr<::StickProfileScreen> stickProfileScreen;
 
@@ -2086,36 +2148,54 @@ class PlayerEntity : public ShipEntity {
 /*	Use PLAYER to refer to the shared player object in cases where it is
         assumed to exist (i.e., except during early initialization).
 */
-OOINLINE PlayerEntity* OOGetPlayer(void) INLINE_CONST_FUNC;
-OOINLINE PlayerEntity* OOGetPlayer(void) {
-  extern PlayerEntity* gOOPlayer;
+// The shared player, defined in PlayerEntity.cpp; read through oo::GetPlayer().
+extern PlayerEntity* gOOPlayer;
+
+namespace oo {
+
+inline PlayerEntity* GetPlayer() INLINE_CONST_FUNC;
+
+inline PlayerEntity* GetPlayer() {
 #if OO_DEBUG
   OOCAssert(
-      gOOPlayer != nullptr,
+      ::gOOPlayer != nullptr,
       "PLAYER used when PlayerEntity::sharedPlayer() has not been called.");
 #endif
-  return gOOPlayer;
+  return ::gOOPlayer;
 }
-#define PLAYER OOGetPlayer()
+
+}  // namespace oo
+
+#define PLAYER oo::GetPlayer()
 
 #define KILOGRAMS_PER_POD 1000
-#define MAX_KILOGRAMS_IN_SAFE ((KILOGRAMS_PER_POD / 2) - 1)
+inline constexpr auto MAX_KILOGRAMS_IN_SAFE = ((KILOGRAMS_PER_POD / 2) - 1);
 #define GRAMS_PER_POD (KILOGRAMS_PER_POD * 1000)
-#define MAX_GRAMS_IN_SAFE ((GRAMS_PER_POD / 2) - 1)
+inline constexpr auto MAX_GRAMS_IN_SAFE = ((GRAMS_PER_POD / 2) - 1);
 
 // C++ forms, defined in OOConstToString.cpp: std::string results
 // (never nil), const std::string & parameters (nil arrived as "" and matched
 // nothing: the defaults).
-std::string OOStringFromGUIScreenID(OOGUIScreenID screen);
-OOGUIScreenID OOGUIScreenIDFromString(const std::string& string);
+namespace oo {
 
-OOGalacticHyperspaceBehaviour OOGalacticHyperspaceBehaviourFromString(
+std::string StringFromGUIScreenID(oo::GUIScreenID screen);
+oo::GUIScreenID GUIScreenIDFromString(const std::string& string);
+
+oo::GalacticHyperspaceBehaviour GalacticHyperspaceBehaviourFromString(
     const std::string& string);
-std::string OOStringFromGalacticHyperspaceBehaviour(
-    OOGalacticHyperspaceBehaviour behaviour);
+std::string StringFromGalacticHyperspaceBehaviour(
+    oo::GalacticHyperspaceBehaviour behaviour);
 
 // Rating and legal-status names from descriptions.plist; nullopt: missing (was
 // nil).
-std::optional<std::string> OODisplayRatingStringFromKillCount(unsigned kills);
+std::optional<std::string> DisplayRatingStringFromKillCount(unsigned kills);
+
+}  // namespace oo
+
 std::string KillCountToRatingAndKillString(unsigned kills);
-std::optional<std::string> OODisplayStringFromLegalStatus(int legalStatus);
+
+namespace oo {
+
+std::optional<std::string> DisplayStringFromLegalStatus(int legalStatus);
+
+}  // namespace oo

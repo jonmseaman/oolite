@@ -6,12 +6,12 @@
 #include "oo_component.hpp"
 
 #include <SDL3/SDL.h>
+#include <gtest/gtest.h>
 #include <quickjs.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -39,16 +39,15 @@
 
 #include "GameController.h"
 #include "MyOpenGLView.h"
-#include "OOHeadless.h"
+#include "Headless.h"
 #include "OOJSEngineCore.h"
-#include "OOLogOutputHandler.h"
-#include "OOLoggingExtended.h"
+#include "LogOutputHandler.h"
+#include "LoggingExtended.h"
 #include "PlayerEntity.h"
 #include "PlayerEntityKeyMapper.h"
 #include "oofnd/Defaults.hpp"
 #include "GuiDisplayGen.h"
 #include "Universe.h"
-#include "oo_test.hpp"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "ShipEntity.h"
 #include "StationEntity.h"
@@ -309,14 +308,14 @@ void PrintState(const char* file, int line) {
   if (line > 0) {
     std::printf("     at %s:%d:", file, line);
   } else {
-    std::printf("     after the case:");  // RunCases, for a plain OO_CHECK
+    std::printf("     after the case:");  // FailedCaseState, for a plain EXPECT_*
   }
   std::printf(" seed %u, game time %.3f s, step %llu, screen %s\n",
               static_cast<unsigned>(state.seed),
               UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0,
               static_cast<unsigned long long>(state.steps),
               player != nullptr
-                  ? OOStringFromGUIScreenID(player->guiScreen()).c_str()
+                  ? oo::StringFromGUIScreenID(player->guiScreen()).c_str()
                   : "(no player)");
   const std::vector<Event>& entries = state.events.entries();
   const std::size_t from = entries.size() > kFailureContextEntries
@@ -368,11 +367,11 @@ void RecordLogLine(std::string_view line) {
     event.isError = true;
   }
   AddEvent(std::move(event));
-  OOLogOutputHandlerPrintLine(line);
+  oo::LogOutputHandlerPrintLine(line);
 }
 
 // The game's script events, as they are dispatched.
-class Observer final : public OOGameObserver {
+class Observer final : public oo::GameObserver {
  public:
   void shipEvent(double time, ShipEntity* ship, std::string_view name) override {
     Event event;
@@ -474,9 +473,9 @@ ShipHandle::ShipHandle(const std::shared_ptr<ShipEntity>& ship) : ship_(ship) {
 bool ShipHandle::alive() const {
   const std::shared_ptr<ShipEntity> ship = ship_.lock();
   if (ship == nullptr || UNIVERSE == nullptr) return false;
-  if (ship->status() == OOEntityStatus::kDead) return false;
+  if (ship->status() == oo::EntityStatus::kDead) return false;
   return UNIVERSE->entityForUniversalID(
-             static_cast<OOUniversalID>(id_)) == ship.get();
+             static_cast<oo::UniversalID>(id_)) == ship.get();
 }
 
 ShipEntity* ShipHandle::operator->() const {
@@ -543,19 +542,15 @@ const Event* EventRecord::firstOf(std::string_view name,
 
 void checkNoErrors(const Game& game, const char* file, int line) {
   const std::vector<Event> errors = game.errors();
-  if (errors.empty()) {
-    ::oo_test::check(true, "no error in the event record", file, line);
-    return;
-  }
-  ::oo_test::check(false, "no error in the event record", file, line);
+  if (errors.empty()) return;
+  ADD_FAILURE_AT(file, line) << "no error in the event record";
   std::printf("     %zu error entries:\n", errors.size());
   for (const Event& event : errors) PrintEvent(event);
   PrintState(file, line);
 }
 
 void fail(std::string_view message, const char* file, int line) {
-  const std::string text(message);
-  ::oo_test::check(false, text.c_str(), file, line);
+  ADD_FAILURE_AT(file, line) << message;
   PrintState(file, line);
 }
 
@@ -563,11 +558,11 @@ namespace {
 
 // The options every game here shares: headless, seeded, no add-ons, fixed
 // step and script limit.
-OOHeadlessOptions BaseOptions(std::uint32_t seed) {
-  OOHeadlessOptions options;
+oo::HeadlessOptions BaseOptions(std::uint32_t seed) {
+  oo::HeadlessOptions options;
   options.headless = true;
   options.seed = seed;
-  options.addOns = OOHeadlessOptions::AddOns::kNone;
+  options.addOns = oo::HeadlessOptions::AddOns::kNone;
   options.step = kStepSeconds;
   options.scriptTimeLimit = kScriptTimeLimitSeconds;
   return options;
@@ -647,7 +642,7 @@ Settings& Settings::keyboardCode(std::string_view code) {
   return *this;
 }
 
-bool Game::start(const OOHeadlessOptions& options, const Settings& settings) {
+bool Game::start(const oo::HeadlessOptions& options, const Settings& settings) {
   State& state = TheState();
   if (state.exists) {
     fail("a second Game in one process: one game per process; use "
@@ -657,7 +652,7 @@ bool Game::start(const OOHeadlessOptions& options, const Settings& settings) {
   }
   const auto startedAt = std::chrono::steady_clock::now();
   PrepareProcess();
-  OOLoggingInit();
+  oo::LoggingInit();
   oo::log::logger().setSink(&RecordLogLine);
   GameController::sharedController()->setObserver(&TheObserver());
   WriteSettings(settings.remaps_, settings.keyboardCode_);
@@ -691,7 +686,7 @@ bool Game::start(const OOHeadlessOptions& options, const Settings& settings) {
 }
 
 Game Game::atStartScreen(std::uint32_t seed) {
-  OOHeadlessOptions options = BaseOptions(seed);
+  oo::HeadlessOptions options = BaseOptions(seed);
   options.populate = true;
   options.startInFlight = false;
   options.inputView = true;
@@ -705,7 +700,7 @@ Game Game::atStartScreen(std::uint32_t seed) {
 
 std::string Game::screen() const {
   PlayerEntity* player = PlayerEntity::sharedPlayer();
-  return player != nullptr ? OOStringFromGUIScreenID(player->guiScreen())
+  return player != nullptr ? oo::StringFromGUIScreenID(player->guiScreen())
                            : "(no player)";
 }
 
@@ -836,7 +831,7 @@ std::string Trimmed(const std::string& text) {
   return text.substr(first, text.find_last_not_of(' ') - first + 1);
 }
 
-std::string RowText(GuiDisplayGen* gui, OOGUIRow row) {
+std::string RowText(GuiDisplayGen* gui, oo::GUIRow row) {
   if (gui == nullptr || row < 0) return std::string();
   const oo::PList text = gui->objectForRow(row);
   if (const std::string* string = text.getIf<std::string>()) return Trimmed(*string);
@@ -1118,7 +1113,7 @@ std::vector<long> Game::selectableRows() const {
   for (std::size_t row = range.location; row < range.location + range.length;
        ++row) {
     const std::optional<std::string> key =
-        gui->keyForRow(static_cast<OOGUIRow>(row));
+        gui->keyForRow(static_cast<oo::GUIRow>(row));
     if (key.has_value() && !key->empty() && *key != "SKIP-ROW") {
       rows.push_back(static_cast<long>(row));
     }
@@ -1132,26 +1127,23 @@ bool Game::exitRequested() const {
 
 void Game::checkPressEffect(std::string_view key, bool changed,
                             const char* file, int line) const {
-  if (changed) {
-    ::oo_test::check(true, "", file, line);
-    return;
-  }
+  if (changed) return;
   const std::string message =
       std::format("pressing {} had no effect at {}, game time {:.3f}\n     {}",
                   key, screen(), time(), describeKey(key));
-  ::oo_test::check(false, message.c_str(), file, line);
+  ADD_FAILURE_AT(file, line) << message;
   PrintState(file, line);
 }
 
 Game Game::scenario(std::uint32_t seed) {
-  OOHeadlessOptions options = BaseOptions(seed);
+  oo::HeadlessOptions options = BaseOptions(seed);
   options.populate = false;
   options.startInFlight = true;
   return clearedScenario(options, Settings());
 }
 
 Game Game::inFlightWithKeys(std::uint32_t seed, const Settings& settings) {
-  OOHeadlessOptions options = BaseOptions(seed);
+  oo::HeadlessOptions options = BaseOptions(seed);
   options.populate = false;
   options.startInFlight = true;
   options.inputView = true;
@@ -1163,7 +1155,7 @@ Game Game::inFlightWithKeys(std::uint32_t seed, const Settings& settings) {
 }
 
 Game Game::docked(std::uint32_t seed, const Settings& settings) {
-  OOHeadlessOptions options = BaseOptions(seed);
+  oo::HeadlessOptions options = BaseOptions(seed);
   options.populate = true;
   options.startInFlight = false;
   options.inputView = true;
@@ -1189,7 +1181,7 @@ Game Game::docked(std::uint32_t seed, const Settings& settings) {
   return game;
 }
 
-Game Game::clearedScenario(const OOHeadlessOptions& options,
+Game Game::clearedScenario(const oo::HeadlessOptions& options,
                            const Settings& settings) {
   if (!start(options, settings)) return Game();
 
@@ -1310,7 +1302,7 @@ constexpr double kNearPlayerMetres = 5000.0;
 
 // Somewhere within metres of centre, from the game's seeded generator.
 HPVector Near(HPVector centre, double metres) {
-  const HPVector direction = OORandomUnitHPVector();
+  const HPVector direction = oo::RandomUnitHPVector();
   return HPvector_add(centre, HPvector_multiply_scalar(direction, metres * randf()));
 }
 
@@ -1367,8 +1359,8 @@ void Game::remove(ShipEntity* ship) {
   // the ship dies with no explosion, and the universe takes it out in its next
   // update, as for any ship that dies, so nothing is left pointing at it.
   if (ship == oo::ToShip(universe()->station())) universe()->unMagicMainStation();
-  if (ship->status() == OOEntityStatus::kDocked) {
-    ship->setStatus(OOEntityStatus::kDead);
+  if (ship->status() == oo::EntityStatus::kDocked) {
+    ship->setStatus(oo::EntityStatus::kDead);
   } else {
     ship->setSuppressExplosion(true);
     ship->setEnergy(1);
@@ -1377,7 +1369,7 @@ void Game::remove(ShipEntity* ship) {
   std::shared_ptr<ShipEntity> held = oo::share(ship);
   const std::weak_ptr<ShipEntity> watched = held;
   held.reset();
-  const OOUniversalID id = ship->getUniversalID();
+  const oo::UniversalID id = ship->getUniversalID();
   for (int i = 0; i < 60; ++i) {  // a second at most
     const std::shared_ptr<ShipEntity> still = watched.lock();
     if (still == nullptr || universe()->entityForUniversalID(id) != still.get()) return;
@@ -1389,7 +1381,7 @@ std::vector<ShipHandle> Game::shipsWithRole(std::string_view role) {
   std::vector<ShipHandle> ships;
   for (const oo::EntityHold& entity : universe()->entityList()) {
     ShipEntity* ship = dynamic_cast<ShipEntity*>(entity.get());
-    if (ship == nullptr || ship->status() == OOEntityStatus::kDead) continue;
+    if (ship == nullptr || ship->status() == oo::EntityStatus::kDead) continue;
     if (ship->getPrimaryRole().value_or("") == role) ships.emplace_back(oo::share(ship));
   }
   return ships;
@@ -1530,7 +1522,7 @@ std::vector<std::string> Game::logLinesContaining(std::string_view text) const {
   return lines;
 }
 
-const OOPresentationRecord& Game::presentation() const {
+const oo::PresentationRecord& Game::presentation() const {
   return controller()->presentation();
 }
 
@@ -1612,45 +1604,20 @@ double Game::eval(std::string_view js) {
 
 namespace {
 
-// oo_test::runAll's loop and output, and after a case that failed, the game's
-// state (seed, game time, screen, the last events, the rerun command): a
-// plain OO_CHECK knows nothing of the game.
-int RunCases(const char* file) {
-  const std::vector<::oo_test::Case>& cases = ::oo_test::registry();
-  std::signal(SIGABRT, [](int) {
-    std::fprintf(stderr, "oo_test: abort() in case %s\n", ::oo_test::currentTest());
-    std::fflush(stderr);
-  });
-  // --case <name>: that case alone (a program whose cases each need a game of
-  // their own is registered once per case).
-  std::optional<std::string> only;
-  for (std::size_t i = 0; i + 1 < Arguments().size(); ++i) {
-    if (Arguments()[i] == "--case") only = Arguments()[i + 1];
-  }
-  std::size_t ran = 0;
-  for (const ::oo_test::Case& c : cases) {
-    if (only.has_value() && *only != c.name) continue;
-    ++ran;
-    ::oo_test::currentTest() = c.name;
-    const int before = ::oo_test::failures();
-    c.fn();
-    const bool passed = ::oo_test::failures() == before;
-    if (!passed) PrintState(file, 0);
-    std::printf("%s %s\n", passed ? "ok  " : "FAIL", c.name);
+// After a case that failed, the game's state (seed, game time, screen, the last
+// events, the rerun command): a plain EXPECT_* knows nothing of the game.
+class FailedCaseState : public ::testing::EmptyTestEventListener {
+ public:
+  explicit FailedCaseState(const char* file) : file_(file) {}
+
+  void OnTestEnd(const ::testing::TestInfo& info) override {
+    if (info.result() != nullptr && info.result()->Failed()) PrintState(file_, 0);
     std::fflush(stdout);
   }
-  std::printf("oo_test: %s: %zu tests, %d checks, %d failures\n", file, ran,
-              ::oo_test::checks(), ::oo_test::failures());
-  if (ran == 0) {
-    if (only.has_value()) {
-      std::printf("FAIL %s: no case named %s\n", file, only->c_str());
-    } else {
-      std::printf("FAIL %s: no tests registered\n", file);
-    }
-    return 2;
-  }
-  return ::oo_test::failures() == 0 ? 0 : 1;
-}
+
+ private:
+  const char* file_;
+};
 
 }  // namespace
 
@@ -1660,7 +1627,7 @@ void FinishScratch(int result) {
   const State& state = TheState();
   if (!state.scratch.empty()) {
     if (result == 0) {
-      OOLoggingTerminate();  // close the log, so its directory can go
+      oo::LoggingTerminate();  // close the log, so its directory can go
       std::error_code error;
       fs::remove_all(state.scratch, error);
     } else {
@@ -1680,8 +1647,13 @@ void exitProgram(int code) {
 
 int runMain(int argc, char** argv, const char* file) {
   ProgramPath() = argc > 0 ? argv[0] : "component";
+  // Google Test takes its own flags (--gtest_filter=<Suite>.<case> runs one
+  // case); the rest (--layout, --digest-out, --without-weapon) are the
+  // program's.
+  ::testing::InitGoogleTest(&argc, argv);
   for (int i = 1; i < argc; ++i) Arguments().emplace_back(argv[i]);
-  const int result = RunCases(file);
+  ::testing::UnitTest::GetInstance()->listeners().Append(new FailedCaseState(file));
+  const int result = RUN_ALL_TESTS();
   FinishScratch(result);
   return result;
 }

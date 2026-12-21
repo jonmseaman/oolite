@@ -26,11 +26,14 @@ MA 02110-1301, USA.
 #include "ShipEntity.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
+#include <numbers>
 #include <optional>
 #include <set>
 #include <string>
@@ -39,62 +42,62 @@ MA 02110-1301, USA.
 #include <vector>
 
 #include "AI.h"
+#include "Character.h"
+#include "Color.h"
+#include "ConstToString.h"
+#include "DebugFlags.h"
+#include "DebugGLDrawing.h"
+#include "DebugStandards.h"
+#include "Description.h"
 #include "DockEntity.h"
+#include "ECMBlastEntity.h"
+#include "EntityFilterPredicate.h"
 #include "EntityOOJavaScriptExtensions.h"
+#include "EquipmentType.h"
+#include "ExhaustPlumeEntity.h"
+#include "ExplosionCloudEntity.h"
+#include "FlashEffectEntity.h"
+#include "FlasherEntity.h"
 #include "GameController.h"
 #include "GuiDisplayGen.h"
 #include "HeadUpDisplay.h"
+#include "LaserShotEntity.h"
+#include "Maths.h"
+#include "Mesh.h"
 #include "MyOpenGLView.h"
-#include "OOCharacter.h"
-#include "OOColor.h"
 #include "OOConstToJSString.h"
-#include "OOConstToString.h"
-#include "OODebugFlags.h"
-#include "OODebugGLDrawing.h"
-#include "OODebugStandards.h"
-#include "OODescription.h"
-#include "OOECMBlastEntity.h"
-#include "OOEntityFilterPredicate.h"
-#include "OOEquipmentType.h"
-#include "OOExhaustPlumeEntity.h"
-#include "OOExplosionCloudEntity.h"
-#include "OOFlashEffectEntity.h"
-#include "OOFlasherEntity.h"
 #include "OOJSVector.h"
-#include "OOLaserShotEntity.h"
-#include "OOMaths.h"
-#include "OOMesh.h"
-#include "OOPListGameTypes.h"
-#include "OOParticleSystem.h"
-#include "OOPlanetEntity.h"
-#include "OOPlasmaShotEntity.h"
-#include "OOPolygonSprite.h"
-#include "OOQuiriumCascadeEntity.h"
-#include "OORingEffectEntity.h"
-#include "OORoleSet.h"
-#include "OOShaderMaterial.h"
-#include "OOShipGroup.h"
-#include "OOShipRegistry.h"
-#include "OOSparkEntity.h"
-#include "OOStellarBody.h"
-#include "OOStringExpander.h"
-#include "OOStringParsing.h"
-#include "OOSunEntity.h"
 #include "Octree.h"
+#include "PListGameTypes.h"
+#include "ParticleSystem.h"
+#include "PlanetEntity.h"
+#include "PlasmaShotEntity.h"
 #include "PlayerEntity.h"
 #include "PlayerEntityLegacyScriptEngine.h"
+#include "PolygonSprite.h"
 #include "ProxyPlayerEntity.h"
+#include "QuiriumCascadeEntity.h"
 #include "ResourceManager.h"
+#include "RingEffectEntity.h"
+#include "RoleSet.h"
+#include "ShaderMaterial.h"
 #include "ShipEntityAI.h"
+#include "ShipGroup.h"
+#include "ShipRegistry.h"
+#include "SparkEntity.h"
 #include "StationEntity.h"
+#include "StellarBody.h"
+#include "StringExpander.h"
+#include "StringParsing.h"
+#include "SunEntity.h"
 #include "Universe.h"
 #include "WormholeEntity.h"
 #include "oofnd/AutoreleaseScope.hpp"
+#include "oofnd/Exception.hpp"  // oo::Finally, oo::CurrentOOException
 #include "oofnd/PList.hpp"
 #include "oofnd/Scanner.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOAssert.h"
-#include "oofnd/objc/OOException.h"  // oo::Finally, oo::CurrentOOException
+#include "oofnd/objc/Assert.h"
 
 #define USEMASC 1
 
@@ -103,19 +106,19 @@ MA 02110-1301, USA.
 
 #if MASS_DEPENDENT_FUEL_PRICES
 static GLfloat calcFuelChargeRate(GLfloat myMass) {
-#define kMassCharge \
-  0.65  // the closer to 1 this number is, the more the fuel price changes from
-        // ship to ship.
-#define kBaseCharge \
-  (1.0 -            \
-   kMassCharge)  // proportion of price that doesn't change with ship's mass.
+// the closer to 1 this number is, the more the fuel price changes from ship to
+// ship.
+#define kMassCharge 0.65
+// proportion of price that doesn't change with ship's mass.
+#define kBaseCharge (1.0 - kMassCharge)
 
-  GLfloat baseMass =
-      (PLAYER != nullptr ? PLAYER->baseMass() : 0.0f);  // [PLAYER baseMass]
+  // [PLAYER baseMass]
+  GLfloat baseMass = (PLAYER != nullptr ? PLAYER->baseMass() : 0.0f);
   // if anything is wrong, use 1 (the default  charge rate).
   if (myMass <= 0.0 || baseMass <= 0.0) return 1.0;
 
-  GLfloat result = (kMassCharge * myMass / baseMass) + kBaseCharge;
+  GLfloat result =
+      static_cast<GLfloat>((kMassCharge * myMass / baseMass) + kBaseCharge);
 
   // round the result to the second decimal digit.
   result = roundf(result * 100.0f) / 100.0f;
@@ -172,18 +175,18 @@ std::optional<std::string> StringForKey(const oo::PList& dict,
 
 HPVector HPVectorForKey(const oo::PList& dict, std::string_view key) {
   const oo::PList* value = dict.find(key);
-  return OOHPVectorFromPList(value, kZeroHPVector);
+  return oo::HPVectorFromPList(value, kZeroHPVector);
 }
 
 Quaternion QuaternionForKey(const oo::PList& dict, std::string_view key) {
   const oo::PList* value = dict.find(key);
-  return OOQuaternionFromPList(value, kIdentityQuaternion);
+  return oo::QuaternionFromPList(value, kIdentityQuaternion);
 }
 
 // get<Vector>(key, kZeroVector) / at<Vector>(i, kZeroVector): nullptr is a
 // missing value.
 Vector VectorFromPList(const oo::PList* value) {
-  return OOVectorFromPList(value, kZeroVector);
+  return oo::VectorFromPList(value, kZeroVector);
 }
 
 // Was the private -repeatString:times:.
@@ -208,10 +211,10 @@ std::optional<std::string> ExpandKeyWithArgument(
     const std::optional<std::string>& argument) {
   oo::PList::Dict arguments;
   if (argument.has_value()) arguments[std::string(argumentName)] = *argument;
-  return OOExpandDescriptionString(OOStringExpanderDefaultRandomSeed(),
-                                   std::string(key),
-                                   oo::PList(std::move(arguments)), oo::PList(),
-                                   std::nullopt, OOExpandOptions::kKey);
+  return oo::ExpandDescriptionString(
+      oo::StringExpanderDefaultRandomSeed(), std::string(key),
+      oo::PList(std::move(arguments)), oo::PList(), std::nullopt,
+      oo::ExpandOptions::kKey);
 }
 
 // [key intValue] for a close-contact key (the "%d" text of a universal ID).
@@ -234,14 +237,14 @@ std::string ExpandedText(const std::string& text) {
 bool FuzzyBooleanForKey(const oo::PList& dict, std::string_view key,
                         float fallback = 0.0f) {
   const oo::PList* value = dict.find(key);
-  return OOFuzzyBooleanFromPList(value, fallback);
+  return oo::FuzzyBooleanFromPList(value, fallback);
 }
 
 // get<Vector>(key, fallback).
 Vector VectorForKey(const oo::PList& dict, std::string_view key,
                     Vector fallback) {
   const oo::PList* value = dict.find(key);
-  return OOVectorFromPList(value, fallback);
+  return oo::VectorFromPList(value, fallback);
 }
 
 // get<PList::Dict>: the dictionary, or null (nil).
@@ -285,7 +288,7 @@ namespace {
    members were compacted, and the group cleaned up, a batch ahead of the body,
    also when the body returned early. 0 at the end.
 */
-std::size_t ShipGroupCursorBatch(OOShipGroupCursor& cursor,
+std::size_t ShipGroupCursorBatch(oo::ShipGroupCursor& cursor,
                                  ShipEntity** batch) {
   std::size_t count = 0;
   while (count < 16) {
@@ -312,7 +315,7 @@ std::shared_ptr<ShipEntity> oo::NewShipObject(
 
 // The ship's set-up from its key and definition.
 bool ShipEntity::initShipSetUp(const std::string& key, const oo::PList& dict) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   initWithKey(key);
 
@@ -326,8 +329,6 @@ bool ShipEntity::initShipSetUp(const std::string& key, const oo::PList& dict) {
     maxFlightSpeed = 300;
   }
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // The -dealloc body after the subclasses' parts and the weak reference's drop,
@@ -347,8 +348,8 @@ void ShipEntity::shipWillDealloc() {
 
   setTrackCloseContacts(false);  // deallocs tracking dictionary
   if (ShipEntity* parent = oo::ToShip(parentEntity()))
-    parent->subEntityReallyDied(
-        this);  // Will do nothing if we're not really a subentity
+    // Will do nothing if we're not really a subentity
+    parent->subEntityReallyDied(this);
   clearSubEntities();
 
   shipAI = nullptr;  // DESTROY
@@ -387,14 +388,14 @@ void ShipEntity::initWithKey(const std::string& key) {
 
   isShip = true;
   entity_personality = Ranrot() & ENTITY_PERSONALITY_MAX;
-  setStatus(OOEntityStatus::kInFlight);
+  setStatus(oo::EntityStatus::kInFlight);
 
   zero_distance = SCANNER_MAX_RANGE2 * 2.0;
   weapon_recharge_rate = 6.0;
   shot_time = INITIAL_SHOT_TIME;
   ship_temperature = SHIP_MIN_CABIN_TEMP;
   weapon_temp = 0.0f;
-  currentWeaponFacing = OOWeaponFacing::kForward;
+  currentWeaponFacing = oo::WeaponFacing::kForward;
   forward_weapon_temp = 0.0f;
   aft_weapon_temp = 0.0f;
   port_weapon_temp = 0.0f;
@@ -406,40 +407,46 @@ void ShipEntity::initWithKey(const std::string& key) {
 
 static constexpr std::string_view kBoulderRole = "boulder";
 
-static GLfloat cargo_color[4] = {0.9, 0.9, 0.9, 1.0};     // gray
-static GLfloat hostile_color[4] = {1.0, 0.25, 0.0, 1.0};  // red/orange
-static GLfloat neutral_color[4] = {1.0, 1.0, 0.0, 1.0};   // yellow
-static GLfloat friendly_color[4] = {0.0, 1.0, 0.0, 1.0};  // green
-static GLfloat missile_color[4] = {0.0, 1.0, 1.0, 1.0};   // cyan
-static GLfloat police_color1[4] = {0.5, 0.0, 1.0, 1.0};   // purpley-blue
-static GLfloat police_color2[4] = {1.0, 0.0, 0.5, 1.0};   // purpley-red
-static GLfloat jammed_color[4] = {0.0, 0.0, 0.0, 0.0};    // clear black
-static GLfloat mascem_color1[4] = {0.3, 0.3, 0.3, 1.0};   // dark gray
-static GLfloat mascem_color2[4] = {0.4, 0.1, 0.4, 1.0};   // purple
+static GLfloat cargo_color[4] = {static_cast<GLfloat>(0.9),
+                                 static_cast<GLfloat>(0.9),
+                                 static_cast<GLfloat>(0.9), 1.0};  // gray
+static GLfloat hostile_color[4] = {1.0, 0.25, 0.0, 1.0};           // red/orange
+static GLfloat neutral_color[4] = {1.0, 1.0, 0.0, 1.0};            // yellow
+static GLfloat friendly_color[4] = {0.0, 1.0, 0.0, 1.0};           // green
+static GLfloat missile_color[4] = {0.0, 1.0, 1.0, 1.0};            // cyan
+static GLfloat police_color1[4] = {0.5, 0.0, 1.0, 1.0};  // purpley-blue
+static GLfloat police_color2[4] = {1.0, 0.0, 0.5, 1.0};  // purpley-red
+static GLfloat jammed_color[4] = {0.0, 0.0, 0.0, 0.0};   // clear black
+static GLfloat mascem_color1[4] = {
+    static_cast<GLfloat>(0.3), static_cast<GLfloat>(0.3),
+    static_cast<GLfloat>(0.3), 1.0};  // dark gray
+static GLfloat mascem_color2[4] = {static_cast<GLfloat>(0.4),
+                                   static_cast<GLfloat>(0.1),
+                                   static_cast<GLfloat>(0.4), 1.0};  // purple
 static GLfloat scripted_color[4] = {0.0, 0.0, 0.0,
                                     0.0};  // to be defined by script
 
-static bool IsBehaviourHostile(OOBehaviour behaviour) {
+static bool IsBehaviourHostile(oo::Behaviour behaviour) {
   switch (behaviour) {
-    case OOBehaviour::kAttackTarget:
-    case OOBehaviour::kAttackFlyToTarget:
-    case OOBehaviour::kAttackFlyFromTarget:
-    case OOBehaviour::kRunningDefense:
-    case OOBehaviour::kFleeTarget:
-    case OOBehaviour::kAttackBreakOffTarget:
-    case OOBehaviour::kAttackSlowDogfight:
-    case OOBehaviour::kEvasiveAction:
-    case OOBehaviour::kFleeEvasiveAction:
-    case OOBehaviour::kAttackFlyToTargetSix:
+    case oo::Behaviour::kAttackTarget:
+    case oo::Behaviour::kAttackFlyToTarget:
+    case oo::Behaviour::kAttackFlyFromTarget:
+    case oo::Behaviour::kRunningDefense:
+    case oo::Behaviour::kFleeTarget:
+    case oo::Behaviour::kAttackBreakOffTarget:
+    case oo::Behaviour::kAttackSlowDogfight:
+    case oo::Behaviour::kEvasiveAction:
+    case oo::Behaviour::kFleeEvasiveAction:
+    case oo::Behaviour::kAttackFlyToTargetSix:
       //	case OOBehaviour::kAttackMiningTarget:
-    case OOBehaviour::kAttackFlyToTargetTwelve:
-    case OOBehaviour::kAttackBroadside:
-    case OOBehaviour::kAttackBroadsideLeft:
-    case OOBehaviour::kAttackBroadsideRight:
-    case OOBehaviour::kCloseToBroadsideRange:
-    case OOBehaviour::kCloseWithTarget:
-    case OOBehaviour::kAttackSniper:
-    case OOBehaviour::kScriptedAttackAi:
+    case oo::Behaviour::kAttackFlyToTargetTwelve:
+    case oo::Behaviour::kAttackBroadside:
+    case oo::Behaviour::kAttackBroadsideLeft:
+    case oo::Behaviour::kAttackBroadsideRight:
+    case oo::Behaviour::kCloseToBroadsideRange:
+    case oo::Behaviour::kCloseWithTarget:
+    case oo::Behaviour::kAttackSniper:
+    case oo::Behaviour::kScriptedAttackAi:
       return true;
 
     default:
@@ -452,31 +459,32 @@ static bool IsBehaviourHostile(OOBehaviour behaviour) {
 // The stellar bodies are C++ entities: -position and -radius were the members.
 namespace {
 float SurfaceDistanceSqaredV(HPVector reference, Entity* stellar) {
-  float centerDistance =
-      HPmagnitude2(HPvector_subtract(stellar->getPosition(), reference));
-  float r = OOStellarBodyRadius(stellar);  // [stellar radius]
+  float centerDistance = static_cast<float>(
+      HPmagnitude2(HPvector_subtract(stellar->getPosition(), reference)));
+  // [stellar radius]
+  float r = static_cast<float>(oo::StellarBodyRadius(stellar));
   /*	1.35: empirical value used to help determine proximity when non-nested
                   planets are close to each other
           */
-  return centerDistance - 1.35 * r * r;
+  return static_cast<float>(centerDistance - 1.35 * r * r);
 }
 
 float SurfaceDistanceSqared(Entity* reference, Entity* stellar) {
   return SurfaceDistanceSqaredV(reference->getPosition(), stellar);
 }
 
-OOComparisonResult ComparePlanetsBySurfaceDistance(
-    Entity* e1, Entity* e2, void* context)  // the C++ planets
-{
+oo::ComparisonResult ComparePlanetsBySurfaceDistance(Entity* e1, Entity* e2,
+                                                     void* context) {
+  // the C++ planets
   HPVector p = static_cast<ShipEntity*>(context)->getPosition();  // the ship
 
   float p1 = SurfaceDistanceSqaredV(p, e1);
   float p2 = SurfaceDistanceSqaredV(p, e2);
 
-  if (p1 < p2) return OOComparisonResult::kAscending;
-  if (p1 > p2) return OOComparisonResult::kDescending;
+  if (p1 < p2) return oo::ComparisonResult::kAscending;
+  if (p1 > p2) return oo::ComparisonResult::kDescending;
 
-  return OOComparisonResult::kSame;
+  return oo::ComparisonResult::kSame;
 }
 }  // namespace
 
@@ -494,7 +502,7 @@ Vector positionOffsetForShipInRotationToAlignment(ShipEntity* ship,
   switch (padAlign[0]) {
     case static_cast<uint16_t>('c'):
     case static_cast<uint16_t>('C'):
-      result.x = 0.5 * (arbb.min.x + arbb.max.x);
+      result.x = static_cast<oo::Scalar>(0.5 * (arbb.min.x + arbb.max.x));
       break;
     case static_cast<uint16_t>('M'):
       result.x = arbb.max.x;
@@ -506,7 +514,7 @@ Vector positionOffsetForShipInRotationToAlignment(ShipEntity* ship,
   switch (padAlign[1]) {
     case static_cast<uint16_t>('c'):
     case static_cast<uint16_t>('C'):
-      result.y = 0.5 * (arbb.min.y + arbb.max.y);
+      result.y = static_cast<oo::Scalar>(0.5 * (arbb.min.y + arbb.max.y));
       break;
     case static_cast<uint16_t>('M'):
       result.y = arbb.max.y;
@@ -518,7 +526,7 @@ Vector positionOffsetForShipInRotationToAlignment(ShipEntity* ship,
   switch (padAlign[2]) {
     case static_cast<uint16_t>('c'):
     case static_cast<uint16_t>('C'):
-      result.z = 0.5 * (arbb.min.z + arbb.max.z);
+      result.z = static_cast<oo::Scalar>(0.5 * (arbb.min.z + arbb.max.z));
       break;
     case static_cast<uint16_t>('M'):
       result.z = arbb.max.z;
@@ -555,7 +563,7 @@ bool AuthorityPredicate(Entity* entity, void* parameter) {
   }
 
   // Select police units in typical scanner range
-  if (entityPart->getScanClass() == OOScanClass::kPolice &&
+  if (entityPart->getScanClass() == oo::ScanClass::kPolice &&
       HPdistance2(param->victim->getPosition(), entityPart->getPosition()) <
           SCANNER_MAX_RANGE2) {
     return true;
@@ -596,7 +604,7 @@ bool ShipEntity::isShipWithSubEntityShip(Entity* other) {
 // C++ ship.
 
 bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   // Settings shared by players & NPCs.
   //
@@ -627,8 +635,8 @@ bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
   maxFlightSpeed = shipDict.get<float>("max_flight_speed", defaultSpeed);
   max_flight_roll = shipDict.get<float>("max_flight_roll", 2.0f);
   max_flight_pitch = shipDict.get<float>("max_flight_pitch", 1.0f);
-  max_flight_yaw = shipDict.get<float>(
-      "max_flight_yaw", max_flight_pitch);  // Note by default yaw == pitch
+  // Note by default yaw == pitch
+  max_flight_yaw = shipDict.get<float>("max_flight_yaw", max_flight_pitch);
   cruiseSpeed = maxFlightSpeed * 0.8f;
 
   max_thrust = shipDict.get<float>("thrust", 15.0f);
@@ -669,19 +677,20 @@ bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
   // specifically told not to - this does not affect the ship's energy levels
   setThrowSparks(shipDict.get<bool>("throw_sparks", false));
 
-  weapon_facings = shipDict.get<int>("weapon_facings", kOOValidWeaponFacings) &
-                   kOOValidWeaponFacings;
-  if (OOWeaponFacingIsIn(weapon_facings, OOWeaponFacing::kForward))
-    forward_weapon_type = OOWeaponTypeFromString(
+  weapon_facings =
+      shipDict.get<int>("weapon_facings", oo::kValidWeaponFacings) &
+      oo::kValidWeaponFacings;
+  if (oo::WeaponFacingIsIn(weapon_facings, oo::WeaponFacing::kForward))
+    forward_weapon_type = oo::WeaponTypeFromString(
         shipDict.get<std::string>("forward_weapon_type", "EQ_WEAPON_NONE"));
-  if (OOWeaponFacingIsIn(weapon_facings, OOWeaponFacing::kAft))
-    aft_weapon_type = OOWeaponTypeFromString(
+  if (oo::WeaponFacingIsIn(weapon_facings, oo::WeaponFacing::kAft))
+    aft_weapon_type = oo::WeaponTypeFromString(
         shipDict.get<std::string>("aft_weapon_type", "EQ_WEAPON_NONE"));
-  if (OOWeaponFacingIsIn(weapon_facings, OOWeaponFacing::kPort))
-    port_weapon_type = OOWeaponTypeFromString(
+  if (oo::WeaponFacingIsIn(weapon_facings, oo::WeaponFacing::kPort))
+    port_weapon_type = oo::WeaponTypeFromString(
         shipDict.get<std::string>("port_weapon_type", "EQ_WEAPON_NONE"));
-  if (OOWeaponFacingIsIn(weapon_facings, OOWeaponFacing::kStarboard))
-    starboard_weapon_type = OOWeaponTypeFromString(
+  if (oo::WeaponFacingIsIn(weapon_facings, oo::WeaponFacing::kStarboard))
+    starboard_weapon_type = oo::WeaponTypeFromString(
         shipDict.get<std::string>("starboard_weapon_type", "EQ_WEAPON_NONE"));
 
   cloaking_device_active = false;
@@ -691,7 +700,7 @@ bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
       true);  // Nikos - switched passive cloak default to YES 20120523
   cloakAutomatic = shipDict.get<bool>("cloak_automatic", true);
 
-  missiles = shipDict.get<int>("missiles", 0);
+  missiles = static_cast<unsigned int>(shipDict.get<int>("missiles", 0));
   /* TODO: The following initializes the missile list to be blank, which
      prevents a crash caused by hasOneEquipmentItem trying to access a missile
      list previously initialized but then released.  See issue #204.  We need to
@@ -709,7 +718,8 @@ bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
   for (i = 0; i < missiles; i++) {
     missile_list[i] = nullptr;
   }
-  max_missiles = shipDict.get<int>("max_missiles", missiles);
+  max_missiles = static_cast<unsigned int>(
+      shipDict.get<int>("max_missiles", static_cast<int>(missiles)));
   if (max_missiles > SHIPENTITY_MAX_MISSILES)
     max_missiles = SHIPENTITY_MAX_MISSILES;
   if (missiles > max_missiles) missiles = max_missiles;
@@ -759,7 +769,7 @@ bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
 
   // can it be 'mined' for alloys?
   canFragment = static_cast<unsigned char>(
-      FuzzyBooleanForKey(shipDict, "fragment_chance", 0.9));
+      FuzzyBooleanForKey(shipDict, "fragment_chance", static_cast<float>(0.9)));
   isWreckage = false;
 
   // can subentities be destroyed separately?
@@ -784,13 +794,13 @@ bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
   // Load the model (must be before subentities)
   const std::optional<std::string> modelName = StringForKey(shipDict, "model");
   if (modelName.has_value()) {
-    const std::shared_ptr<::OOMesh> mesh = ::OOMesh::meshWithName(
+    const std::shared_ptr<::oo::Mesh> mesh = ::oo::Mesh::meshWithName(
         *modelName,
         std::format("{}-{:.3f}", _shipKey.value_or("(null)"),
                     _scaleFactor),  // %@ printed nil as (null)
         DictionaryForKey(shipDict, "materials"),
         DictionaryForKey(shipDict, "shaders"),
-        shipDict.get<bool>("smooth", false), OODefaultShipShaderMacros(),
+        shipDict.get<bool>("smooth", false), oo::DefaultShipShaderMacros(),
         this,  // the C++ ship
         _scaleFactor, true);
 
@@ -801,27 +811,26 @@ bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
   float density = shipDict.get<float>("density", 1.0f);
   if (octree) mass = static_cast<GLfloat>(density * 20.0f * octree->volume());
 
-  default_laser_color =
-      OOColor::brightColorWithDescription(ValueForKey(shipDict, "laser_color"));
+  default_laser_color = oo::Color::brightColorWithDescription(
+      ValueForKey(shipDict, "laser_color"));
 
   if (default_laser_color == nullptr) {
-    setLaserColor(OOColor::redColor().get());
+    setLaserColor(oo::Color::redColor().get());
   } else {
     setLaserColor(default_laser_color.get());
   }
   // exhaust emissive color
-  OORGBAComponents
-      defaultExhaustEmissiveColorComponents;  // pale blue is exhaust default
-                                              // color
+  // pale blue is exhaust default color
+  oo::RGBAComponents defaultExhaustEmissiveColorComponents;
   defaultExhaustEmissiveColorComponents.r = 0.7f;
   defaultExhaustEmissiveColorComponents.g = 0.9f;
   defaultExhaustEmissiveColorComponents.b = 1.0f;
   defaultExhaustEmissiveColorComponents.a = 0.9f;
-  std::shared_ptr<OOColor> color = OOColor::brightColorWithDescription(
+  std::shared_ptr<oo::Color> color = oo::Color::brightColorWithDescription(
       ValueForKey(shipDict, "exhaust_emissive_color"));
   if (color == nullptr)
-    color =
-        OOColor::colorWithRGBAComponents(defaultExhaustEmissiveColorComponents);
+    color = oo::Color::colorWithRGBAComponents(
+        defaultExhaustEmissiveColorComponents);
   setExhaustEmissiveColor(color.get());
 
   clearSubEntities();
@@ -829,13 +838,13 @@ bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
 
   // correctly initialise weaponRange, etc. (must be after subentity setup)
   if (isWeaponNone(forward_weapon_type)) {
-    OOWeaponType weapon_type = nullptr;
+    oo::WeaponType weapon_type = nullptr;
     bool hasTurrets = false;
     for (const auto& sub : shipSubEntities()) {
       if (!isWeaponNone(weapon_type)) break;
       ::ShipEntity* se = oo::ToShip(sub.get());
       weapon_type = se->forward_weapon_type;
-      if (se->behaviour == OOBehaviour::kTrackAsTurret) {
+      if (se->behaviour == oo::Behaviour::kTrackAsTurret) {
         hasTurrets = true;
       }
     }
@@ -887,19 +896,17 @@ bool ShipEntity::setUpFromDictionary(const oo::PList& inShipDict) {
   scriptInfo = DictionaryForKey(shipDict, "script_info");  // null when absent
 
   const oo::PList* explosion = ArrayForKey(shipDict, "explosion_type");
-  explosionType =
-      explosion != nullptr ? *explosion : oo::PList();  // null when absent
+  // null when absent
+  explosionType = explosion != nullptr ? *explosion : oo::PList();
 
   isDemoShip = false;
 
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // setUpShipFromDictionary:, subentity serialisation and set-up.
 bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   if (!setUpFromDictionary(shipDict)) return false;
 
@@ -917,13 +924,13 @@ bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
   // scan class settings. 'scanClass' is in common usage, but we could also have
   // a more standard 'scan_class' key with higher precedence. Kaks 20090810
   // let's see if scan_class is set...
-  scanClass = OOScanClassFromString(
+  scanClass = oo::ScanClassFromString(
       shipDict.get<std::string>("scan_class", "CLASS_NOT_SET"));
 
   // if not, try 'scanClass'. NOTE: non-standard capitalization is documented
   // and entrenched.
-  if (scanClass == OOScanClass::kNotSet) {
-    scanClass = OOScanClassFromString(
+  if (scanClass == oo::ScanClass::kNotSet) {
+    scanClass = oo::ScanClassFromString(
         shipDict.get<std::string>("scanClass", "CLASS_NOT_SET"));
   }
 
@@ -948,8 +955,9 @@ bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
   // from the front laser. no weapon_damage? It's a missile: set weapon_damage
   // from shipdata!
   if (weapon_damage == 0.0) {
-    weapon_damage_override = weapon_damage = shipDict.get<float>(
-        "weapon_energy", 0);  // any damage value for missiles/bombs
+    // any damage value for missiles/bombs
+    weapon_damage_override = weapon_damage =
+        shipDict.get<float>("weapon_energy", 0);
   } else {
     weapon_damage_override = 0;
   }
@@ -957,16 +965,15 @@ bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
   scannerRange = shipDict.get<float>("scanner_range",
                                      static_cast<float>(SCANNER_MAX_RANGE));
 
-  fuel = shipDict.get<unsigned short>(
-      "fuel");  // Does it make sense that this defaults to 0? Should it not be
-                // 70? -- Ahruman
+  // Does it make sense that this defaults to 0? Should it not be 70? -- Ahruman
+  fuel = shipDict.get<std::uint16_t>("fuel");
 
   fuel_accumulator = 1.0;
 
   setBounty(shipDict.get<unsigned int>("bounty", 0),
-            OOLegalStatusReason::kSetup);
+            oo::LegalStatusReason::kSetup);
 
-  OOAIAutorelease(std::move(shipAI));  // [shipAI autorelease]
+  oo::AIAutorelease(std::move(shipAI));  // [shipAI autorelease]
   shipAI = oo::makeShared<::AI>();
   shipAI->setOwner(this);
   setAITo(shipDict.get<std::string>("ai_type", "nullAI.plist"));
@@ -981,33 +988,36 @@ bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
       StringForKey(shipDict, "cargo_carried");
   if (cargoString.has_value()) {
     if (*cargoString == "SCARCE_GOODS") {
-      cargo_flag = OOCargoFlag::kFullScarce;
+      cargo_flag = oo::CargoFlag::kFullScarce;
     } else if (*cargoString == "PLENTIFUL_GOODS") {
-      cargo_flag = OOCargoFlag::kFullPlentiful;
+      cargo_flag = oo::CargoFlag::kFullPlentiful;
     } else {
-      cargo_flag = OOCargoFlag::kFullUniform;
+      cargo_flag = oo::CargoFlag::kFullUniform;
 
       std::optional<std::string> c_commodity;
       int c_amount = 1;
       oo::str::Scanner scanner(*cargoString);
-      OOCommodities* commodities =
+      oo::Commodities* commodities =
           (UNIVERSE != nullptr
                ? UNIVERSE->getCommodities()
                : nullptr);  // null: no good is defined, as a message to nil
       if (scanner.scanInt(&c_amount)) {
+        // skip whitespace
         scanner.scanCharactersFromSetNoSkip(
-            oo::str::CharacterSet::whitespace());  // skip whitespace
+            oo::str::CharacterSet::whitespace());
         c_commodity = scanner.remainder();
         if (commodities != nullptr &&
             commodities->goodDefined(c_commodity.value_or(""))) {
-          setCommodityForPod(c_commodity, c_amount);
+          setCommodityForPod(c_commodity,
+                             static_cast<oo::CargoQuantity>(c_amount));
         } else {
           c_commodity = (commodities != nullptr)
                             ? commodities->goodNamed(c_commodity.value_or(""))
                             : std::nullopt;
           if (commodities != nullptr &&
               commodities->goodDefined(c_commodity.value_or(""))) {
-            setCommodityForPod(c_commodity, c_amount);
+            setCommodityForPod(c_commodity,
+                               static_cast<oo::CargoQuantity>(c_amount));
           }
         }
       } else {
@@ -1015,14 +1025,16 @@ bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
         c_commodity = StringForKey(shipDict, "cargo_carried");
         if (commodities != nullptr &&
             commodities->goodDefined(c_commodity.value_or(""))) {
-          setCommodityForPod(c_commodity, c_amount);
+          setCommodityForPod(c_commodity,
+                             static_cast<oo::CargoQuantity>(c_amount));
         } else {
           c_commodity = (commodities != nullptr)
                             ? commodities->goodNamed(c_commodity.value_or(""))
                             : std::nullopt;
           if (commodities != nullptr &&
               commodities->goodDefined(c_commodity.value_or(""))) {
-            setCommodityForPod(c_commodity, c_amount);
+            setCommodityForPod(c_commodity,
+                               static_cast<oo::CargoQuantity>(c_amount));
           }
         }
       }
@@ -1034,18 +1046,18 @@ bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
     cargo.clear();
 
     setUpCargoType(*cargoString);
-  } else if (scanClass != OOScanClass::kCargo) {
+  } else if (scanClass != oo::ScanClass::kCargo) {
     cargo.clear();
     // if not OOScanClass::kCargo, and no cargo type set, default to
     // OOCargoType::kNotCargo
-    cargo_type = OOCargoType::kNotCargo;
+    cargo_type = oo::CargoType::kNotCargo;
   }
 
   hasScoopMessage = shipDict.get<bool>("has_scoop_message", true);
 
   roleSet = nullptr;
-  if (const std::shared_ptr<::OORoleSet> roles =
-          ::OORoleSet::roleSetWithString(shipDict.get<std::string>("roles")))
+  if (const std::shared_ptr<::oo::RoleSet> roles =
+          ::oo::RoleSet::roleSetWithString(shipDict.get<std::string>("roles")))
     roleSet = roles->roleSetWithRemovedRole("player");
   primaryRole.reset();
 
@@ -1089,25 +1101,24 @@ bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
 
   accuracy = shipDict.get<float>("accuracy", -100.0f);  // Out-of-range default
   if (accuracy < -5.0f || accuracy > 10.0f) {
-    accuracy = (randf() * 10.0) - 5.0;
+    accuracy = static_cast<GLfloat>((randf() * 10.0) - 5.0);
 
-    if (accuracy < 0.0f &&
-        (scanClass == OOScanClass::kMilitary ||
-         scanClass == OOScanClass::kPolice)) {  // police and military pilots
-                                                // have a better average skill.
+    // police and military pilots have a better average skill.
+    if (accuracy < 0.0f && (scanClass == oo::ScanClass::kMilitary ||
+                            scanClass == oo::ScanClass::kPolice)) {
       accuracy = -accuracy;
     }
   }
-  if (scanClass ==
-      OOScanClass::kMissile) {  // missile accuracy range is 0 to 10
-    accuracy = OOClamp_0_max_f(accuracy, 10.0f);
+  // missile accuracy range is 0 to 10
+  if (scanClass == oo::ScanClass::kMissile) {
+    accuracy = oo::Clamp_0_max_f(accuracy, 10.0f);
   }
   setAccuracy(accuracy);  // set derived variables
   _missed_shots = 0;
 
   //  escorts
-  _maxEscortCount = MIN(shipDict.get<unsigned char>("escorts", 0),
-                        static_cast<uint8_t>(MAX_ESCORTS));
+  _maxEscortCount = std::min(shipDict.get<unsigned char>("escorts", 0),
+                             static_cast<uint8_t>(MAX_ESCORTS));
   _pendingEscortCount = _maxEscortCount;
   if (_pendingEscortCount == 0 &&
       ArrayForKey(shipDict, "escort_roles") != nullptr) {
@@ -1147,9 +1158,9 @@ bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
       if (const oo::PList* entry = characters.find(*pilotKey)) cdict = *entry;
     }
     if (!cdict.isNull()) {
-      std::shared_ptr<OOCharacter> pilot =
-          OOCharacter::characterWithDictionary(cdict);
-      setCrew(std::vector<std::shared_ptr<OOCharacter>>{pilot});
+      std::shared_ptr<oo::Character> pilot =
+          oo::Character::characterWithDictionary(cdict);
+      setCrew(std::vector<std::shared_ptr<oo::Character>>{pilot});
     }
   }
 
@@ -1162,8 +1173,6 @@ bool ShipEntity::setUpShipFromDictionary(const oo::PList& shipDict) {
       shipDict.get<float>("reaction_time", COMBAT_AI_STANDARD_REACTION_TIME);
 
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 void ShipEntity::setSubIdx(std::size_t value) { _subIdx = value; }
@@ -1190,8 +1199,8 @@ std::optional<std::string> ShipEntity::serializeShipSubEntities() {
 
 void ShipEntity::deserializeShipSubEntitiesFrom(const std::string& string) {
   const std::vector<oo::EntityHold> subEnts = shipSubEntities();
-  const std::u16string units = oo::utf8ToUtf16(
-      string);  // indexed in UTF-16 units, as -substringWithRange: was
+  // indexed in UTF-16 units, as -substringWithRange: was
+  const std::u16string units = oo::utf8ToUtf16(string);
   std::ptrdiff_t i, idx,
       start = static_cast<std::ptrdiff_t>(subEnts.size()) - 1;
   std::ptrdiff_t strMaxIdx = static_cast<std::ptrdiff_t>(units.size()) - 1;
@@ -1201,7 +1210,7 @@ void ShipEntity::deserializeShipSubEntitiesFrom(const std::string& string) {
   for (i = start; i >= 0; i--) {
     se = oo::ToShip(subEnts[static_cast<std::size_t>(i)].get());
     idx = (se != nullptr
-               ? se->subIdx()
+               ? static_cast<std::ptrdiff_t>(se->subIdx())
                : 0);  // should be identical to i, but better safe than sorry...
     if (idx <= strMaxIdx && units[static_cast<std::size_t>(idx)] == u'0') {
       if (se != nullptr) se->setSuppressExplosion(false);
@@ -1213,7 +1222,7 @@ void ShipEntity::deserializeShipSubEntitiesFrom(const std::string& string) {
 }
 
 bool ShipEntity::setUpSubEntities() {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   unsigned int i;
   const oo::PList shipDict = shipInfoDictionary();
@@ -1228,7 +1237,7 @@ bool ShipEntity::setUpSubEntities() {
     const std::vector<std::string> definition =
         oo::str::tokens(plumes->at<std::string>(i));
     // The plume's object is the root façade; nil for no tokens.
-    addSubEntity(oo::MadeEntity(OOExhaustPlumeEntity::exhaustForShip(
+    addSubEntity(oo::MadeEntity(oo::ExhaustPlumeEntity::exhaustForShip(
         this, definition,
         _scaleFactor)));  // its object made as before (null for none)
   }
@@ -1244,30 +1253,29 @@ bool ShipEntity::setUpSubEntities() {
                           : oo::PList());
   }
 
-  no_draw_distance = _profileRadius * _profileRadius * NO_DRAW_DISTANCE_FACTOR *
-                     NO_DRAW_DISTANCE_FACTOR * 2.0;
+  no_draw_distance = static_cast<GLfloat>(_profileRadius * _profileRadius *
+                                          NO_DRAW_DISTANCE_FACTOR *
+                                          NO_DRAW_DISTANCE_FACTOR * 2.0);
 
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 GLfloat ShipEntity::frustumRadius() {
-  OOScalar exhaust_length = 0;
+  oo::Scalar exhaust_length = 0;
   for (const auto& exhaust : exhausts()) {
     Entity* exEnt = exhaust.get();
     const double exRadius = exEnt != nullptr
                                 ? exEnt->findCollisionRadius()
                                 : 0;  // a message to nil answered 0
     if (exRadius > exhaust_length) {
-      exhaust_length = exRadius;
+      exhaust_length = static_cast<oo::Scalar>(exRadius);
     }
   }
   return _profileRadius + exhaust_length;
 }
 
 bool ShipEntity::setUpOneSubentity(const oo::PList& subentDict) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   const std::optional<std::string> type = StringForKey(subentDict, "type");
   if (type == "flasher") {
@@ -1275,14 +1283,12 @@ bool ShipEntity::setUpOneSubentity(const oo::PList& subentDict) {
   } else {
     return setUpOneStandardSubentity(subentDict, type == "ball_turret");
   }
-
-  OOJS_PROFILE_EXIT
 }
 
 bool ShipEntity::setUpOneFlasher(const oo::PList& subentDict) {
   // The flasher's object is the nearest façade left.
-  const std::shared_ptr<OOFlasherEntity> flasher =
-      OOFlasherEntity::flasherWithDictionary(subentDict);
+  const std::shared_ptr<oo::FlasherEntity> flasher =
+      oo::FlasherEntity::flasherWithDictionary(subentDict);
   Entity* flasherPart = oo::MadeEntity(flasher);  // its object made as before
   if (flasherPart != nullptr)
     flasherPart->setPosition(HPvector_multiply_scalar(
@@ -1335,23 +1341,24 @@ bool ShipEntity::setUpOneStandardSubentity(const oo::PList& subentDict,
     subentity->setReference(vector_forward_from_quaternion(subOrientation));
   // subentities inherit parent personality
   if (subentity != nullptr)
-    subentity->setEntityPersonalityInt(entityPersonalityInt());
+    subentity->setEntityPersonalityInt(
+        static_cast<uint16_t>(entityPersonalityInt()));
 
   if (asTurret) {
     if (subentity != nullptr)
-      subentity->setBehaviour(OOBehaviour::kTrackAsTurret);
+      subentity->setBehaviour(oo::Behaviour::kTrackAsTurret);
     if (subentity != nullptr)
-      subentity->setWeaponRechargeRate(
-          subentDict.get<float>("fire_rate", TURRET_SHOT_FREQUENCY));
+      subentity->setWeaponRechargeRate(subentDict.get<float>(
+          "fire_rate", static_cast<float>(TURRET_SHOT_FREQUENCY)));
     if (subentity != nullptr)
       subentity->setWeaponEnergy(
           subentDict.get<float>("weapon_energy", TURRET_TYPICAL_ENERGY));
     if (subentity != nullptr)
       subentity->setWeaponRange(
           subentDict.get<float>("weapon_range", TURRET_SHOT_RANGE));
-    if (subentity != nullptr) subentity->setStatus(OOEntityStatus::kActive);
+    if (subentity != nullptr) subentity->setStatus(oo::EntityStatus::kActive);
   } else {
-    if (subentity != nullptr) subentity->setStatus(OOEntityStatus::kInactive);
+    if (subentity != nullptr) subentity->setStatus(oo::EntityStatus::kInactive);
   }
 
   const oo::PList* scriptInfoOverride = subentDict.find("script_info");
@@ -1405,38 +1412,38 @@ void ShipEntity::setUpCargoType(const std::string& cargoString) {
   cargo_type = StringToCargoType(cargoString);
 
   switch (cargo_type) {
-    case OOCargoType::kSlaves:
+    case oo::CargoType::kSlaves:
       commodity_amount = 1;
       commodity_type = "slaves";
-      cargo_type = OOCargoType::kRandom;  // not realy random, but it tells that
-                                          // cargo is selected.
+      // not realy random, but it tells that cargo is selected.
+      cargo_type = oo::CargoType::kRandom;
       break;
 
-    case OOCargoType::kAlloy:
+    case oo::CargoType::kAlloy:
       commodity_amount = 1;
       commodity_type = "alloys";
-      cargo_type = OOCargoType::kRandom;
+      cargo_type = oo::CargoType::kRandom;
       break;
 
-    case OOCargoType::kMinerals:
+    case oo::CargoType::kMinerals:
       commodity_amount = 1;
       commodity_type = "minerals";
-      cargo_type = OOCargoType::kRandom;
+      cargo_type = oo::CargoType::kRandom;
       break;
 
-    case OOCargoType::kThargoid:
+    case oo::CargoType::kThargoid:
       commodity_amount = 1;
       commodity_type = "alien_items";
-      cargo_type = OOCargoType::kRandom;
+      cargo_type = oo::CargoType::kRandom;
       break;
 
-    case OOCargoType::kScriptedItem:
-      commodity_amount =
-          1;  // value > 0 is needed to be recognised as cargo by scripts;
+    case oo::CargoType::kScriptedItem:
+      // value > 0 is needed to be recognised as cargo by scripts;
+      commodity_amount = 1;
       commodity_type = std::nullopt;  // will be defined elsewhere when needed.
       break;
 
-    case OOCargoType::kRandom:
+    case oo::CargoType::kRandom:
       // Could already be set by the cargo_carried key. If not, ensure at least
       // one.
       if (commodity_amount == 0) commodity_amount = 1;
@@ -1460,7 +1467,7 @@ void ShipEntity::clearSubEntities() {
   subEntities.clear();
 
   // reset size & mass!
-  collision_radius = findCollisionRadius();
+  collision_radius = static_cast<GLfloat>(findCollisionRadius());
   _profileRadius = collision_radius;
   float density = shipinfoDictionary.get<float>("density", 1.0f);
   if (octree) mass = static_cast<GLfloat>(density * 20.0f * octree->volume());
@@ -1481,13 +1488,13 @@ std::optional<std::string> ShipEntity::shortDescriptionComponents() {
 GLfloat ShipEntity::getSunGlareFilter() { return sunGlareFilter; }
 
 void ShipEntity::setSunGlareFilter(GLfloat newValue) {
-  sunGlareFilter = OOClamp_0_1_f(newValue);
+  sunGlareFilter = oo::Clamp_0_1_f(newValue);
 }
 
 GLfloat ShipEntity::getAccuracy() { return accuracy; }
 
 void ShipEntity::setAccuracy(GLfloat new_accuracy) {
-  if (new_accuracy < 0.0f && scanClass == OOScanClass::kMissile) {
+  if (new_accuracy < 0.0f && scanClass == oo::ScanClass::kMissile) {
     new_accuracy = 0.0;
   } else if (new_accuracy < -5.0f) {
     new_accuracy = -5.0;
@@ -1495,22 +1502,22 @@ void ShipEntity::setAccuracy(GLfloat new_accuracy) {
     new_accuracy = 10.0;
   }
   accuracy = new_accuracy;
-  pitch_tolerance = 0.01 * (85.0f + accuracy);
+  pitch_tolerance = static_cast<GLfloat>(0.01 * (85.0f + accuracy));
   // especially against small targets, less good pilots will waste some shots
-  aim_tolerance = 240.0 - (18.0f * accuracy);
+  aim_tolerance = static_cast<GLfloat>(240.0 - (18.0f * accuracy));
 
   if (accuracy >= COMBAT_AI_ISNT_AWFUL && missile_load_time < 0.1) {
-    missile_load_time =
-        2.0;  // smart enough not to waste all missiles on 1 ECM!
+    // smart enough not to waste all missiles on 1 ECM!
+    missile_load_time = 2.0;
   }
 }
 
-::OOMesh* ShipEntity::mesh() {
-  return static_cast<::OOMesh*>(
-      getDrawable());  // a ship's drawable is its mesh
+::oo::Mesh* ShipEntity::mesh() {
+  // a ship's drawable is its mesh
+  return static_cast<::oo::Mesh*>(getDrawable());
 }
 
-void ShipEntity::setMesh(::OOMesh* mesh) {
+void ShipEntity::setMesh(::oo::Mesh* mesh) {
   if (mesh != this->mesh()) {
     setDrawable(mesh);
     octree = mesh ? mesh->getOctree() : std::shared_ptr<Octree>();
@@ -1543,8 +1550,8 @@ std::size_t ShipEntity::subEntityCount() { return subEntities.size(); }
 
 bool ShipEntity::hasSubEntity(Entity* sub) {
   // Identity: a subentity's -isEqual: is NSObject's.
-  return sub != nullptr && oo::FindHold(subEntities, sub) !=
-                               subEntities.end();  // the list holds no null
+  // the list holds no null
+  return sub != nullptr && oo::FindHold(subEntities, sub) != subEntities.end();
 }
 
 std::vector<oo::EntityHold> ShipEntity::subEntityEnumerator() {
@@ -1562,7 +1569,7 @@ std::vector<oo::EntityHold> ShipEntity::shipSubEntities() {
 std::vector<oo::EntityHold> ShipEntity::flasherEnumerator() {
   std::vector<oo::EntityHold> flashers;
   for (const auto& sub : subEntities) {
-    if (dynamic_cast<OOFlasherEntity*>(sub.get()) != nullptr)
+    if (dynamic_cast<oo::FlasherEntity*>(sub.get()) != nullptr)
       flashers.push_back(sub);
   }
   return flashers;
@@ -1571,7 +1578,7 @@ std::vector<oo::EntityHold> ShipEntity::flasherEnumerator() {
 std::vector<oo::EntityHold> ShipEntity::exhausts() {
   std::vector<oo::EntityHold> result;
   for (const auto& sub : subEntities) {
-    if (dynamic_cast<OOExhaustPlumeEntity*>(sub.get()) != nullptr)
+    if (dynamic_cast<oo::ExhaustPlumeEntity*>(sub.get()) != nullptr)
       result.push_back(sub);
   }
   return result;
@@ -1621,23 +1628,25 @@ void ShipEntity::setSubEntityTakingDamage(::ShipEntity* sub) {
 
 ::OOScript* ShipEntity::shipAIScript() { return aiScript.get(); }
 
-OOTimeAbsolute ShipEntity::shipAIScriptWakeTime() { return aiScriptWakeTime; }
+oo::TimeAbsolute ShipEntity::shipAIScriptWakeTime() { return aiScriptWakeTime; }
 
-void ShipEntity::setAIScriptWakeTime(OOTimeAbsolute t) { aiScriptWakeTime = t; }
+void ShipEntity::setAIScriptWakeTime(oo::TimeAbsolute t) {
+  aiScriptWakeTime = t;
+}
 
 std::optional<std::string> ShipEntity::descriptionComponents() const {
-  ShipEntity* self =
-      const_cast<ShipEntity*>(this);  // the getters it called are not const
+  // the getters it called are not const
+  ShipEntity* self = const_cast<ShipEntity*>(this);
   if (!self->getIsSubEntity()) {
     // [super descriptionComponents]: the entity's own components.
     return std::format(
         "\"{}\" {}", self->getName().value_or("(null)"),
-        OOEntityWithDrawable::descriptionComponents().value_or("(null)"));
+        oo::EntityWithDrawable::descriptionComponents().value_or("(null)"));
   } else {
     // ID, scanClass and status are of no interest for subentities.
     const std::string_view subtype =
-        self->getBehaviour() == OOBehaviour::kTrackAsTurret ? "(turret)"
-                                                            : "(subentity)";
+        self->getBehaviour() == oo::Behaviour::kTrackAsTurret ? "(turret)"
+                                                              : "(subentity)";
 
     return std::format("\"{}\" position: {} {}",
                        self->getName().value_or("(null)"),
@@ -1652,7 +1661,7 @@ BoundingBox ShipEntity::findBoundingBoxRelativeToPosition(HPVector opv,
                                                           Vector _i, Vector _j,
                                                           Vector _k) {
   // HPVect: check that this conversion doesn't lose needed precision
-  ::OOMesh* mesh = this->mesh();
+  ::oo::Mesh* mesh = this->mesh();
   if (mesh == nullptr) return BoundingBox{};  // a message to nil answered zero
   return mesh->findBoundingBoxRelativeToPosition(HPVectorToVector(opv), _i, _j,
                                                  _k, HPVectorToVector(position),
@@ -1664,8 +1673,8 @@ Octree* ShipEntity::getOctree() { return octree.get(); }
 float ShipEntity::volume() { return octree ? octree->volume() : 0.0f; }
 
 GLfloat ShipEntity::doesHitLine(HPVector v0, HPVector v1) {
-  Vector u0 = HPVectorToVector(
-      HPvector_between(position, v0));  // relative to origin of model / octree
+  // relative to origin of model / octree
+  Vector u0 = HPVectorToVector(HPvector_between(position, v0));
   Vector u1 = HPVectorToVector(HPvector_between(position, v1));
   Vector w0 = make_vector(dot_product(u0, v_right), dot_product(u0, v_up),
                           dot_product(u0, v_forward));  // in ijk vectors
@@ -1677,15 +1686,15 @@ GLfloat ShipEntity::doesHitLine(HPVector v0, HPVector v1) {
 GLfloat ShipEntity::doesHitLine(HPVector v0, HPVector v1,
                                 ::ShipEntity** hitEntity) {
   if (hitEntity) hitEntity[0] = static_cast<::ShipEntity*>(nullptr);
-  Vector u0 = HPVectorToVector(
-      HPvector_between(position, v0));  // relative to origin of model / octree
+  // relative to origin of model / octree
+  Vector u0 = HPVectorToVector(HPvector_between(position, v0));
   Vector u1 = HPVectorToVector(HPvector_between(position, v1));
   Vector w0 = make_vector(dot_product(u0, v_right), dot_product(u0, v_up),
                           dot_product(u0, v_forward));  // in ijk vectors
   Vector w1 = make_vector(dot_product(u1, v_right), dot_product(u1, v_up),
                           dot_product(u1, v_forward));
   GLfloat hit_distance = octree ? octree->isHitByLine(w0, w1) : 0.0f;
-  if (hit_distance) {
+  if (static_cast<bool>(hit_distance)) {
     if (hitEntity) hitEntity[0] = this;
   }
 
@@ -1701,7 +1710,8 @@ GLfloat ShipEntity::doesHitLine(HPVector v0, HPVector v1,
     w1 = resolveVectorInIJK(u1, ijk);
 
     GLfloat hitSub = (se->octree ? se->octree->isHitByLine(w0, w1) : 0.0f);
-    if (hitSub && (hit_distance == 0 || hit_distance > hitSub)) {
+    if (static_cast<bool>(hitSub) &&
+        (hit_distance == 0 || hit_distance > hitSub)) {
       hit_distance = hitSub;
       if (hitEntity) {
         *hitEntity = se;
@@ -1714,8 +1724,8 @@ GLfloat ShipEntity::doesHitLine(HPVector v0, HPVector v1,
 
 GLfloat ShipEntity::doesHitLine(HPVector v0, HPVector v1, HPVector o, Vector i,
                                 Vector j, Vector k) {
-  Vector u0 = HPVectorToVector(
-      HPvector_between(o, v0));  // relative to origin of model / octree
+  // relative to origin of model / octree
+  Vector u0 = HPVectorToVector(HPvector_between(o, v0));
   Vector u1 = HPVectorToVector(HPvector_between(o, v1));
   Vector w0 = make_vector(dot_product(u0, i), dot_product(u0, j),
                           dot_product(u0, k));  // in ijk vectors
@@ -1725,16 +1735,16 @@ GLfloat ShipEntity::doesHitLine(HPVector v0, HPVector v1, HPVector o, Vector i,
 }
 
 void ShipEntity::wasAddedToUniverse() {
-  OOEntityWithDrawable::wasAddedToUniverse();  // [super wasAddedToUniverse]
+  oo::EntityWithDrawable::wasAddedToUniverse();  // [super wasAddedToUniverse]
 
   // if we have a universal id then we can proceed to set up any
   // stuff that happens when we get added to the UNIVERSE
   if (universalID != NO_TARGET) {
     // set up escorts
-    if ((status() == OOEntityStatus::kInFlight ||
-         status() == OOEntityStatus::kLaunching) &&
-        _pendingEscortCount != 0)  // just popped into existence
-    {
+    if ((status() == oo::EntityStatus::kInFlight ||
+         status() == oo::EntityStatus::kLaunching) &&
+        _pendingEscortCount != 0) {
+      // just popped into existence
       setUpEscorts();
     } else {
       /*	Earlier there was a silly log message here because I thought
@@ -1805,7 +1815,7 @@ bool ShipEntity::isVisible() { return cam_zero_distance <= no_draw_distance; }
 
 bool ShipEntity::isBeacon() { return beaconCode().has_value(); }
 
-OOHUDBeaconIcon* ShipEntity::beaconDrawable() {
+oo::HUDBeaconIcon* ShipEntity::beaconDrawable() {
   if (_beaconDrawable == nullptr) {
     const std::u16string beaconCode =
         oo::utf8ToUtf16(_beaconCode.value_or(std::string()));
@@ -1816,16 +1826,18 @@ OOHUDBeaconIcon* ShipEntity::beaconDrawable() {
       const oo::PList iconData =
           (iconEntry != nullptr) ? *iconEntry : oo::PList();
       if (iconData.isArray())
-        _beaconDrawable = OOPolygonSprite::initWithDataArray(
-            iconData, 0.5, *_beaconCode);  // null where it answered nil
+        // null where it answered nil
+        _beaconDrawable =
+            oo::PolygonSprite::initWithDataArray(iconData, 0.5, *_beaconCode);
     }
 
     if (_beaconDrawable == nullptr) {
       if (length > 0)
-        _beaconDrawable = oo::makeShared<OOHUDBeaconCodeIcon>(
-            oo::utf16ToUtf8(beaconCode.substr(0, 1)));  // -substringToIndex:1
+        // -substringToIndex:1
+        _beaconDrawable = oo::makeShared<oo::HUDBeaconCodeIcon>(
+            oo::utf16ToUtf8(beaconCode.substr(0, 1)));
       else
-        _beaconDrawable = oo::makeShared<OOHUDBeaconCodeIcon>(std::string());
+        _beaconDrawable = oo::makeShared<oo::HUDBeaconCodeIcon>(std::string());
     }
   }
 
@@ -1906,14 +1918,12 @@ void ShipEntity::setUpEscorts() {
 
   if (_maxEscortCount < _pendingEscortCount) {
     if (hasPrimaryRole("police") || hasPrimaryRole("hunter")) {
-      _maxEscortCount =
-          MAX_ESCORTS;  // police and hunters get up to MAX_ESCORTS, overriding
-                        // the 'escorts' key.
+      // police and hunters get up to MAX_ESCORTS, overriding the 'escorts' key.
+      _maxEscortCount = MAX_ESCORTS;
       updateEscortFormation();
     } else {
-      _pendingEscortCount =
-          _maxEscortCount;  // other ships can only get what's defined inside
-                            // their 'escorts' key.
+      // other ships can only get what's defined inside their 'escorts' key.
+      _pendingEscortCount = _maxEscortCount;
     }
   }
 
@@ -1946,18 +1956,18 @@ void ShipEntity::setUpEscorts() {
     }
   }
 
-  ::OOShipGroup* escortGroup = this->escortGroup();
+  ::oo::ShipGroup* escortGroup = this->escortGroup();
   if (group() == nullptr) {
-    setGroup(escortGroup);  // should probably become a copy of the escortGroup
-                            // post NMSR.
+    // should probably become a copy of the escortGroup post NMSR.
+    setGroup(escortGroup);
   }
   if (escortGroup != nullptr) escortGroup->setLeader(this);
 
   refreshEscortPositions();
 
-  uint8_t currentEscortCount =
-      (escortGroup != nullptr ? escortGroup->count() : 0) -
-      1;  // always at least 0.
+  // always at least 0.
+  uint8_t currentEscortCount = static_cast<uint8_t>(
+      (escortGroup != nullptr ? escortGroup->count() : 0) - 1);
 
   while (_pendingEscortCount > 0 &&
          (isThargoid() || currentEscortCount < _maxEscortCount)) {
@@ -1976,8 +1986,8 @@ void ShipEntity::setUpEscorts() {
     escorter.reset();
 
     _pendingEscortCount--;
-    currentEscortCount =
-        (escortGroup != nullptr ? escortGroup->count() : 0) - 1;
+    currentEscortCount = static_cast<uint8_t>(
+        (escortGroup != nullptr ? escortGroup->count() : 0) - 1);
   }
   // done assigning escorts
   _pendingEscortCount = 0;
@@ -1992,24 +2002,24 @@ void ShipEntity::setUpMixedEscorts() {
                 oo::EntityDescription(this));
     return;
   }
-  OOGovernmentID government;
+  oo::GovernmentID government;
 
   const oo::PList systeminfo =
       (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList());
-  government = systeminfo.get<unsigned char>(std::string(KEY_GOVERNMENT));
+  government = systeminfo.get<unsigned char>(KEY_GOVERNMENT);
 
-  ::OOShipGroup* escortGroup = this->escortGroup();
+  ::oo::ShipGroup* escortGroup = this->escortGroup();
   if (group() == nullptr) {
-    setGroup(escortGroup);  // should probably become a copy of the escortGroup
-                            // post NMSR.
+    // should probably become a copy of the escortGroup post NMSR.
+    setGroup(escortGroup);
   }
   if (escortGroup != nullptr) escortGroup->setLeader(this);
   _maxEscortCount = MAX_ESCORTS;
   refreshEscortPositions();
 
-  uint8_t currentEscortCount =
-      (escortGroup != nullptr ? escortGroup->count() : 0) -
-      1;  // always at least 0
+  // always at least 0
+  uint8_t currentEscortCount = static_cast<uint8_t>(
+      (escortGroup != nullptr ? escortGroup->count() : 0) - 1);
 
   _maxEscortCount = 0;
   int8_t i = 0;
@@ -2020,17 +2030,16 @@ void ShipEntity::setUpMixedEscorts() {
     }
     // int rather than uint because, at least for min, there is a
     // use to giving a negative value
-    int8_t min = escortDefinition.get<int>("min", 0);
-    int8_t max = escortDefinition.get<int>("max", 2);
+    int8_t min = static_cast<int8_t>(escortDefinition.get<int>("min", 0));
+    int8_t max = static_cast<int8_t>(escortDefinition.get<int>("max", 2));
     const std::string escortRole =
         escortDefinition.get<std::string>("role", "escort");
     int8_t desired = max;
     if (min < desired) {
       for (i = min; i < max; i++) {
-        if (Ranrot() % 11 < static_cast<unsigned>(government) +
-                                2)  // unsigned, as the comparison converted it
-                                    // (GCC -Wsign-compare)
-        {
+        if (Ranrot() % 11 < static_cast<unsigned>(government) + 2) {
+          // unsigned, as the comparison converted it
+          // (GCC -Wsign-compare)
           desired--;
         }
       }
@@ -2138,7 +2147,7 @@ void ShipEntity::setUpMixedEscorts() {
 }
 
 void ShipEntity::setUpOneEscort(::ShipEntity* escorter,
-                                ::OOShipGroup* escortGroup,
+                                ::oo::ShipGroup* escortGroup,
                                 const std::string& /*escortRole*/,
                                 HPVector ex_pos, uint8_t currentEscortCount) {
   std::string autoAI;
@@ -2150,13 +2159,13 @@ void ShipEntity::setUpOneEscort(::ShipEntity* escorter,
     defaultRole = "wingman";
     pilotRole = "police";  // police are always insured.
   } else {
-    pilotRole =
-        bounty ? "pirate" : "hunter";  // hunters have insurancies, pirates not.
+    // hunters have insurancies, pirates not.
+    pilotRole = bounty ? "pirate" : "hunter";
   }
 
   double dd = escorter->collision_radius;
 
-  if (EXPECT(currentEscortCount < static_cast<uint8_t>(MAX_ESCORTS))) {
+  if (currentEscortCount < static_cast<uint8_t>(MAX_ESCORTS)) [[likely]] {
     // spread them around a little randomly
     ex_pos.x += dd * 6.0 * (randf() - 0.5);
     ex_pos.y += dd * 6.0 * (randf() - 0.5);
@@ -2173,7 +2182,7 @@ void ShipEntity::setUpOneEscort(::ShipEntity* escorter,
 
   if (!(escorter != nullptr
             ? escorter->getCrew()
-            : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
+            : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
            .has_value()) {
     if (escorter != nullptr) escorter->setSingleCrewWithRole(pilotRole);
   }
@@ -2182,15 +2191,15 @@ void ShipEntity::setUpOneEscort(::ShipEntity* escorter,
     escorter->setPrimaryRole(defaultRole);  // for mothership
   // in case this hasn't yet been set, make sure escorts get a real scan class
   // shouldn't happen very often, but is possible
-  if (scanClass == OOScanClass::kNotSet) {
-    scanClass = OOScanClass::kNeutral;
+  if (scanClass == oo::ScanClass::kNotSet) {
+    scanClass = oo::ScanClass::kNeutral;
   }
   if (escorter != nullptr)
     escorter->setScanClass(scanClass);  // you are the same as I
 
   if (getBounty() == 0) {
     if (escorter != nullptr)
-      escorter->setBounty(0, OOLegalStatusReason::kSetup);
+      escorter->setBounty(0, oo::LegalStatusReason::kSetup);
   }  // Avoid dirty escorts for clean mothers
 
   // find the right autoAI.
@@ -2198,10 +2207,10 @@ void ShipEntity::setUpOneEscort(::ShipEntity* escorter,
       "autoAImap.plist", "Config", true);
   const std::optional<std::string> mappedAI =
       StringForKey(autoAIMap, defaultRole);
-  if (mappedAI.has_value())
+  if (mappedAI.has_value()) {
     autoAI = *mappedAI;
-  else  // no 'wingman' defined in autoAImap?
-  {
+  } else {
+    // no 'wingman' defined in autoAImap?
     autoAI = autoAIMap.get<std::string>("escort", "nullAI.plist");
   }
 
@@ -2224,7 +2233,7 @@ void ShipEntity::setUpOneEscort(::ShipEntity* escorter,
   if (escorter != nullptr)
     escorter->setOwner(this);  // mark self as group leader
 
-  if (status() == OOEntityStatus::kDocked) {
+  if (status() == oo::EntityStatus::kDocked) {
     // A station's and a dock's C++ parts answer (no other owner answered the
     // selector).
     if (::StationEntity* station = oo::ToStation(owner()))
@@ -2233,12 +2242,12 @@ void ShipEntity::setUpOneEscort(::ShipEntity* escorter,
       dock->addShipToLaunchQueue(escorter, false);
   } else {
     if (UNIVERSE != nullptr)
-      UNIVERSE->addEntity(
-          escorter);  // OOEntityStatus::kInFlight, AI state GLOBAL
+      // OOEntityStatus::kInFlight, AI state GLOBAL
+      UNIVERSE->addEntity(escorter);
     if (escortAI != nullptr)
-      escortAI->setState(
-          "FLYING_ESCORT");  // Begin escort flight. (If the AI doesn't define
-                             // FLYING_ESCORT, this has no effect.)
+      // Begin escort flight. (If the AI doesn't define FLYING_ESCORT, this has
+      // no effect.)
+      escortAI->setState("FLYING_ESCORT");
     if (escorter != nullptr)
       escorter->doScriptEvent(OOJSID("spawnedAsEscort"), this);
   }
@@ -2251,19 +2260,19 @@ void ShipEntity::setUpOneEscort(::ShipEntity* escorter,
        cruiseSpeed) &&
       ((escorter != nullptr ? escorter->getMaxFlightSpeed() : 0.0f) >
        cruiseSpeed * 0.3))
-    cruiseSpeed = (escorter != nullptr ? escorter->getMaxFlightSpeed() : 0.0f) *
-                  0.99;  // adapt patrolSpeed to the slowest escort but ignore
-                         // the very slow ones.
+    // adapt patrolSpeed to the slowest escort but ignore the very slow ones.
+    cruiseSpeed = static_cast<GLfloat>(
+        (escorter != nullptr ? escorter->getMaxFlightSpeed() : 0.0f) * 0.99);
 
   if (bounty) {
     int extra = 1 | (ranrot_rand() & 15);
     // if mothership is offender, make sure escorter is too.
     if (escorter != nullptr)
-      escorter->markAsOffender(extra, OOLegalStatusReason::kSetup);
+      escorter->markAsOffender(extra, oo::LegalStatusReason::kSetup);
   } else {
     // otherwise force the escort to be clean
     if (escorter != nullptr)
-      escorter->setBounty(0, OOLegalStatusReason::kSetup);
+      escorter->setBounty(0, oo::LegalStatusReason::kSetup);
   }
 }
 
@@ -2325,18 +2334,18 @@ bool ShipEntity::getIsFrangible() { return isFrangible; }
 
 bool ShipEntity::suppressFlightNotifications() { return suppressAegisMessages; }
 
-OOScanClass ShipEntity::getScanClass() {
-  if (cloaking_device_active) return OOScanClass::kNoDraw;
+oo::ScanClass ShipEntity::getScanClass() {
+  if (cloaking_device_active) return oo::ScanClass::kNoDraw;
   return scanClass;
 }
 
 //////////////////////////////////////////////
 
 bool ShipEntity::canCollide() {
-  OOEntityStatus status = this->status();
-  if (status == OOEntityStatus::kCockpitDisplay ||
-      status == OOEntityStatus::kDead ||
-      status == OOEntityStatus::kBeingScooped) {
+  oo::EntityStatus status = this->status();
+  if (status == oo::EntityStatus::kCockpitDisplay ||
+      status == oo::EntityStatus::kDead ||
+      status == oo::EntityStatus::kBeingScooped) {
     return false;
   }
 
@@ -2345,8 +2354,8 @@ bool ShipEntity::canCollide() {
     return false;
   }
 
-  if (isMissile && shotTime() < 0.25)  // not yet fused
-  {
+  if (isMissile && shotTime() < 0.25) {
+    // not yet fused
     return false;
   }
 
@@ -2354,7 +2363,7 @@ bool ShipEntity::canCollide() {
 }
 
 BoundingBox ShipEntity::findSubentityBoundingBox() {
-  ::OOMesh* mesh = this->mesh();
+  ::oo::Mesh* mesh = this->mesh();
   if (mesh == nullptr) return BoundingBox{};  // a message to nil answered zero
   return mesh->findSubentityBoundingBoxWithPosition(HPVectorToVector(position),
                                                     rotMatrix);
@@ -2364,15 +2373,15 @@ Triangle ShipEntity::absoluteIJKForSubentity() {
   Triangle result = {{kBasisXVector, kBasisYVector, kBasisZVector}};
   Entity* last = nullptr;
   Entity* father = this;  // the C++ entities, which the objects forwarded to
-  OOMatrix r_mat;
+  oo::Matrix r_mat;
 
   // NO_TARGET is 0, so the old `father != (Entity *)NO_TARGET` test only
   // repeated the null check.
   while ((father) && (father != last)) {
     r_mat = father->drawRotationMatrix();
-    result.v[0] = OOVectorMultiplyMatrix(result.v[0], r_mat);
-    result.v[1] = OOVectorMultiplyMatrix(result.v[1], r_mat);
-    result.v[2] = OOVectorMultiplyMatrix(result.v[2], r_mat);
+    result.v[0] = oo::VectorMultiplyMatrix(result.v[0], r_mat);
+    result.v[1] = oo::VectorMultiplyMatrix(result.v[1], r_mat);
+    result.v[2] = oo::VectorMultiplyMatrix(result.v[2], r_mat);
 
     last = father;
     if (!oo::EntityIsSubEntity(last)) break;
@@ -2386,21 +2395,21 @@ void ShipEntity::addSubentityToCollisionRadius(Entity* subent) {
 
   double distance =
       HPmagnitude(subent->getPosition()) + subent->findCollisionRadius();
-  if ((oo::ToShip(subent) != nullptr))  // Solid subentity
-  {
+  if ((oo::ToShip(subent) != nullptr)) {
+    // Solid subentity
     if (distance > collision_radius) {
-      collision_radius = distance;
+      collision_radius = static_cast<GLfloat>(distance);
     }
 
     mass += subent->getMass();
   }
   if (distance > _profileRadius) {
-    _profileRadius = distance;
+    _profileRadius = static_cast<GLfloat>(distance);
   }
 }
 
 ::ShipEntity* ShipEntity::launchPodWithCrew(
-    const std::vector<std::shared_ptr<OOCharacter>>& podCrew) {
+    const std::vector<std::shared_ptr<oo::Character>>& podCrew) {
   std::shared_ptr<::ShipEntity> pod;
 
   const oo::PList& info = shipinfoDictionary;
@@ -2427,12 +2436,13 @@ void ShipEntity::addSubentityToCollisionRadius(Entity* subent) {
   if (pod) {
     if (pod != nullptr) pod->setOwner(this);
     if (pod != nullptr)
-      pod->setTemperature(randomEjectaTemperatureWithMaxFactor(0.9));
+      pod->setTemperature(
+          randomEjectaTemperatureWithMaxFactor(static_cast<float>(0.9)));
     if (pod != nullptr) pod->setCommodity("slaves", 1);
     if (pod != nullptr) pod->setCrew(podCrew);
     if (pod != nullptr) pod->switchAITo("oolite-shuttleAI.js");
-    dumpItem(pod.get());  // OOScanClass::kCargo, OOEntityStatus::kInFlight, AI
-                          // state GLOBAL
+    // OOScanClass::kCargo, OOEntityStatus::kInFlight, AI state GLOBAL
+    dumpItem(pod.get());
   }
 
   // The creator's reference goes with pod (on return): the universe holds the
@@ -2446,7 +2456,7 @@ bool ShipEntity::validForAddToUniverse() {
            oo::EntityDescription(this));
     return false;
   }
-  return OOEntityWithDrawable::
+  return oo::EntityWithDrawable::
       validForAddToUniverse();  // [super validForAddToUniverse]
 }
 
@@ -2456,15 +2466,15 @@ bool ShipEntity::checkCloseCollisionWith(Entity* otherPart) {
                    [otherPart](const oo::EntityHold& e) {
                      return e.get() == otherPart;
                    }) != collidingEntities.end())
-    return false;  // we know about this already! (-containsObject:, identity
-                   // for entities)
+    // we know about this already! (-containsObject:, identity for entities)
+    return false;
 
   ::ShipEntity* otherShip = nullptr;
   if (oo::EntityIsShip(otherPart)) otherShip = oo::ToShip(otherPart);
 
   if (canScoop(otherShip))
-    return true;  // quick test - could this improve scooping for small ships? I
-                  // think so!
+    // quick test - could this improve scooping for small ships? I think so!
+    return true;
 
   if (otherShip != nullptr && trackCloseContacts) {
     // in update we check if close contacts have gone out of touch range (origin
@@ -2472,8 +2482,9 @@ bool ShipEntity::checkCloseCollisionWith(Entity* otherPart) {
     // that range
     HPVector otherPos =
         (otherShip != nullptr ? otherShip->getPosition() : HPVector{});
-    OOUniversalID otherID =
-        (otherShip != nullptr ? otherShip->getUniversalID() : OOUniversalID{});
+    oo::UniversalID otherID =
+        (otherShip != nullptr ? otherShip->getUniversalID()
+                              : oo::UniversalID{});
     const std::string other_key = std::format("{}", otherID);
 
     if (!closeContactsInfo.contains(other_key) &&
@@ -2519,7 +2530,7 @@ bool ShipEntity::checkCloseCollisionWith(Entity* otherPart) {
 
 // update:. Members of the C++ ship.
 
-void ShipEntity::update(OOTimeDelta delta_t) {
+void ShipEntity::update(oo::TimeDelta delta_t) {
   if (shipinfoDictionary.isNull()) {
     OO_LOG("shipEntity.notDict", "Ship {} was not set up from dictionary.",
            oo::EntityDescription(this));
@@ -2538,34 +2549,36 @@ void ShipEntity::update(OOTimeDelta delta_t) {
 
   if (isDemoShip) {
     if (demoRate > 0) {
-      OOScalar cos1 = cos(
-          M_PI *
+      oo::Scalar cos1 = static_cast<oo::Scalar>(cos(
+          std::numbers::pi *
           ((UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) - demoStartTime) *
-          demoRate / 11);
-      OOScalar sin1 = sin(
-          M_PI *
+          demoRate / 11));
+      oo::Scalar sin1 = static_cast<oo::Scalar>(sin(
+          std::numbers::pi *
           ((UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) - demoStartTime) *
-          demoRate / 11);
-      OOScalar cos2 = cos(
-          -M_PI *
+          demoRate / 11));
+      oo::Scalar cos2 = static_cast<oo::Scalar>(cos(
+          -std::numbers::pi *
           ((UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) - demoStartTime) *
-          demoRate / 15);
-      OOScalar sin2 = sin(
-          -M_PI *
+          demoRate / 15));
+      oo::Scalar sin2 = static_cast<oo::Scalar>(sin(
+          -std::numbers::pi *
           ((UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) - demoStartTime) *
-          demoRate / 15);
-      Quaternion q1 = make_quaternion(cos1, sin1 * sqrt(3) / 2, sin1 / 2, 0);
-      Quaternion q2 = make_quaternion(cos2, -sin2 * sqrt(4) / sqrt(5), 0,
-                                      sin2 * sqrt(1) / sqrt(5));
+          demoRate / 15));
+      Quaternion q1 = make_quaternion(
+          cos1, static_cast<oo::Scalar>(sin1 * sqrt(3) / 2), sin1 / 2, 0);
+      Quaternion q2 = make_quaternion(
+          cos2, static_cast<oo::Scalar>(-sin2 * sqrt(4) / sqrt(5)), 0,
+          static_cast<oo::Scalar>(sin2 * sqrt(1) / sqrt(5)));
       setOrientation(quaternion_multiply(
           q2, quaternion_multiply(q1, demoStartOrientation)));
     }
 
-    OOEntityWithDrawable::update(delta_t);  // [super update:delta_t]
+    oo::EntityWithDrawable::update(delta_t);  // [super update:delta_t]
     if (subEntityCount() > 0) {
       // only copy the subent array if there are subentities
-      const std::vector<oo::EntityHold> subs =
-          subEntities;  // a snapshot, as -subEntities copied
+      // a snapshot, as -subEntities copied
+      const std::vector<oo::EntityHold> subs = subEntities;
       for (const auto& sub : subs) {
         ::ShipEntity* se = oo::ToShip(sub.get());
         // every subentity, as [se update:] went to each: flashers and
@@ -2583,8 +2596,8 @@ void ShipEntity::update(OOTimeDelta delta_t) {
   }
 
   if (!isSubEnt) {
-    if (scanClass == OOScanClass::kNotSet) {
-      scanClass = OOScanClass::kNeutral;
+    if (scanClass == oo::ScanClass::kNotSet) {
+      scanClass = oo::ScanClass::kNeutral;
       OO_LOG(
           "ship.sanityCheck.failed",
           "Ship {} {} with scanClass CLASS_NOT_SET; forced to CLASS_NEUTRAL.",
@@ -2603,14 +2616,14 @@ void ShipEntity::update(OOTimeDelta delta_t) {
     //
     // reset any inadvertant legal mishaps
     //
-    if (scanClass == OOScanClass::kPolice) {
+    if (scanClass == oo::ScanClass::kPolice) {
       if (bounty > 0) {
-        setBounty(0, OOLegalStatusReason::kPoliceAreClean);
+        setBounty(0, oo::LegalStatusReason::kPoliceAreClean);
       }
       ::ShipEntity* target = oo::ToShip(primaryTarget());
       if ((target) &&
-          ((target != nullptr ? target->getScanClass() : OOScanClass{}) ==
-           OOScanClass::kPolice)) {
+          ((target != nullptr ? target->getScanClass() : oo::ScanClass{}) ==
+           oo::ScanClass::kPolice)) {
         noteLostTarget();
       }
     }
@@ -2626,12 +2639,13 @@ void ShipEntity::update(OOTimeDelta delta_t) {
       for (const auto& [other_key, other_position] : closeContactsTemp) {
         ::ShipEntity* other = oo::ToShip(
             (UNIVERSE != nullptr
-                 ? UNIVERSE->entityForUniversalID(IntValueOfKey(other_key))
+                 ? UNIVERSE->entityForUniversalID(
+                       static_cast<oo::UniversalID>(IntValueOfKey(other_key)))
                  : nullptr));
         if ((other != nullptr) && (other->isShip)) {
           if (HPdistance2(position, other->position) >
-              collision_radius * collision_radius)  // moved beyond our sphere!
-          {
+              collision_radius * collision_radius) {
+            // moved beyond our sphere!
             // calculate position with respect to our own position and
             // orientation
             Vector dpos =
@@ -2641,11 +2655,11 @@ void ShipEntity::update(OOTimeDelta delta_t) {
                             dot_product(dpos, v_forward));
             Vector pos0 = {0, 0, 0};
             const auto contact = closeContactsInfo.find(other_key);
-            ScanVectorFromString(
-                contact != closeContactsInfo.end()
-                    ? std::optional<std::string>(contact->second)
-                    : std::nullopt,
-                &pos0);
+            if (const std::optional<Vector> scanned = ScanVectorFromString(
+                    contact != closeContactsInfo.end()
+                        ? std::optional<std::string>(contact->second)
+                        : std::nullopt))
+              pos0 = *scanned;
             // send AI messages about the contact
             const std::weak_ptr<Entity> temp = _primaryTarget;
             _primaryTarget = std::weak_ptr<Entity>(oo::share(other));
@@ -2681,14 +2695,13 @@ void ShipEntity::update(OOTimeDelta delta_t) {
         }
       }
     }  // end if trackCloseContacts
-
   }  // end if !isSubEntity
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
   // DEBUGGING
   if (reportAIMessages && (debugLastBehaviour != behaviour)) {
     OO_LOG("entity.behaviour.changed", "{} behaviour is now {}",
-           oo::EntityDescription(this), OOStringFromBehaviour(behaviour));
+           oo::EntityDescription(this), oo::StringFromBehaviour(behaviour));
     debugLastBehaviour = behaviour;
   }
 #endif
@@ -2722,7 +2735,7 @@ void ShipEntity::update(OOTimeDelta delta_t) {
   // temperature factors
   if (!isSubEnt) {
     double external_temp = 0.0;
-    ::OOSunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+    ::oo::SunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
     if (sun != nullptr) {
       // set the ambient temperature here
       double sun_zd = HPdistance2(
@@ -2748,19 +2761,21 @@ void ShipEntity::update(OOTimeDelta delta_t) {
     // work on the ship temperature
     //
     float heatThreshold = heatInsulation() * 100.0f;
-    if (external_temp > heatThreshold && external_temp > ship_temperature)
-      ship_temperature += (external_temp - ship_temperature) * delta_t *
-                          SHIP_INSULATION_FACTOR / heatInsulation();
-    else {
+    if (external_temp > heatThreshold && external_temp > ship_temperature) {
+      ship_temperature +=
+          static_cast<float>((external_temp - ship_temperature) * delta_t *
+                             SHIP_INSULATION_FACTOR / heatInsulation());
+    } else {
       if (ship_temperature > SHIP_MIN_CABIN_TEMP) {
-        ship_temperature += (external_temp - heatThreshold - ship_temperature) *
-                            delta_t * SHIP_COOLING_FACTOR / heatInsulation();
+        ship_temperature += static_cast<float>(
+            (external_temp - heatThreshold - ship_temperature) * delta_t *
+            SHIP_COOLING_FACTOR / heatInsulation());
         if (ship_temperature < SHIP_MIN_CABIN_TEMP)
           ship_temperature = SHIP_MIN_CABIN_TEMP;
       }
     }
-  } else  // subents
-  {
+  } else {
+    // subents
     ship_temperature =
         (oo::ToShip(owner()) != nullptr ? oo::ToShip(owner())->temperature()
                                         : 0.0f);
@@ -2770,9 +2785,8 @@ void ShipEntity::update(OOTimeDelta delta_t) {
     takeHeatDamage(delta_t * ship_temperature);
 
   // are we burning due to low energy
-  if ((energy < maxEnergy * 0.20) &&
-      _showDamage)  // prevents asteroid etc. from burning
-    throw_sparks = true;
+  // prevents asteroid etc. from burning
+  if ((energy < maxEnergy * 0.20) && _showDamage) throw_sparks = true;
 
   // burning effects
   if (throw_sparks) {
@@ -2787,7 +2801,7 @@ void ShipEntity::update(OOTimeDelta delta_t) {
     // cloaking device
     if (hasCloakingDevice()) {
       if (cloaking_device_active) {
-        energy -= delta_t * CLOAKING_DEVICE_ENERGY_RATE;
+        energy -= static_cast<GLfloat>(delta_t * CLOAKING_DEVICE_ENERGY_RATE);
         if (energy < CLOAKING_DEVICE_MIN_ENERGY) {
           deactivateCloakingDevice();
           if (energy < 0) energy = 0;
@@ -2798,7 +2812,7 @@ void ShipEntity::update(OOTimeDelta delta_t) {
     // military_jammer
     if (hasMilitaryJammer()) {
       if (military_jammer_active) {
-        energy -= delta_t * MILITARY_JAMMER_ENERGY_RATE;
+        energy -= static_cast<GLfloat>(delta_t * MILITARY_JAMMER_ENERGY_RATE);
         if (energy < MILITARY_JAMMER_MIN_ENERGY) {
           military_jammer_active = false;
           if (energy < 0) energy = 0;
@@ -2817,9 +2831,9 @@ void ShipEntity::update(OOTimeDelta delta_t) {
      * if have non-zero inertial velocity, need to check every frame,
      * as distanceTravelled does not include this component - CIM */
     if (_nextAegisCheck < distanceTravelled ||
-        !vector_equal(OOEntityWithDrawable::getVelocity(), kZeroVector)) {
+        !vector_equal(oo::EntityWithDrawable::getVelocity(), kZeroVector)) {
       aegis_status = checkForAegis();  // is a station or something nearby??
-      if (aegis_status == OOAegisStatus::kNone) {
+      if (aegis_status == oo::AegisStatus::kNone) {
         // in open space: check every km
         _nextAegisCheck = distanceTravelled + 1000.0;
       } else {
@@ -2833,16 +2847,16 @@ void ShipEntity::update(OOTimeDelta delta_t) {
   if (!haveExecutedSpawnAction) {
     // When crashing into a boulder, OOEntityStatus::kLaunching is sometimes
     // skipped on scooping the resulting splinters.
-    OOEntityStatus status = this->status();
+    oo::EntityStatus status = this->status();
     if (script != nullptr &&
-        (status == OOEntityStatus::kInFlight ||
-         status == OOEntityStatus::kLaunching ||
-         status == OOEntityStatus::kBeingScooped ||
-         (status == OOEntityStatus::kActive &&
+        (status == oo::EntityStatus::kInFlight ||
+         status == oo::EntityStatus::kLaunching ||
+         status == oo::EntityStatus::kBeingScooped ||
+         (status == oo::EntityStatus::kActive &&
           this == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr)))) {
       if (PLAYER != nullptr) PLAYER->setScriptTarget(this);
       doScriptEvent(OOJSID("shipSpawned"));
-      if (this->status() != OOEntityStatus::kDead) {
+      if (this->status() != oo::EntityStatus::kDead) {
         if (PLAYER != nullptr)
           PLAYER->doScriptEvent(OOJSID("shipSpawned"), this);
       }
@@ -2850,22 +2864,22 @@ void ShipEntity::update(OOTimeDelta delta_t) {
     haveExecutedSpawnAction = true;
   }
   /* No point in starting the AI if still launching */
-  if (!haveStartedJSAI && status() != OOEntityStatus::kLaunching) {
+  if (!haveStartedJSAI && status() != oo::EntityStatus::kLaunching) {
     haveStartedJSAI = true;
     doScriptEvent(OOJSID("aiStarted"));
   }
 
   // behaviours according to status and behaviour
   //
-  if (status() == OOEntityStatus::kLaunching) {
+  if (status() == oo::EntityStatus::kLaunching) {
     if ((UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) >
-        launch_time + launch_delay)  // move for while before thinking
-    {
+        launch_time + launch_delay) {
+      // move for while before thinking
       ::StationEntity* stationLaunchedFrom = oo::ToStation(
           (UNIVERSE != nullptr ? UNIVERSE->nearestEntityMatchingPredicate(
                                      IsStationPredicate, nullptr, this)
                                : nullptr));
-      setStatus(OOEntityStatus::kInFlight);
+      setStatus(oo::EntityStatus::kInFlight);
       // awaken JS-based AIs
       haveStartedJSAI = true;
       doScriptEvent(OOJSID("aiStarted"));
@@ -2878,7 +2892,7 @@ void ShipEntity::update(OOTimeDelta delta_t) {
       applyAttitudeChanges(delta_t);
       applyThrust(delta_t);
       if (energy < maxEnergy) {
-        energy += energy_recharge_rate * delta_t;
+        energy += static_cast<GLfloat>(energy_recharge_rate * delta_t);
         if (energy > maxEnergy) {
           energy = maxEnergy;
           doScriptEvent(OOJSID("shipEnergyBecameFull"));
@@ -2888,8 +2902,8 @@ void ShipEntity::update(OOTimeDelta delta_t) {
 
       if (subEntityCount() > 0) {
         // only copy the subent array if there are subentities
-        const std::vector<oo::EntityHold> subs =
-            subEntities;  // a snapshot, as -subEntities copied
+        // a snapshot, as -subEntities copied
+        const std::vector<oo::EntityHold> subs = subEntities;
         for (const auto& sub : subs) {
           // every subentity, as [se update:] went to each: flashers and
           // exhaust plumes too
@@ -2897,7 +2911,7 @@ void ShipEntity::update(OOTimeDelta delta_t) {
         }
       }
       // super update
-      OOEntityWithDrawable::update(delta_t);  // [super update:delta_t]
+      oo::EntityWithDrawable::update(delta_t);  // [super update:delta_t]
 
       return;
     }
@@ -2905,40 +2919,40 @@ void ShipEntity::update(OOTimeDelta delta_t) {
   //
   // double check scooped behaviour
   //
-  if (status() == OOEntityStatus::kBeingScooped) {
+  if (status() == oo::EntityStatus::kBeingScooped) {
     // if we are being tractored, but we have no owner, then we have a problem
-    if (behaviour != OOBehaviour::kTractored || owner() == nullptr ||
-        oo::LiveOwner(this) ==
-            this)  // NO_TARGET is 0: `[self owner] == (id)NO_TARGET` only
-                   // repeated the nil test
-    {
+    if (behaviour != oo::Behaviour::kTractored || owner() == nullptr ||
+        oo::LiveOwner(this) == this) {
+      // NO_TARGET is 0: `[self owner] == (id)NO_TARGET` only
+      // repeated the nil test
       // escaped tractor beam
-      setStatus(OOEntityStatus::kInFlight);  // should correct 'uncollidable
-                                             // objects' bug
-      behaviour = OOBehaviour::kIdle;
+      // should correct 'uncollidable objects' bug
+      setStatus(oo::EntityStatus::kInFlight);
+      behaviour = oo::Behaviour::kIdle;
       frustration = 0.0;
       setOwner(this);
       if (shipAI != nullptr)
-        shipAI->exitStateMachineWithMessage(
-            std::nullopt);  // Escapepods and others should continue their old
-                            // AI here.
+        // Escapepods and others should continue their old AI here.
+        shipAI->exitStateMachineWithMessage(std::nullopt);
     }
   }
 
-  if (status() == OOEntityStatus::kCockpitDisplay) {
+  if (status() == oo::EntityStatus::kCockpitDisplay) {
     flightYaw = 0.0;
     applyAttitudeChanges(delta_t);
-    GLfloat range2 = 0.1 * HPdistance2(position, _destination) /
-                     (collision_radius * collision_radius);
+    GLfloat range2 =
+        static_cast<GLfloat>(0.1 * HPdistance2(position, _destination) /
+                             (collision_radius * collision_radius));
     if ((range2 > 1.0) || (velocity.z > 0.0)) range2 = 1.0;
-    position = HPvector_add(position, vectorToHPVector(vector_multiply_scalar(
-                                          velocity, range2 * delta_t)));
+    position = HPvector_add(
+        position, vectorToHPVector(vector_multiply_scalar(
+                      velocity, static_cast<oo::Scalar>(range2 * delta_t))));
   } else {
     processBehaviour(delta_t);
 
     // manage energy
     if (energy < maxEnergy) {
-      energy += energy_recharge_rate * delta_t;
+      energy += static_cast<GLfloat>(energy_recharge_rate * delta_t);
       if (energy > maxEnergy) {
         energy = maxEnergy;
         doScriptEvent(OOJSID("shipEnergyBecameFull"));
@@ -2962,7 +2976,7 @@ void ShipEntity::update(OOTimeDelta delta_t) {
         ::ShipEntity* leader =
             (escortGroup() != nullptr ? escortGroup()->leader() : nullptr);
         if (leader != nullptr &&
-            ((leader != nullptr ? leader->getScanClass() : OOScanClass{}) !=
+            ((leader != nullptr ? leader->getScanClass() : oo::ScanClass{}) !=
              getScanClass())) {
           OO_LOG("ship.sanityCheck.failed",
                  "Ship {} escorting {} with wrong scanclass!",
@@ -2978,10 +2992,10 @@ void ShipEntity::update(OOTimeDelta delta_t) {
   if (!quaternion_equal(subentityRotationalVelocity, kIdentityQuaternion) &&
       !quaternion_equal(subentityRotationalVelocity, kZeroQuaternion)) {
     Quaternion qf = subentityRotationalVelocity;
-    qf.w *= (1.0 - delta_t);
-    qf.x *= delta_t;
-    qf.y *= delta_t;
-    qf.z *= delta_t;
+    qf.w *= static_cast<oo::Scalar>((1.0 - delta_t));
+    qf.x *= static_cast<oo::Scalar>(delta_t);
+    qf.y *= static_cast<oo::Scalar>(delta_t);
+    qf.z *= static_cast<oo::Scalar>(delta_t);
     setOrientation(quaternion_multiply(qf, orientation));
   }
 
@@ -2989,14 +3003,14 @@ void ShipEntity::update(OOTimeDelta delta_t) {
   totalBoundingBox = boundingBox;
 
   // super update
-  OOEntityWithDrawable::update(delta_t);  // [super update:delta_t]
+  oo::EntityWithDrawable::update(delta_t);  // [super update:delta_t]
 
   // update subentities
 
   if (subEntityCount() > 0) {
     // only copy the subent array if there are subentities
-    const std::vector<oo::EntityHold> subs =
-        subEntities;  // a snapshot, as -subEntities copied
+    // a snapshot, as -subEntities copied
+    const std::vector<oo::EntityHold> subs = subEntities;
     for (const auto& sub : subs) {
       ::ShipEntity* se = oo::ToShip(sub.get());
       // every subentity, as [se update:] went to each: flashers and
@@ -3021,148 +3035,148 @@ void ShipEntity::update(OOTimeDelta delta_t) {
 // Behaviour dispatch, attack response, equipment queries. Members of the C++
 // ship.
 
-void ShipEntity::processBehaviour(OOTimeDelta delta_t) {
+void ShipEntity::processBehaviour(oo::TimeDelta delta_t) {
   bool applyThrust = true;
   switch (behaviour) {
-    case OOBehaviour::kTumble:
+    case oo::Behaviour::kTumble:
       behaviour_tumble(delta_t);
       break;
 
-    case OOBehaviour::kStopStill:
-    case OOBehaviour::kStationKeeping:
+    case oo::Behaviour::kStopStill:
+    case oo::Behaviour::kStationKeeping:
       behaviour_stop_still(delta_t);
       break;
 
-    case OOBehaviour::kIdle:
+    case oo::Behaviour::kIdle:
       if (getIsSubEntity()) {
         applyThrust = false;
       }
       behaviour_idle(delta_t);
       break;
 
-    case OOBehaviour::kTractored:
+    case oo::Behaviour::kTractored:
       behaviour_tractored(delta_t);
       break;
 
-    case OOBehaviour::kTrackTarget:
+    case oo::Behaviour::kTrackTarget:
       behaviour_track_target(delta_t);
       break;
 
-    case OOBehaviour::kInterceptTarget:
-    case OOBehaviour::kCollectTarget:
+    case oo::Behaviour::kInterceptTarget:
+    case oo::Behaviour::kCollectTarget:
       behaviour_intercept_target(delta_t);
       break;
 
-    case OOBehaviour::kAttackTarget:
+    case oo::Behaviour::kAttackTarget:
       behaviour_attack_target(delta_t);
       break;
 
-    case OOBehaviour::kAttackFlyToTargetSix:
-    case OOBehaviour::kAttackFlyToTargetTwelve:
+    case oo::Behaviour::kAttackFlyToTargetSix:
+    case oo::Behaviour::kAttackFlyToTargetTwelve:
       behaviour_fly_to_target_six(delta_t);
       break;
 
-    case OOBehaviour::kAttackMiningTarget:
+    case oo::Behaviour::kAttackMiningTarget:
       behaviour_attack_mining_target(delta_t);
       break;
 
-    case OOBehaviour::kAttackFlyToTarget:
+    case oo::Behaviour::kAttackFlyToTarget:
       behaviour_attack_fly_to_target(delta_t);
       break;
 
-    case OOBehaviour::kAttackFlyFromTarget:
+    case oo::Behaviour::kAttackFlyFromTarget:
       behaviour_attack_fly_from_target(delta_t);
       break;
 
-    case OOBehaviour::kAttackBreakOffTarget:
+    case oo::Behaviour::kAttackBreakOffTarget:
       behaviour_attack_break_off_target(delta_t);
       break;
 
-    case OOBehaviour::kAttackSlowDogfight:
+    case oo::Behaviour::kAttackSlowDogfight:
       behaviour_attack_slow_dogfight(delta_t);
       break;
 
-    case OOBehaviour::kRunningDefense:
+    case oo::Behaviour::kRunningDefense:
       behaviour_running_defense(delta_t);
       break;
 
-    case OOBehaviour::kAttackBroadside:
+    case oo::Behaviour::kAttackBroadside:
       behaviour_attack_broadside(delta_t);
       break;
 
-    case OOBehaviour::kAttackBroadsideLeft:
+    case oo::Behaviour::kAttackBroadsideLeft:
       behaviour_attack_broadside_left(delta_t);
       break;
 
-    case OOBehaviour::kAttackBroadsideRight:
+    case oo::Behaviour::kAttackBroadsideRight:
       behaviour_attack_broadside_right(delta_t);
       break;
 
-    case OOBehaviour::kCloseToBroadsideRange:
+    case oo::Behaviour::kCloseToBroadsideRange:
       behaviour_close_to_broadside_range(delta_t);
       break;
 
-    case OOBehaviour::kCloseWithTarget:
+    case oo::Behaviour::kCloseWithTarget:
       behaviour_close_with_target(delta_t);
       break;
 
-    case OOBehaviour::kAttackSniper:
+    case oo::Behaviour::kAttackSniper:
       behaviour_attack_sniper(delta_t);
       break;
 
-    case OOBehaviour::kEvasiveAction:
-    case OOBehaviour::kFleeEvasiveAction:
+    case oo::Behaviour::kEvasiveAction:
+    case oo::Behaviour::kFleeEvasiveAction:
       behaviour_evasive_action(delta_t);
       break;
 
-    case OOBehaviour::kFleeTarget:
+    case oo::Behaviour::kFleeTarget:
       behaviour_flee_target(delta_t);
       break;
 
-    case OOBehaviour::kFlyRangeFromDestination:
+    case oo::Behaviour::kFlyRangeFromDestination:
       behaviour_fly_range_from_destination(delta_t);
       break;
 
-    case OOBehaviour::kFaceDestination:
+    case oo::Behaviour::kFaceDestination:
       behaviour_face_destination(delta_t);
       break;
 
-    case OOBehaviour::kLandOnPlanet:
+    case oo::Behaviour::kLandOnPlanet:
       behaviour_land_on_planet(delta_t);
       break;
 
-    case OOBehaviour::kFormationFormUp:
+    case oo::Behaviour::kFormationFormUp:
       behaviour_formation_form_up(delta_t);
       break;
 
-    case OOBehaviour::kFlyToDestination:
+    case oo::Behaviour::kFlyToDestination:
       behaviour_fly_to_destination(delta_t);
       break;
 
-    case OOBehaviour::kFlyFromDestination:
-    case OOBehaviour::kFormationBreak:
+    case oo::Behaviour::kFlyFromDestination:
+    case oo::Behaviour::kFormationBreak:
       behaviour_fly_from_destination(delta_t);
       break;
 
-    case OOBehaviour::kAvoidCollision:
+    case oo::Behaviour::kAvoidCollision:
       behaviour_avoid_collision(delta_t);
       break;
 
-    case OOBehaviour::kTrackAsTurret:
+    case oo::Behaviour::kTrackAsTurret:
       applyThrust = false;
       behaviour_track_as_turret(delta_t);
       break;
 
-    case OOBehaviour::kFlyThruNavpoints:
+    case oo::Behaviour::kFlyThruNavpoints:
       behaviour_fly_thru_navpoints(delta_t);
       break;
 
-    case OOBehaviour::kScriptedAi:
-    case OOBehaviour::kScriptedAttackAi:
+    case oo::Behaviour::kScriptedAi:
+    case oo::Behaviour::kScriptedAttackAi:
       behaviour_scripted_ai(delta_t);
       break;
 
-    case OOBehaviour::kEnergyBombCountdown:
+    case oo::Behaviour::kEnergyBombCountdown:
       applyThrust = false;
       // Do nothing
       break;
@@ -3197,16 +3211,15 @@ void ShipEntity::respondToAttackFrom(Entity* from, Entity* other) {
         return;
       }
 
-      ::OOShipGroup* group = this->group();
+      ::oo::ShipGroup* group = this->group();
 
       if (group != nullptr &&
           group == (hunter != nullptr ? hunter->group()
-                                      : static_cast<OOShipGroup*>(nullptr))) {
+                                      : static_cast<oo::ShipGroup*>(nullptr))) {
         // we are in the same group, do we forgive you?
         // criminals are less likely to forgive
-        if (randf() < (0.8 - static_cast<OOCreditsQuantity>(
-                                 bounty / 100)))  // whole hundreds, as before
-        {
+        if (randf() < (0.8 - (static_cast<double>(bounty / 100)))) {
+          // whole hundreds, as before
           // it was an honest mistake, lets get on with it
           return;
         }
@@ -3252,8 +3265,8 @@ bool ShipEntity::hasOneEquipmentItem(const std::string& itemKey,
 
   if (includeWeapons) {
     // Check for primary weapon
-    OOWeaponType weaponType =
-        OOWeaponTypeFromEquipmentIdentifierStrict(itemKey);
+    oo::WeaponType weaponType =
+        oo::WeaponTypeFromEquipmentIdentifierStrict(itemKey);
     if (!isWeaponNone(weaponType)) {
       if (hasPrimaryWeapon(weaponType)) return true;
     }
@@ -3287,7 +3300,7 @@ bool ShipEntity::hasOneEquipmentItemIncludingMissiles(
   return false;
 }
 
-bool ShipEntity::hasPrimaryWeapon(OOWeaponType weaponType) {
+bool ShipEntity::hasPrimaryWeapon(oo::WeaponType weaponType) {
   // -isEqualToString: of the identifiers: a nil weapon (nullopt) matches
   // nothing.
   const std::optional<std::string> weaponIdentifier =
@@ -3360,8 +3373,8 @@ bool ShipEntity::hasEquipmentItemProviding(const std::string& equipmentType) {
       // equipment always provides itself
       return true;
     } else {
-      ::OOEquipmentType* et =
-          OOEquipmentType::equipmentTypeWithIdentifier(key).get();
+      ::oo::EquipmentType* et =
+          oo::EquipmentType::equipmentTypeWithIdentifier(key).get();
       if (et != nullptr &&
           (et != nullptr ? et->provides(equipmentType) : false)) {
         return true;
@@ -3378,8 +3391,8 @@ std::optional<std::string> ShipEntity::equipmentItemProviding(
       // equipment always provides itself
       return key;
     } else {
-      ::OOEquipmentType* et =
-          OOEquipmentType::equipmentTypeWithIdentifier(key).get();
+      ::oo::EquipmentType* et =
+          oo::EquipmentType::equipmentTypeWithIdentifier(key).get();
       if (et != nullptr &&
           (et != nullptr ? et->provides(equipmentType) : false)) {
         return key;
@@ -3395,10 +3408,10 @@ bool ShipEntity::hasAllEquipment(const oo::PList& equipmentKeys,
 
   // Make sure it's an array, using a single-element list if it's a string.
   std::vector<std::string> keys;
-  if (const std::string* key = equipmentKeys.getIf<std::string>())
+  if (const std::string* key = equipmentKeys.getIf<std::string>()) {
     keys.push_back(*key);
-  else if (const oo::PList::Array* elements =
-               equipmentKeys.getIf<oo::PList::Array>()) {
+  } else if (const oo::PList::Array* elements =
+                 equipmentKeys.getIf<oo::PList::Array>()) {
     for (const oo::PList& element : *elements) {
       const std::string* elementKey = element.getIf<std::string>();
       // A key that is not a string is never held: the whole test fails, as it
@@ -3406,8 +3419,9 @@ bool ShipEntity::hasAllEquipment(const oo::PList& equipmentKeys,
       if (elementKey == nullptr) return false;
       keys.push_back(*elementKey);
     }
-  } else
+  } else {
     return false;
+  }
 
   // All must match: order-insensitive.
   for (const std::string& key : keys) {
@@ -3448,8 +3462,8 @@ bool ShipEntity::canAddEquipment(const std::string& equipmentKeyIn,
     if (missiles >= max_missiles) return false;
   }
 
-  ::OOEquipmentType* eqType =
-      OOEquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
+  ::oo::EquipmentType* eqType =
+      oo::EquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
 
   // -hasEquipmentItem: with one string key.
   if (!(eqType != nullptr ? eqType->canCarryMultiple() : false) &&
@@ -3460,15 +3474,15 @@ bool ShipEntity::canAddEquipment(const std::string& equipmentKeyIn,
   return true;
 }
 
-OOWeaponFacingSet ShipEntity::weaponFacings() { return weapon_facings; }
+oo::WeaponFacingSet ShipEntity::weaponFacings() { return weapon_facings; }
 
-OOWeaponType ShipEntity::weaponTypeIDForFacing(OOWeaponFacing facing,
-                                               bool strict) {
-  OOWeaponType weaponType = nullptr;
+oo::WeaponType ShipEntity::weaponTypeIDForFacing(oo::WeaponFacing facing,
+                                                 bool strict) {
+  oo::WeaponType weaponType = nullptr;
 
-  if (OOWeaponFacingIsIn(weapon_facings, facing)) {
+  if (oo::WeaponFacingIsIn(weapon_facings, facing)) {
     switch (facing) {
-      case OOWeaponFacing::kForward:
+      case oo::WeaponFacing::kForward:
         weaponType = forward_weapon_type;
         // if no forward weapon, and not carrying out a strict check, see if
         // subentities have forward weapons, return the first one found.
@@ -3481,36 +3495,36 @@ OOWeaponType ShipEntity::weaponTypeIDForFacing(OOWeaponFacing facing,
         }
         break;
 
-      case OOWeaponFacing::kAft:
+      case oo::WeaponFacing::kAft:
         weaponType = aft_weapon_type;
         break;
 
-      case OOWeaponFacing::kPort:
+      case oo::WeaponFacing::kPort:
         weaponType = port_weapon_type;
         break;
 
-      case OOWeaponFacing::kStarboard:
+      case oo::WeaponFacing::kStarboard:
         weaponType = starboard_weapon_type;
         break;
 
-      case OOWeaponFacing::kNone:
+      case oo::WeaponFacing::kNone:
         break;
     }
   }
   return weaponType;
 }
 
-::OOEquipmentType* ShipEntity::weaponTypeForFacing(OOWeaponFacing facing,
-                                                   bool strict) {
+::oo::EquipmentType* ShipEntity::weaponTypeForFacing(oo::WeaponFacing facing,
+                                                     bool strict) {
   //	OOWeaponType weaponType = [self weaponTypeIDForFacing:facing
   // strict:strict]; 	return [OOEquipmentType
   // equipmentTypeWithIdentifier:OOEquipmentIdentifierFromWeaponType(weaponType)];
   return weaponTypeIDForFacing(facing, strict);
 }
 
-std::vector<std::shared_ptr<::OOEquipmentType>> ShipEntity::missilesList() {
+std::vector<std::shared_ptr<::oo::EquipmentType>> ShipEntity::missilesList() {
   // if missile_list is empty, avoid exception and return an empty array instead
-  std::vector<std::shared_ptr<::OOEquipmentType>> list;
+  std::vector<std::shared_ptr<::oo::EquipmentType>> list;
   if (missile_list[0] != nullptr) {
     list.reserve(missiles);
     for (unsigned i = 0; i < missiles; i++)
@@ -3531,7 +3545,7 @@ oo::PList ShipEntity::contractListForScripting() {
   return oo::PList(oo::PList::Array{});  // an empty array
 }
 
-::OOEquipmentType* ShipEntity::generateMissileEquipmentTypeFrom(
+::oo::EquipmentType* ShipEntity::generateMissileEquipmentTypeFrom(
     const std::string& role) {
   /* 	The generated missile equipment type provides for backward compatibility
      with pre-1.74 OXPs  missile_roles and follows this template:
@@ -3551,17 +3565,17 @@ oo::PList ShipEntity::contractListForScripting() {
       "100", "100000", "Missile", role, "Unidentified missile type.",
       oo::PList(oo::PList::Dict{{"is_external_store", oo::PList("true")}})});
 
-  OOEquipmentType::addEquipmentWithInfo(itemInfo);
-  return OOEquipmentType::equipmentTypeWithIdentifier(role).get();
+  oo::EquipmentType::addEquipmentWithInfo(itemInfo);
+  return oo::EquipmentType::equipmentTypeWithIdentifier(role).get();
 }
 
-std::vector<std::shared_ptr<::OOEquipmentType>>
+std::vector<std::shared_ptr<::oo::EquipmentType>>
 ShipEntity::equipmentListForScripting() {
-  std::vector<std::shared_ptr<::OOEquipmentType>> quip;
-  ::OOEquipmentType* eqType = nullptr;
+  std::vector<std::shared_ptr<::oo::EquipmentType>> quip;
+  ::oo::EquipmentType* eqType = nullptr;
   bool isDamaged;
 
-  for (const auto& eqTypeRef : OOEquipmentType::allEquipmentTypes()) {
+  for (const auto& eqTypeRef : oo::EquipmentType::allEquipmentTypes()) {
     eqType = eqTypeRef.get();
     const std::string identifier =
         (eqType != nullptr ? eqType->identifier()
@@ -3587,8 +3601,9 @@ ShipEntity::equipmentListForScripting() {
 
   // Passengers - not supported yet for NPCs, but it's here for genericity.
   if (passengerCapacity() > 0) {
-    eqType = OOEquipmentType::equipmentTypeWithIdentifier("EQ_PASSENGER_BERTH")
-                 .get();
+    eqType =
+        oo::EquipmentType::equipmentTypeWithIdentifier("EQ_PASSENGER_BERTH")
+            .get();
     //[quip addObject:[self eqDictionaryWithType:eqType isDamaged:NO]];
     quip.emplace_back(oo::share(eqType));
   }
@@ -3603,7 +3618,7 @@ bool ShipEntity::equipmentValidToAdd(const std::string& equipmentKey,
 
 bool ShipEntity::equipmentValidToAdd(const std::string& fullEquipmentKey,
                                      bool loading, const std::string& context) {
-  ::OOEquipmentType* eqType = nullptr;
+  ::oo::EquipmentType* eqType = nullptr;
   bool validationForDamagedEquipment = false;
 
   std::string equipmentKey = fullEquipmentKey;
@@ -3612,7 +3627,7 @@ bool ShipEntity::equipmentValidToAdd(const std::string& fullEquipmentKey,
                         std::string_view("_DAMAGED").size());
   }
 
-  eqType = OOEquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
+  eqType = oo::EquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
   if (eqType == nullptr) return false;
 
   // need to know if we are trying to add a Repair version of the equipment. In
@@ -3682,8 +3697,8 @@ bool ShipEntity::equipmentValidToAdd(const std::string& fullEquipmentKey,
       ::OOScript* condScript =
           (UNIVERSE != nullptr ? UNIVERSE->getConditionScript(*condition_script)
                                : nullptr);
-      if (condScript != nullptr)  // should always be non-nil, but just in case
-      {
+      if (condScript != nullptr) {
+        // should always be non-nil, but just in case
         JSContext* JScontext = OOJSAcquireContext();
         bool OK;
         bool allow_addition = false;
@@ -3695,8 +3710,8 @@ bool ShipEntity::equipmentValidToAdd(const std::string& fullEquipmentKey,
 
         OK = (condScript != nullptr
                   ? condScript->callMethod(OOJSID("allowAwardEquipment"),
-                                           JScontext, args,
-                                           sizeof args / sizeof *args, &result)
+                                           JScontext, args, std::size(args),
+                                           &result)
                   : false);
 
         if (OK) allow_addition = OOJSValueToBOOL(JScontext, result);
@@ -3723,17 +3738,16 @@ bool ShipEntity::equipmentValidToAdd(const std::string& fullEquipmentKey,
     if (!(eqType != nullptr ? eqType->isAvailableToAll() : false)) {
       // find options that agree with this ship. Only player ships have these
       // options. (Membership only: the string elements of the two arrays.)
-      ::OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+      ::oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
       const oo::PList shipyardInfo =
           registry->shipyardInfoForKey(shipDataKey().value_or(""));
       std::set<std::string> options;
       const oo::PList* standardEquipment =
-          shipyardInfo.find(std::string(KEY_STANDARD_EQUIPMENT));
+          shipyardInfo.find(KEY_STANDARD_EQUIPMENT);
       for (const oo::PList* list :
-           {ArrayForKey(shipyardInfo, std::string(KEY_OPTIONAL_EQUIPMENT)),
+           {ArrayForKey(shipyardInfo, KEY_OPTIONAL_EQUIPMENT),
             standardEquipment != nullptr
-                ? ArrayForKey(*standardEquipment,
-                              std::string(KEY_EQUIPMENT_EXTRAS))
+                ? ArrayForKey(*standardEquipment, KEY_EQUIPMENT_EXTRAS)
                 : nullptr}) {
         for (std::size_t i = 0; list != nullptr && i < list->count(); i++) {
           if (const std::string* option = list->at(i)->getIf<std::string>())
@@ -3750,30 +3764,30 @@ bool ShipEntity::equipmentValidToAdd(const std::string& fullEquipmentKey,
   return true;
 }
 
-bool ShipEntity::setWeaponMount(OOWeaponFacing facing,
+bool ShipEntity::setWeaponMount(oo::WeaponFacing facing,
                                 const std::string& eqKey) {
   // sets WEAPON_NONE if not recognised
-  if (OOWeaponFacingIsIn(weapon_facings, facing)) {
-    OOWeaponType chosen_weapon =
-        OOWeaponTypeFromEquipmentIdentifierStrict(eqKey);
+  if (oo::WeaponFacingIsIn(weapon_facings, facing)) {
+    oo::WeaponType chosen_weapon =
+        oo::WeaponTypeFromEquipmentIdentifierStrict(eqKey);
     switch (facing) {
-      case OOWeaponFacing::kForward:
+      case oo::WeaponFacing::kForward:
         forward_weapon_type = chosen_weapon;
         break;
 
-      case OOWeaponFacing::kAft:
+      case oo::WeaponFacing::kAft:
         aft_weapon_type = chosen_weapon;
         break;
 
-      case OOWeaponFacing::kPort:
+      case oo::WeaponFacing::kPort:
         port_weapon_type = chosen_weapon;
         break;
 
-      case OOWeaponFacing::kStarboard:
+      case oo::WeaponFacing::kStarboard:
         starboard_weapon_type = chosen_weapon;
         break;
 
-      case OOWeaponFacing::kNone:
+      case oo::WeaponFacing::kNone:
         break;
     }
 
@@ -3791,7 +3805,7 @@ bool ShipEntity::addEquipmentItem(const std::string& equipmentKey,
 bool ShipEntity::addEquipmentItem(const std::string& equipmentKeyIn,
                                   bool validateAddition,
                                   const std::string& context) {
-  ::OOEquipmentType* eqType = nullptr;
+  ::oo::EquipmentType* eqType = nullptr;
   std::string equipmentKey = equipmentKeyIn;
   const std::string lcEquipmentKey = oo::str::lowercase(equipmentKey);
   bool isEqThargon = oo::str::hasSuffix(lcEquipmentKey, "thargon") ||
@@ -3808,12 +3822,12 @@ bool ShipEntity::addEquipmentItem(const std::string& equipmentKeyIn,
 
   if (oo::str::hasSuffix(equipmentKey, "_DAMAGED")) {
     eqType =
-        OOEquipmentType::equipmentTypeWithIdentifier(
+        oo::EquipmentType::equipmentTypeWithIdentifier(
             equipmentKey.substr(
                 0, equipmentKey.size() - std::string_view("_DAMAGED").size()))
             .get();
   } else {
-    eqType = OOEquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
+    eqType = oo::EquipmentType::equipmentTypeWithIdentifier(equipmentKey).get();
     // in case we have the damaged version!
     if (!(eqType != nullptr ? eqType->canCarryMultiple() : false)) {
       const std::string damagedKey = equipmentKey + "_DAMAGED";
@@ -3867,7 +3881,7 @@ bool ShipEntity::addEquipmentItem(const std::string& equipmentKeyIn,
     }
     if (equipmentKey == "EQ_SHIELD_ENHANCER") {
       maxEnergy += 256.0f;
-      energy_recharge_rate *= 1.5;
+      energy_recharge_rate *= static_cast<GLfloat>(1.5);
     }
   }
   // add the equipment
@@ -3893,8 +3907,9 @@ void ShipEntity::removeEquipmentItem(const std::string& equipmentKey) {
     equipmentTypeCheckKey.resize(equipmentKey.size() -
                                  std::string_view("_DAMAGED").size());
   }
-  ::OOEquipmentType* eqType =
-      OOEquipmentType::equipmentTypeWithIdentifier(equipmentTypeCheckKey).get();
+  ::oo::EquipmentType* eqType =
+      oo::EquipmentType::equipmentTypeWithIdentifier(equipmentTypeCheckKey)
+          .get();
   if (eqType == nullptr) return;
 
   if ((eqType != nullptr ? eqType->isMissileOrMine() : false) ||
@@ -3918,7 +3933,7 @@ void ShipEntity::removeEquipmentItem(const std::string& equipmentKey) {
           if (maxEnergy < energy) energy = maxEnergy;
         } else if (equipmentKey == "EQ_SHIELD_ENHANCER") {
           maxEnergy -= 256.0f;
-          energy_recharge_rate /= 1.5;
+          energy_recharge_rate /= static_cast<GLfloat>(1.5);
           if (maxEnergy < energy) energy = maxEnergy;
         } else if (equipmentKey == "EQ_CARGO_BAY") {
           max_cargo -= extra_cargo;
@@ -3946,7 +3961,7 @@ void ShipEntity::removeEquipmentItem(const std::string& equipmentKey) {
     doScriptEvent(OOJSID("equipmentRemoved"), {oo::PList(equipmentKey)});
 
     // if all docking computers are damaged while active
-    if (getIsPlayer() && status() == OOEntityStatus::kAutopilotEngaged &&
+    if (getIsPlayer() && status() == oo::EntityStatus::kAutopilotEngaged &&
         !hasDockingComputer()) {
       static_cast<PlayerEntity*>(this)->disengageAutopilot();
     }
@@ -3955,7 +3970,7 @@ void ShipEntity::removeEquipmentItem(const std::string& equipmentKey) {
   }
 }
 
-bool ShipEntity::removeExternalStore(::OOEquipmentType* eqType) {
+bool ShipEntity::removeExternalStore(::oo::EquipmentType* eqType) {
   // nil (a nil type) matches nothing, as -isEqualTo:nil did.
   const std::optional<std::string> identifier =
       (eqType != nullptr ? eqType->identifier() : std::optional<std::string>());
@@ -3976,13 +3991,13 @@ bool ShipEntity::removeExternalStore(::OOEquipmentType* eqType) {
   return false;
 }
 
-::OOEquipmentType* ShipEntity::verifiedMissileTypeFromRole(
+::oo::EquipmentType* ShipEntity::verifiedMissileTypeFromRole(
     const std::string& requestedRole) {
   std::string role = requestedRole;
   std::optional<std::string> eqRole;
   std::optional<std::string> shipKey;
   std::shared_ptr<::ShipEntity> missile;
-  ::OOEquipmentType* missileType = nullptr;
+  ::oo::EquipmentType* missileType = nullptr;
   bool isRandomMissile = role == "missile";
 
   if (isRandomMissile) {
@@ -4013,8 +4028,8 @@ bool ShipEntity::removeExternalStore(::OOEquipmentType* eqType) {
     }
   }
 
-  eqRole = OOEquipmentType::getMissileRegistryRoleForShip(
-      *shipKey);  // eqRole != role for generic missiles.
+  // eqRole != role for generic missiles.
+  eqRole = oo::EquipmentType::getMissileRegistryRoleForShip(*shipKey);
 
   if (!eqRole.has_value()) {
     missile =
@@ -4033,8 +4048,8 @@ bool ShipEntity::removeExternalStore(::OOEquipmentType* eqType) {
             "missile_role", role, getName().value_or("(null)"), "shipdata",
             " Using defaults instead.");
 
-      OOEquipmentType::setMissileRegistryRole(
-          "", *shipKey);  // no valid role for this shipKey
+      // no valid role for this shipKey
+      oo::EquipmentType::setMissileRegistryRole("", *shipKey);
       if (isRandomMissile)
         return verifiedMissileTypeFromRole(role);
       else
@@ -4042,25 +4057,26 @@ bool ShipEntity::removeExternalStore(::OOEquipmentType* eqType) {
     }
 
     if (isRandomMissile) {
-      const std::shared_ptr<::OORoleSet> missileRoles = missile->getRoleSet();
+      const std::shared_ptr<::oo::RoleSet> missileRoles = missile->getRoleSet();
       for (const std::string& value : (missileRoles != nullptr)
                                           ? missileRoles->roles()
                                           : std::vector<std::string>()) {
         role = value;
-        missileType = OOEquipmentType::equipmentTypeWithIdentifier(role).get();
+        missileType =
+            oo::EquipmentType::equipmentTypeWithIdentifier(role).get();
         // ensure that we have a missile or mine
         if ((missileType != nullptr ? missileType->isMissileOrMine() : false))
           break;
       }
 
       if (!(missileType != nullptr ? missileType->isMissileOrMine() : false)) {
-        role = *shipKey;  // unique identifier to use in lieu of a valid
-                          // equipment type if none are defined inside the
-                          // generic missile roleset.
+        // unique identifier to use in lieu of a valid equipment type if none
+        // are defined inside the generic missile roleset.
+        role = *shipKey;
       }
     }
 
-    missileType = OOEquipmentType::equipmentTypeWithIdentifier(role).get();
+    missileType = oo::EquipmentType::equipmentTypeWithIdentifier(role).get();
 
     if (!missileType) {
       OO_LOG_WARN(
@@ -4072,24 +4088,24 @@ bool ShipEntity::removeExternalStore(::OOEquipmentType* eqType) {
       missileType = generateMissileEquipmentTypeFrom(role);
     }
 
-    OOEquipmentType::setMissileRegistryRole(role, *shipKey);
+    oo::EquipmentType::setMissileRegistryRole(role, *shipKey);
     missile.reset();
   } else {
     if (eqRole->empty()) {
       // wrong ship definition, already written to the log in a previous call.
       if (isRandomMissile)
-        return verifiedMissileTypeFromRole(
-            role);  // try and find a valid missile with role 'missile'.
+        // try and find a valid missile with role 'missile'.
+        return verifiedMissileTypeFromRole(role);
       return nullptr;
     }
-    missileType = OOEquipmentType::equipmentTypeWithIdentifier(*eqRole).get();
+    missileType = oo::EquipmentType::equipmentTypeWithIdentifier(*eqRole).get();
   }
 
   return missileType;
 }
 
-::OOEquipmentType* ShipEntity::selectMissile() {
-  ::OOEquipmentType* missileType = nullptr;
+::oo::EquipmentType* ShipEntity::selectMissile() {
+  ::oo::EquipmentType* missileType = nullptr;
   std::string role;
   double chance = randf();
   bool thargoidMissile = false;
@@ -4098,25 +4114,23 @@ bool ShipEntity::removeExternalStore(::OOEquipmentType* eqType) {
     if (_missileRole.has_value())
       missileType = verifiedMissileTypeFromRole(*_missileRole);
     if (missileType == nullptr) {
-      _missileRole = "EQ_THARGON";  // no valid missile_role defined, use
-                                    // thargoid fallback from now on.
+      // no valid missile_role defined, use thargoid fallback from now on.
+      _missileRole = "EQ_THARGON";
       missileType = verifiedMissileTypeFromRole(*_missileRole);
     }
   } else {
     // All other ships: random role 10% of the cases when auto weapons is set,
     // if a missile_role is defined. Without auto weapons, never random.
-    float randomSelectionChance = chance;
+    float randomSelectionChance = static_cast<float>(chance);
     if (!hasAutoWeapons()) randomSelectionChance = 0.0f;
     if (randomSelectionChance < 0.9f && _missileRole.has_value()) {
       missileType = verifiedMissileTypeFromRole(*_missileRole);
     }
 
-    if (missileType ==
-        nullptr)  // the random 10% , or no valid missile_role defined
-    {
-      if (chance < 0.9f &&
-          _missileRole.has_value())  // no valid missile_role defined?
-      {
+    if (missileType == nullptr) {
+      // the random 10% , or no valid missile_role defined
+      if (chance < 0.9f && _missileRole.has_value()) {
+        // no valid missile_role defined?
         _missileRole = std::nullopt;  // use generic ship fallback from now on.
       }
 
@@ -4162,7 +4176,7 @@ bool ShipEntity::removeExternalStore(::OOEquipmentType* eqType) {
 
 void ShipEntity::removeAllEquipment() { _equipment.clear(); }
 
-OOCreditsQuantity ShipEntity::removeMissiles() {
+oo::CreditsQuantity ShipEntity::removeMissiles() {
   missiles = 0;
   return 0;
 }
@@ -4317,12 +4331,12 @@ void ShipEntity::behaviour_stop_still(double delta_t) {
 
 void ShipEntity::behaviour_idle(double delta_t) {
   stick_yaw = 0.0;
-  if ((!isStation) && (scanClass != OOScanClass::kBuoy)) {
+  if ((!isStation) && (scanClass != oo::ScanClass::kBuoy)) {
     stick_roll = 0.0;
   } else {
     stick_roll = flightRoll;
   }
-  if (scanClass != OOScanClass::kBuoy) {
+  if (scanClass != oo::ScanClass::kBuoy) {
     stick_pitch = 0.0;
   } else {
     stick_pitch = flightPitch;
@@ -4333,7 +4347,7 @@ void ShipEntity::behaviour_idle(double delta_t) {
 void ShipEntity::behaviour_tumble(double delta_t) { applySticks(delta_t); }
 
 void ShipEntity::behaviour_tractored(double delta_t) {
-  desired_range = collision_radius * 2.0;
+  desired_range = static_cast<GLfloat>(collision_radius * 2.0);
   ::ShipEntity* hauler = oo::ToShip(owner());
   if ((hauler) && ((hauler != nullptr ? hauler->getIsShip() : false))) {
     _destination =
@@ -4341,7 +4355,7 @@ void ShipEntity::behaviour_tractored(double delta_t) {
     double distance = rangeToDestination();
     if (distance < desired_range) {
       performTumble();
-      setStatus(OOEntityStatus::kInFlight);
+      setStatus(oo::EntityStatus::kInFlight);
       if (hauler != nullptr) hauler->scoopUp(this);
       return;
     }
@@ -4349,54 +4363,54 @@ void ShipEntity::behaviour_tractored(double delta_t) {
     // adjust for difference in velocity (spring rule)
     Vector dv = vector_between(
         getVelocity(), (hauler != nullptr ? hauler->getVelocity() : Vector{}));
-    GLfloat moment = delta_t * 0.25 * tf;
+    GLfloat moment = static_cast<GLfloat>(delta_t * 0.25 * tf);
     velocity.x += moment * dv.x;
     velocity.y += moment * dv.y;
     velocity.z += moment * dv.z;
     // acceleration = force / mass
     // force proportional to distance (spring rule)
     HPVector dp = HPvector_between(position, _destination);
-    moment = delta_t * 0.5 * tf;
-    velocity.x += moment * dp.x;
-    velocity.y += moment * dp.y;
-    velocity.z += moment * dp.z;
+    moment = static_cast<GLfloat>(delta_t * 0.5 * tf);
+    velocity.x += static_cast<oo::Scalar>(moment * dp.x);
+    velocity.y += static_cast<oo::Scalar>(moment * dp.y);
+    velocity.z += static_cast<oo::Scalar>(moment * dp.z);
     // force inversely proportional to distance
-    GLfloat d2 = HPmagnitude2(dp);
-    moment = (d2 > 0.0) ? delta_t * 5.0 * tf / d2 : 0.0;
+    GLfloat d2 = static_cast<GLfloat>(HPmagnitude2(dp));
+    moment = (d2 > 0.0) ? static_cast<GLfloat>(delta_t * 5.0 * tf / d2) : 0.0;
     if (d2 > 0.0) {
-      velocity.x += moment * dp.x;
-      velocity.y += moment * dp.y;
-      velocity.z += moment * dp.z;
+      velocity.x += static_cast<oo::Scalar>(moment * dp.x);
+      velocity.y += static_cast<oo::Scalar>(moment * dp.y);
+      velocity.z += static_cast<oo::Scalar>(moment * dp.z);
     }
     //
-    if (status() == OOEntityStatus::kBeingScooped) {
+    if (status() == oo::EntityStatus::kBeingScooped) {
+      // 250m range for tractor beam
       bool lost_contact =
-          (distance > hauler->collision_radius + collision_radius +
-                          250.0f);  // 250m range for tractor beam
+          (distance > hauler->collision_radius + collision_radius + 250.0f);
       if ((hauler != nullptr ? hauler->getIsPlayer() : false)) {
         switch (static_cast<PlayerEntity*>(hauler)->dialFuelScoopStatus()) {
-          case OOFuelScoopStatus::kNotInstalled:
-          case OOFuelScoopStatus::kFullHold:
+          case oo::FuelScoopStatus::kNotInstalled:
+          case oo::FuelScoopStatus::kFullHold:
             lost_contact = true;  // don't draw
             break;
 
-          case OOFuelScoopStatus::kOkay:
-          case OOFuelScoopStatus::kActive:
+          case oo::FuelScoopStatus::kOkay:
+          case oo::FuelScoopStatus::kActive:
             break;
         }
       }
 
-      if (lost_contact)  // 250m range for tractor beam
-      {
+      if (lost_contact) {
+        // 250m range for tractor beam
         // escaped tractor beam
-        setStatus(OOEntityStatus::kInFlight);
-        behaviour = OOBehaviour::kIdle;
+        setStatus(oo::EntityStatus::kInFlight);
+        behaviour = oo::Behaviour::kIdle;
         setThrust(maxThrust());  // restore old thrust.
         frustration = 0.0;
         setOwner(this);
         if (shipAI != nullptr)
-          shipAI->exitStateMachineWithMessage(
-              std::nullopt);  // exit nullAI.plist
+          // exit nullAI.plist
+          shipAI->exitStateMachineWithMessage(std::nullopt);
         return;
       } else if ((hauler != nullptr ? hauler->getIsPlayer() : false)) {
         static_cast<PlayerEntity*>(hauler)->setScoopsActive();
@@ -4426,7 +4440,7 @@ void ShipEntity::behaviour_track_target(double delta_t) {
 
 void ShipEntity::behaviour_intercept_target(double delta_t) {
   double range = rangeToPrimaryTarget();
-  if (behaviour == OOBehaviour::kInterceptTarget) {
+  if (behaviour == oo::Behaviour::kInterceptTarget) {
     desired_speed = maxFlightSpeed;
     if (range < desired_range) {
       if (shipAI != nullptr)
@@ -4434,16 +4448,18 @@ void ShipEntity::behaviour_intercept_target(double delta_t) {
                                "BEHAVIOUR_INTERCEPT_TARGET");
       doScriptEvent(OOJSID("shipAchievedDesiredRange"));
     }
-    desired_speed = maxFlightSpeed * trackPrimaryTarget(delta_t, false);
+    desired_speed = static_cast<GLfloat>(maxFlightSpeed *
+                                         trackPrimaryTarget(delta_t, false));
   } else {
     // = OOBehaviour::kCollectTarget
     ::ShipEntity* target = oo::ToShip(primaryTarget());
     // if somehow ended up in this state but target is not cargo, stop
     // trying to scoop it
     if (!target ||
-        (target != nullptr ? target->getScanClass() : OOScanClass{}) !=
-            OOScanClass::kCargo ||
-        (target != nullptr && target->cargoType() == OOCargoType::kNotCargo)) {
+        (target != nullptr ? target->getScanClass() : oo::ScanClass{}) !=
+            oo::ScanClass::kCargo ||
+        (target != nullptr &&
+         target->cargoType() == oo::CargoType::kNotCargo)) {
       noteLostTargetAndGoIdle();
       return;
     }
@@ -4452,25 +4468,22 @@ void ShipEntity::behaviour_intercept_target(double delta_t) {
     double last_success_factor = success_factor;
     double last_distance = last_success_factor;
     double distance = rangeToDestination();
-    success_factor = distance;
+    success_factor = static_cast<GLfloat>(distance);
     //
-    double slowdownTime =
-        96.0 /
-        (thrust * SHIP_THRUST_FACTOR);  // more thrust implies better slowing
-    double minTurnSpeedFactor =
-        0.005 * max_flight_pitch *
-        max_flight_roll;  // faster turning implies higher speeds
+    // more thrust implies better slowing
+    double slowdownTime = 96.0 / (thrust * SHIP_THRUST_FACTOR);
+    // faster turning implies higher speeds
+    double minTurnSpeedFactor = 0.005 * max_flight_pitch * max_flight_roll;
 
     if ((eta < slowdownTime) &&
         (flightSpeed > maxFlightSpeed * minTurnSpeedFactor))
-      desired_speed =
-          flightSpeed *
-          0.75;  // cut speed by 50% to a minimum minTurnSpeedFactor of speed
+      // cut speed by 50% to a minimum minTurnSpeedFactor of speed
+      desired_speed = static_cast<GLfloat>(flightSpeed * 0.75);
     else
       desired_speed = maxFlightSpeed;
 
     if (desired_speed < target_speed) {
-      desired_speed += target_speed;
+      desired_speed += static_cast<GLfloat>(target_speed);
       if (target_speed > maxFlightSpeed) {
         noteLostTargetAndGoIdle();
         return;
@@ -4481,20 +4494,21 @@ void ShipEntity::behaviour_intercept_target(double delta_t) {
     }
 
     _destination = target->position;
-    desired_range = 0.5 * target->collision_radius;
+    desired_range = static_cast<GLfloat>(0.5 * target->collision_radius);
     trackDestination(delta_t, false);
 
     //
-    if (distance < last_distance)  // improvement
-    {
-      frustration -= delta_t;
+    if (distance < last_distance) {
+      // improvement
+      frustration -= static_cast<GLfloat>(delta_t);
       if (frustration < 0.0) frustration = 0.0;
     } else {
-      frustration += delta_t * 0.9;
-      if (frustration > 10.0)  // 10s of frustration
-      {
+      frustration += static_cast<GLfloat>(delta_t * 0.9);
+      if (frustration > 10.0) {
+        // 10s of frustration
         noteFrustration("BEHAVIOUR_INTERCEPT_TARGET");
-        frustration -= 5.0;  // repeat after another five seconds' frustration
+        // repeat after another five seconds' frustration
+        frustration -= static_cast<GLfloat>(5.0);
       }
     }
   }
@@ -4530,9 +4544,9 @@ void ShipEntity::behaviour_attack_break_off_target(double delta_t) {
     return;
   }
 
-  frustration += delta_t;
+  frustration += static_cast<GLfloat>(delta_t);
   if (frustration > 15.0 && accuracy >= COMBAT_AI_DOGFIGHTER && !canBurn) {
-    desired_speed = maxFlightSpeed / 2.0;
+    desired_speed = static_cast<GLfloat>(maxFlightSpeed / 2.0);
   }
   double aspect = approachAspectToPrimaryTarget();
   if (range > 3000.0 ||
@@ -4548,16 +4562,16 @@ void ShipEntity::behaviour_attack_break_off_target(double delta_t) {
   }
 
   if (range > COMBAT_OUT_RANGE_FACTOR * weaponRange) {
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
   } else if (aspect < -0.75 && accuracy >= COMBAT_AI_DOGFIGHTER) {
-    behaviour = OOBehaviour::kAttackSlowDogfight;
+    behaviour = oo::Behaviour::kAttackSlowDogfight;
   } else if (frustration > 10.0 && approachAspectToPrimaryTarget() < 0.85 &&
              forward_weapon_temp < COMBAT_AI_WEAPON_TEMP_READY) {
     frustration = 0.0;
     if (accuracy >= COMBAT_AI_DOGFIGHTER) {
-      behaviour = OOBehaviour::kAttackSlowDogfight;
+      behaviour = oo::Behaviour::kAttackSlowDogfight;
     } else {
-      behaviour = OOBehaviour::kAttackFlyToTarget;
+      behaviour = oo::Behaviour::kAttackFlyToTarget;
     }
   }
 
@@ -4583,30 +4597,33 @@ void ShipEntity::behaviour_attack_slow_dogfight(double delta_t) {
     return;
   }
   if (aspect < -0.5 && range > COMBAT_IN_RANGE_FACTOR * weaponRange * 2.0) {
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
   } else if (aspect < -0.5) {
     // mostly behind target - try to stay there and keep up
-    desired_speed = fmin(maxFlightSpeed * 0.5,
-                         (target != nullptr ? target->speed() : 0.0) * 0.5);
+    desired_speed = static_cast<GLfloat>(
+        fmin(maxFlightSpeed * 0.5,
+             (target != nullptr ? target->speed() : 0.0) * 0.5));
   } else if (aspect < 0.3) {
     // to side of target - slow right down
-    desired_speed = maxFlightSpeed * 0.1;
+    desired_speed = static_cast<GLfloat>(maxFlightSpeed * 0.1);
   } else {
     // coming to front of target - accelerate for a quick getaway
-    desired_speed = maxFlightSpeed * fmin(aspect * 2.5, 1.0);
+    desired_speed =
+        static_cast<GLfloat>(maxFlightSpeed * fmin(aspect * 2.5, 1.0));
   }
   if (aspect > 0.85) {
-    behaviour = OOBehaviour::kAttackBreakOffTarget;
+    behaviour = oo::Behaviour::kAttackBreakOffTarget;
   }
   if (aspect > 0.0) {
-    frustration += delta_t;
+    frustration += static_cast<GLfloat>(delta_t);
   } else {
-    frustration -= delta_t;
+    frustration -= static_cast<GLfloat>(delta_t);
   }
   if (frustration > 10.0) {
-    desired_speed /= 2.0;
-  } else if (frustration < 0.0)
+    desired_speed /= static_cast<GLfloat>(2.0);
+  } else if (frustration < 0.0) {
     frustration = 0.0;
+  }
 
   trackPrimaryTarget(delta_t, false);
 
@@ -4637,14 +4654,14 @@ void ShipEntity::behaviour_evasive_action(double delta_t) {
 
   evasiveAction(delta_t);
 
-  frustration += delta_t;
+  frustration += static_cast<GLfloat>(delta_t);
 
   if (frustration > 0.5) {
-    if (behaviour == OOBehaviour::kFleeEvasiveAction) {
+    if (behaviour == oo::Behaviour::kFleeEvasiveAction) {
       setEvasiveJink(400.0);
-      behaviour = OOBehaviour::kFleeTarget;
+      behaviour = oo::Behaviour::kFleeTarget;
     } else {
-      behaviour = OOBehaviour::kAttackTarget;
+      behaviour = oo::Behaviour::kAttackTarget;
     }
   }
 
@@ -4670,7 +4687,7 @@ void ShipEntity::behaviour_attack_target(double /*delta_t*/) {
    * - CIM
    */
 
-  OOWeaponType forward_weapon_real_type = forward_weapon_type;
+  oo::WeaponType forward_weapon_real_type = forward_weapon_type;
   GLfloat forward_weapon_real_temp = forward_weapon_temp;
 
   // if forward weapon is actually on a subent
@@ -4681,22 +4698,23 @@ void ShipEntity::behaviour_attack_target(double /*delta_t*/) {
       ::ShipEntity* se = oo::ToShip(sub.get());
       forward_weapon_real_type = se->forward_weapon_type;
       forward_weapon_real_temp = se->forward_weapon_temp;
-      if (se->behaviour == OOBehaviour::kTrackAsTurret) {
+      if (se->behaviour == oo::Behaviour::kTrackAsTurret) {
         hasTurrets = true;
       }
     }
-    if (isWeaponNone(forward_weapon_real_type) &&
-        hasTurrets) {  // safety for ships only equipped with turrets
+    // safety for ships only equipped with turrets
+    if (isWeaponNone(forward_weapon_real_type) && hasTurrets) {
       forward_weapon_real_type =
-          OOWeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_PULSE_LASER");
-      forward_weapon_real_temp = COMBAT_AI_WEAPON_TEMP_USABLE * 0.9;
+          oo::WeaponTypeFromEquipmentIdentifierSloppy("EQ_WEAPON_PULSE_LASER");
+      forward_weapon_real_temp =
+          static_cast<GLfloat>(COMBAT_AI_WEAPON_TEMP_USABLE * 0.9);
     }
   }
 
   if ((forward_weapon_real_type != nullptr
            ? forward_weapon_real_type->isTurretLaser()
            : false)) {
-    behaviour = OOBehaviour::kAttackFlyToTargetTwelve;
+    behaviour = oo::Behaviour::kAttackFlyToTargetTwelve;
   } else {
     bool in_good_range = aim_tolerance * range < COMBAT_AI_CONFIDENCE_FACTOR;
 
@@ -4737,52 +4755,50 @@ void ShipEntity::behaviour_attack_target(double /*delta_t*/) {
     Entity* target = primaryTarget();
     double aspect = approachAspectToPrimaryTarget();
 
+    // no usable weapons! Either not fitted or overheated
     if (!forward_weapon_ready && !aft_weapon_ready && !port_weapon_ready &&
-        !starboard_weapon_ready) {  // no usable weapons! Either not fitted or
-                                    // overheated
-
+        !starboard_weapon_ready) {
       // if unarmed
       if (isWeaponNone(forward_weapon_real_type) &&
           isWeaponNone(aft_weapon_type) && isWeaponNone(port_weapon_type) &&
           isWeaponNone(starboard_weapon_type)) {
-        behaviour = OOBehaviour::kAttackFlyFromTarget;
+        behaviour = oo::Behaviour::kAttackFlyFromTarget;
       } else if (aspect > 0) {
         if (in_good_range) {
           if (accuracy >= COMBAT_AI_IS_SMART && randf() < 0.75) {
-            behaviour = OOBehaviour::kEvasiveAction;
+            behaviour = oo::Behaviour::kEvasiveAction;
           } else {
-            behaviour = OOBehaviour::kAttackFlyFromTarget;
+            behaviour = oo::Behaviour::kAttackFlyFromTarget;
           }
         } else {
           // ready to get more accurate shots later
-          behaviour = OOBehaviour::kAttackFlyToTarget;
+          behaviour = oo::Behaviour::kAttackFlyToTarget;
         }
       } else {
         // if target is running away, stay on target
         // unless too close for safety
         if (range < COMBAT_IN_RANGE_FACTOR * weaponRange) {
-          behaviour = OOBehaviour::kAttackFlyFromTarget;
+          behaviour = oo::Behaviour::kAttackFlyFromTarget;
         } else {
-          behaviour = OOBehaviour::kAttackFlyToTarget;
+          behaviour = oo::Behaviour::kAttackFlyToTarget;
         }
       }
-    }
-    // if our current target isn't targeting us, and we have some idea of how to
-    // fight, and our weapons are running hot, and we're fairly nearby
-    else if (weapons_heating && accuracy >= COMBAT_AI_ISNT_AWFUL &&
-             oo::EntityIsShip(target) &&
-             (oo::ToShip(target) != nullptr
-                  ? oo::ToShip(target)->primaryTarget()
-                  : static_cast<Entity*>(nullptr)) != this &&
-             range < COMBAT_OUT_RANGE_FACTOR * weaponRange) {
+    } else if (weapons_heating && accuracy >= COMBAT_AI_ISNT_AWFUL &&
+               oo::EntityIsShip(target) &&
+               (oo::ToShip(target) != nullptr
+                    ? oo::ToShip(target)->primaryTarget()
+                    : static_cast<Entity*>(nullptr)) != this &&
+               range < COMBAT_OUT_RANGE_FACTOR * weaponRange) {
+      // if our current target isn't targeting us, and we have some idea of how
+      // to fight, and our weapons are running hot, and we're fairly nearby
       // then back off a bit for weapons to cool so we get a good attack run
       // later, rather than weaving closer
       float relativeSpeed = magnitude(vector_subtract(
           getVelocity(),
           (target != nullptr ? target->getVelocity() : kZeroVector)));
-      setEvasiveJink(
-          (range + COMBAT_JINK_OFFSET - relativeSpeed / max_flight_pitch));
-      behaviour = OOBehaviour::kAttackFlyFromTarget;
+      setEvasiveJink((static_cast<GLfloat>(range + COMBAT_JINK_OFFSET -
+                                           relativeSpeed / max_flight_pitch)));
+      behaviour = oo::Behaviour::kAttackFlyFromTarget;
     } else {
       bool nearby = range < COMBAT_IN_RANGE_FACTOR *
                                 getWeaponRangeFromType(forward_weapon_type);
@@ -4791,13 +4807,13 @@ void ShipEntity::behaviour_attack_target(double /*delta_t*/) {
 
       if (nearby && aft_weapon_ready) {
         jink = kZeroVector;  // almost all behaviours
-        behaviour = OOBehaviour::kRunningDefense;
+        behaviour = oo::Behaviour::kRunningDefense;
       } else if (nearby && (port_weapon_ready || starboard_weapon_ready)) {
         jink = kZeroVector;  // almost all behaviours
-        behaviour = OOBehaviour::kAttackBroadside;
+        behaviour = oo::Behaviour::kAttackBroadside;
       } else if (nearby) {
-        if (!pitching_over)  // don't change jink in the middle of a sharp turn.
-        {
+        if (!pitching_over) {
+          // don't change jink in the middle of a sharp turn.
           /*
                   For most AIs, is behaviour_attack_target called as starting
              behaviour on every hit. Target can both fly towards or away from
@@ -4810,14 +4826,14 @@ void ShipEntity::behaviour_attack_target(double /*delta_t*/) {
           float relativeSpeed = magnitude(vector_subtract(
               getVelocity(),
               (target != nullptr ? target->getVelocity() : kZeroVector)));
-          setEvasiveJink(
-              (range + COMBAT_JINK_OFFSET - relativeSpeed / max_flight_pitch));
+          setEvasiveJink((static_cast<GLfloat>(
+              range + COMBAT_JINK_OFFSET - relativeSpeed / max_flight_pitch)));
         }
         // good pilots use behaviour_attack_break_off_target instead
         if (accuracy >= COMBAT_AI_FLEES_BETTER) {
-          behaviour = OOBehaviour::kAttackBreakOffTarget;
+          behaviour = oo::Behaviour::kAttackBreakOffTarget;
         } else {
-          behaviour = OOBehaviour::kAttackFlyFromTarget;
+          behaviour = oo::Behaviour::kAttackFlyFromTarget;
         }
       } else if (forward_weapon_ready) {
         jink = kZeroVector;  // almost all behaviours
@@ -4825,25 +4841,24 @@ void ShipEntity::behaviour_attack_target(double /*delta_t*/) {
         // TODO: good pilots use behaviour_attack_sniper sometimes
         if (getWeaponRangeFromType(forward_weapon_real_type) > 12500 &&
             range > 12500) {
-          behaviour = OOBehaviour::kAttackSniper;
-        }
-        // generally not good tactics the next two
-        else if (accuracy < COMBAT_AI_ISNT_AWFUL && aspect < 0) {
-          behaviour = OOBehaviour::kAttackFlyToTargetSix;
+          behaviour = oo::Behaviour::kAttackSniper;
+        } else if (accuracy < COMBAT_AI_ISNT_AWFUL && aspect < 0) {
+          // generally not good tactics the next two
+          behaviour = oo::Behaviour::kAttackFlyToTargetSix;
         } else if (accuracy < COMBAT_AI_ISNT_AWFUL) {
-          behaviour = OOBehaviour::kAttackFlyToTargetTwelve;
+          behaviour = oo::Behaviour::kAttackFlyToTargetTwelve;
         } else {
-          behaviour = OOBehaviour::kAttackFlyToTarget;
+          behaviour = oo::Behaviour::kAttackFlyToTarget;
         }
       } else if (port_weapon_ready || starboard_weapon_ready) {
         jink = kZeroVector;  // almost all behaviours
-        behaviour = OOBehaviour::kAttackBroadside;
+        behaviour = oo::Behaviour::kAttackBroadside;
       } else if (aft_weapon_ready && midrange) {
         jink = kZeroVector;  // almost all behaviours
-        behaviour = OOBehaviour::kRunningDefense;
+        behaviour = oo::Behaviour::kRunningDefense;
       } else {
         jink = kZeroVector;  // almost all behaviours
-        behaviour = OOBehaviour::kAttackFlyToTarget;
+        behaviour = oo::Behaviour::kAttackFlyToTarget;
       }
     }
   }
@@ -4866,30 +4881,30 @@ void ShipEntity::behaviour_attack_broadside(double /*delta_t*/) {
 
   desired_speed = max_available_speed;
   if (range < COMBAT_BROADSIDE_IN_RANGE_FACTOR * weaponRange) {
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
   } else {
     if (port_weapon_temp < starboard_weapon_temp) {
       if (isWeaponNone(port_weapon_type)) {
-        behaviour = OOBehaviour::kAttackBroadsideRight;
+        behaviour = oo::Behaviour::kAttackBroadsideRight;
         setWeaponDataFromType(starboard_weapon_type);
       } else {
-        behaviour = OOBehaviour::kAttackBroadsideLeft;
+        behaviour = oo::Behaviour::kAttackBroadsideLeft;
         setWeaponDataFromType(port_weapon_type);
       }
     } else {
       if (isWeaponNone(starboard_weapon_type)) {
-        behaviour = OOBehaviour::kAttackBroadsideRight;
+        behaviour = oo::Behaviour::kAttackBroadsideRight;
         setWeaponDataFromType(starboard_weapon_type);
       } else {
-        behaviour = OOBehaviour::kAttackBroadsideLeft;
+        behaviour = oo::Behaviour::kAttackBroadsideLeft;
         setWeaponDataFromType(port_weapon_type);
       }
     }
     jink = kZeroVector;
     if (weapon_damage == 0.0) {  // safety in case side lasers no longer exist
-      behaviour = OOBehaviour::kAttackTarget;
+      behaviour = oo::Behaviour::kAttackTarget;
     } else if (range > 0.9 * weaponRange) {
-      behaviour = OOBehaviour::kCloseToBroadsideRange;
+      behaviour = oo::Behaviour::kCloseToBroadsideRange;
     }
   }
 
@@ -4917,7 +4932,7 @@ void ShipEntity::behaviour_attack_broadside_target(double delta_t,
   GLfloat currentWeaponRange = getWeaponRangeFromType(
       leftside ? port_weapon_type : starboard_weapon_type);
   if (range > COMBAT_BROADSIDE_RANGE_FACTOR * currentWeaponRange) {
-    behaviour = OOBehaviour::kCloseToBroadsideRange;
+    behaviour = oo::Behaviour::kCloseToBroadsideRange;
     return;
   }
 
@@ -4925,7 +4940,7 @@ void ShipEntity::behaviour_attack_broadside_target(double delta_t,
   if ((range < COMBAT_BROADSIDE_IN_RANGE_FACTOR * currentWeaponRange) ||
       (proximityAlert() != nullptr)) {
     if (!hasProximityAlertIgnoringTarget(true)) {
-      behaviour = OOBehaviour::kAttackTarget;
+      behaviour = oo::Behaviour::kAttackTarget;
     } else {
       avoidCollision();
       return;
@@ -4944,48 +4959,46 @@ void ShipEntity::behaviour_attack_broadside_target(double delta_t,
       ((isUsingAfterburner) ? 3.0 * afterburnerFactor() : 1.0);
   //	double target_speed = [target speed];
   if (range <= slow_down_range)
-    desired_speed = fmin(
-        0.8 * maxFlightSpeed,
-        fmax(
-            (2.0 - frustration) * maxFlightSpeed,
-            0.1 *
-                maxFlightSpeed));  // within the weapon's range slow down to aim
+    desired_speed = static_cast<GLfloat>(fmin(
+        0.8 * maxFlightSpeed, fmax((2.0 - frustration) * maxFlightSpeed,
+                                   // within the weapon's range slow down to aim
+                                   0.1 * maxFlightSpeed)));
   else
     desired_speed = max_available_speed;  // use afterburner to approach
 
   double last_success_factor = success_factor;
-  success_factor =
-      trackSideTarget(delta_t, leftside);  // do the actual piloting
+  // do the actual piloting
+  success_factor = static_cast<GLfloat>(trackSideTarget(delta_t, leftside));
   if (weapon_temp >
-      COMBAT_AI_WEAPON_TEMP_USABLE) {  // will probably have more luck with the
-                                       // other laser or picking a different
-                                       // attack method
+      // will probably have more luck with the other laser or picking a
+      // different attack method
+      COMBAT_AI_WEAPON_TEMP_USABLE) {
     if (leftside) {
       if (!isWeaponNone(starboard_weapon_type)) {
-        behaviour = OOBehaviour::kAttackBroadsideRight;
+        behaviour = oo::Behaviour::kAttackBroadsideRight;
       } else {
-        behaviour = OOBehaviour::kAttackTarget;
+        behaviour = oo::Behaviour::kAttackTarget;
       }
     } else {
       if (!isWeaponNone(port_weapon_type)) {
-        behaviour = OOBehaviour::kAttackBroadsideLeft;
+        behaviour = oo::Behaviour::kAttackBroadsideLeft;
       } else {
-        behaviour = OOBehaviour::kAttackTarget;
+        behaviour = oo::Behaviour::kAttackTarget;
       }
     }
   }
 
   /* FIXME: again, basically all of this next bit common with standard attack */
   if ((success_factor > 0.999) || (success_factor > last_success_factor)) {
-    frustration -= delta_t;
+    frustration -= static_cast<GLfloat>(delta_t);
     if (frustration < 0.0) frustration = 0.0;
   } else {
-    frustration += delta_t;
-    if (frustration > 3.0)  // 3s of frustration
-    {
+    frustration += static_cast<GLfloat>(delta_t);
+    if (frustration > 3.0) {
+      // 3s of frustration
       noteFrustration("BEHAVIOUR_ATTACK_BROADSIDE");
       setEvasiveJink(1000.0);
-      behaviour = OOBehaviour::kAttackFlyFromTarget;
+      behaviour = oo::Behaviour::kAttackFlyFromTarget;
       frustration = 0.0;
       desired_speed = maxFlightSpeed;
     }
@@ -5001,7 +5014,7 @@ void ShipEntity::behaviour_attack_broadside_target(double delta_t,
   }
 
   if (weapon_temp > COMBAT_AI_WEAPON_TEMP_USABLE) {
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
   }
 }
 
@@ -5009,9 +5022,9 @@ void ShipEntity::behaviour_close_to_broadside_range(double delta_t) {
   double range = rangeToPrimaryTarget();
   if (proximityAlert() != nullptr) {
     if (proximityAlert() == primaryTarget()) {
-      behaviour = OOBehaviour::kAttackFlyToTarget;  // this behaviour will
-                                                    // handle proximity_alert.
-      behaviour_attack_fly_from_target(delta_t);    // do it now.
+      // this behaviour will handle proximity_alert.
+      behaviour = oo::Behaviour::kAttackFlyToTarget;
+      behaviour_attack_fly_from_target(delta_t);  // do it now.
     } else {
       avoidCollision();
     }
@@ -5022,7 +5035,7 @@ void ShipEntity::behaviour_close_to_broadside_range(double delta_t) {
     return;
   }
 
-  behaviour = OOBehaviour::kAttackFlyToTargetTwelve;
+  behaviour = oo::Behaviour::kAttackFlyToTargetTwelve;
   behaviour_fly_to_target_six(delta_t);
   if (!isWeaponNone(port_weapon_type)) {
     setWeaponDataFromType(port_weapon_type);
@@ -5030,9 +5043,9 @@ void ShipEntity::behaviour_close_to_broadside_range(double delta_t) {
     setWeaponDataFromType(starboard_weapon_type);
   }
   if (range <= COMBAT_BROADSIDE_RANGE_FACTOR * weaponRange) {
-    behaviour = OOBehaviour::kAttackBroadside;
+    behaviour = oo::Behaviour::kAttackBroadside;
   } else {
-    behaviour = OOBehaviour::kCloseToBroadsideRange;
+    behaviour = oo::Behaviour::kCloseToBroadsideRange;
   }
 }
 
@@ -5040,9 +5053,9 @@ void ShipEntity::behaviour_close_with_target(double delta_t) {
   double range = rangeToPrimaryTarget();
   if (proximityAlert() != nullptr) {
     if (proximityAlert() == primaryTarget()) {
-      behaviour = OOBehaviour::kAttackFlyToTarget;  // this behaviour will
-                                                    // handle proximity_alert.
-      behaviour_attack_fly_from_target(delta_t);    // do it now.
+      // this behaviour will handle proximity_alert.
+      behaviour = oo::Behaviour::kAttackFlyToTarget;
+      behaviour_attack_fly_from_target(delta_t);  // do it now.
     } else {
       avoidCollision();
     }
@@ -5052,15 +5065,16 @@ void ShipEntity::behaviour_close_with_target(double delta_t) {
     noteLostTargetAndGoIdle();
     return;
   }
-  behaviour = OOBehaviour::kAttackFlyToTargetTwelve;
+  behaviour = oo::Behaviour::kAttackFlyToTargetTwelve;
   double saved_frustration = frustration;
   behaviour_fly_to_target_six(delta_t);
-  frustration = saved_frustration;  // ignore fly-to-12 frustration
-  frustration += delta_t;
+  // ignore fly-to-12 frustration
+  frustration = static_cast<GLfloat>(saved_frustration);
+  frustration += static_cast<GLfloat>(delta_t);
   if (range <= COMBAT_IN_RANGE_FACTOR * weaponRange || frustration > 5.0) {
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
   } else {
-    behaviour = OOBehaviour::kCloseWithTarget;
+    behaviour = oo::Behaviour::kCloseWithTarget;
   }
 }
 
@@ -5084,7 +5098,7 @@ void ShipEntity::behaviour_attack_sniper(double delta_t) {
   float max_available_speed = maxFlightSpeed;
 
   if (range < 15000) {
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
   } else {
     if (range > weaponRange || range > scannerRange * 0.8) {
       bool canBurn = hasFuelInjection() && (fuel > MIN_FUEL);
@@ -5101,18 +5115,18 @@ void ShipEntity::behaviour_attack_sniper(double delta_t) {
     }
 
     double last_success_factor = success_factor;
-    success_factor = trackPrimaryTarget(delta_t, false);
+    success_factor = static_cast<GLfloat>(trackPrimaryTarget(delta_t, false));
 
     if ((success_factor > 0.999) || (success_factor > last_success_factor)) {
-      frustration -= delta_t;
+      frustration -= static_cast<GLfloat>(delta_t);
       if (frustration < 0.0) frustration = 0.0;
     } else {
-      frustration += delta_t;
-      if (frustration > 3.0)  // 3s of frustration
-      {
+      frustration += static_cast<GLfloat>(delta_t);
+      if (frustration > 3.0) {
+        // 3s of frustration
         noteFrustration("BEHAVIOUR_ATTACK_SNIPER");
         setEvasiveJink(1000.0);
-        behaviour = OOBehaviour::kAttackTarget;
+        behaviour = oo::Behaviour::kAttackTarget;
         frustration = 0.0;
         desired_speed = maxFlightSpeed;
       }
@@ -5126,7 +5140,7 @@ void ShipEntity::behaviour_attack_sniper(double delta_t) {
 
   if (weapon_temp > COMBAT_AI_WEAPON_TEMP_USABLE &&
       accuracy >= COMBAT_AI_ISNT_AWFUL) {
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
   }
 }
 
@@ -5139,9 +5153,9 @@ void ShipEntity::behaviour_fly_to_target_six(double delta_t) {
   // deal with collisions and lost targets
   if (proximityAlert() != nullptr) {
     if (proximityAlert() == primaryTarget()) {
-      behaviour = OOBehaviour::kAttackFlyToTarget;  // this behaviour will
-                                                    // handle proximity_alert.
-      behaviour_attack_fly_from_target(delta_t);    // do it now.
+      // this behaviour will handle proximity_alert.
+      behaviour = oo::Behaviour::kAttackFlyToTarget;
+      behaviour_attack_fly_from_target(delta_t);  // do it now.
     } else {
       avoidCollision();
     }
@@ -5173,23 +5187,26 @@ void ShipEntity::behaviour_fly_to_target_six(double delta_t) {
   double target_speed = (target != nullptr ? target->speed() : 0.0);
   double last_success_factor = success_factor;
   double distance = rangeToDestination();
-  success_factor = distance;
+  success_factor = static_cast<GLfloat>(distance);
 
   if (range < slow_down_range &&
-      (behaviour == OOBehaviour::kAttackFlyToTargetSix)) {
+      (behaviour == oo::Behaviour::kAttackFlyToTargetSix)) {
     if (range < back_off_range) {
-      desired_speed = fmax(0.9 * target_speed, 0.4 * maxFlightSpeed);
+      desired_speed =
+          static_cast<GLfloat>(fmax(0.9 * target_speed, 0.4 * maxFlightSpeed));
     } else {
-      desired_speed = fmax(target_speed * 1.2, maxFlightSpeed);
+      desired_speed =
+          static_cast<GLfloat>(fmax(target_speed * 1.2, maxFlightSpeed));
     }
 
     // avoid head-on collision
     if ((range < 0.5 * distance) &&
-        (behaviour == OOBehaviour::kAttackFlyToTargetSix))
-      behaviour = OOBehaviour::kAttackFlyToTargetTwelve;
+        (behaviour == oo::Behaviour::kAttackFlyToTargetSix))
+      behaviour = oo::Behaviour::kAttackFlyToTargetTwelve;
   } else {
     if (range < back_off_range) {
-      desired_speed = fmax(0.9 * target_speed, 0.8 * maxFlightSpeed);
+      desired_speed =
+          static_cast<GLfloat>(fmax(0.9 * target_speed, 0.8 * maxFlightSpeed));
     } else {
       desired_speed = max_available_speed;  // use afterburner to approach
     }
@@ -5199,23 +5216,25 @@ void ShipEntity::behaviour_fly_to_target_six(double delta_t) {
   // standstill for 62.5% of non-thargoid ships (!), then vector in attack.
   if (distance < 750.0 ||
       (target_speed < 0.2 && !isThargoid() && (getUniversalID() & 14) > 4)) {
-    behaviour = OOBehaviour::kAttackFlyToTarget;
+    behaviour = oo::Behaviour::kAttackFlyToTarget;
     frustration = 0.0;
-    desired_speed = fmax(
-        target_speed,
-        0.4 *
-            maxFlightSpeed);  // within the weapon's range don't use afterburner
+    desired_speed = static_cast<GLfloat>(
+        fmax(target_speed,
+             // within the weapon's range don't use afterburner
+             0.4 * maxFlightSpeed));
   }
 
   // target-six
-  if (behaviour == OOBehaviour::kAttackFlyToTargetSix) {
+  if (behaviour == oo::Behaviour::kAttackFlyToTargetSix) {
     // head for a point weapon-range * 0.5 to the six of the target
     //
-    _destination = (target != nullptr ? target->distance_six(0.5 * weaponRange)
-                                      : HPVector{});
+    _destination =
+        (target != nullptr
+             ? target->distance_six(static_cast<GLfloat>(0.5 * weaponRange))
+             : HPVector{});
   }
   // target-twelve
-  if (behaviour == OOBehaviour::kAttackFlyToTargetTwelve) {
+  if (behaviour == oo::Behaviour::kAttackFlyToTargetTwelve) {
     if ((forward_weapon_type != nullptr ? forward_weapon_type->isTurretLaser()
                                         : false)) {
       // head for a point near the target, avoiding common Galcop weapon mount
@@ -5224,8 +5243,8 @@ void ShipEntity::behaviour_fly_to_target_six(double delta_t) {
       GLfloat offset = 1000.0;
       GLfloat spacing = 2000.0;
       if (accuracy > 0.0) {
-        offset = accuracy * 750.0;
-        spacing = 2000.0 + (accuracy * 500.0);
+        offset = static_cast<GLfloat>(accuracy * 750.0);
+        spacing = static_cast<GLfloat>(2000.0 + (accuracy * 500.0));
       }
       if (entity_personality & 1) {  // half at random
         offset = -offset;
@@ -5244,15 +5263,15 @@ void ShipEntity::behaviour_fly_to_target_six(double delta_t) {
   double confidenceFactor = trackDestination(delta_t, false);
 
   if (success_factor > last_success_factor || confidenceFactor < 0.85)
-    frustration += delta_t;
+    frustration += static_cast<GLfloat>(delta_t);
   else if (frustration > 0.0)
-    frustration -= delta_t * 0.75;
+    frustration -= static_cast<GLfloat>(delta_t * 0.75);
 
   double aspect = approachAspectToPrimaryTarget();
   if (!(forward_weapon_type != nullptr ? forward_weapon_type->isTurretLaser()
                                        : false) &&
       (frustration > 10 || aspect > 0.75)) {
-    behaviour = OOBehaviour::kAttackFlyToTarget;
+    behaviour = oo::Behaviour::kAttackFlyToTarget;
   }
 
   // use weaponry
@@ -5262,7 +5281,7 @@ void ShipEntity::behaviour_fly_to_target_six(double delta_t) {
   fireMainWeapon(range);
 
   if (weapon_temp > COMBAT_AI_WEAPON_TEMP_USABLE) {
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
   }
 }
 
@@ -5270,19 +5289,19 @@ void ShipEntity::behaviour_attack_mining_target(double delta_t) {
   double range = rangeToPrimaryTarget();
   if (!canStillTrackPrimaryTarget()) {
     noteLostTargetAndGoIdle();
-    desired_speed = maxFlightSpeed * 0.375;
+    desired_speed = static_cast<GLfloat>(maxFlightSpeed * 0.375);
     return;
   } else if ((range < 650) || (proximityAlert() != nullptr)) {
-    if (proximityAlert() ==
-        nullptr)  // NO_TARGET is 0: `== (Entity *)NO_TARGET` was the nil test
-    {
-      desired_speed = range * maxFlightSpeed / (650.0 * 16.0);
+    if (proximityAlert() == nullptr) {
+      // NO_TARGET is 0: `== (Entity *)NO_TARGET` was the nil test
+      desired_speed =
+          static_cast<GLfloat>(range * maxFlightSpeed / (650.0 * 16.0));
     } else {
       avoidCollision();
     }
   } else {
     // we have a target, its within scanner range, and outside 650
-    desired_speed = maxFlightSpeed * 0.875;
+    desired_speed = static_cast<GLfloat>(maxFlightSpeed * 0.875);
   }
 
   trackPrimaryTarget(delta_t, false);
@@ -5316,7 +5335,7 @@ void ShipEntity::behaviour_attack_fly_to_target(double delta_t) {
   if ((range < COMBAT_IN_RANGE_FACTOR * weaponRange) ||
       (proximityAlert() != nullptr)) {
     if (!hasProximityAlertIgnoringTarget(true)) {
-      behaviour = OOBehaviour::kAttackTarget;
+      behaviour = oo::Behaviour::kAttackTarget;
     } else {
       avoidCollision();
       return;
@@ -5355,15 +5374,17 @@ void ShipEntity::behaviour_attack_fly_to_target(double delta_t) {
            aspect > 0.8) ||
           aim_tolerance * range > COMBAT_AI_CONFIDENCE_FACTOR) {
         if (accuracy >= COMBAT_AI_FLEES_BETTER && aspect > 0.8) {
-          desired_speed = fmax(target_speed * 1.25, 0.8 * maxFlightSpeed);
+          desired_speed = static_cast<GLfloat>(
+              fmax(target_speed * 1.25, 0.8 * maxFlightSpeed));
           // stay at high speed if might be taking return fire
         } else {
-          desired_speed = fmax(
+          desired_speed = static_cast<GLfloat>(fmax(
               target_speed * 1.05,
-              0.25 * maxFlightSpeed);  // within the weapon's range match speed
+              0.25 * maxFlightSpeed));  // within the weapon's range match speed
         }
       } else {  // smart, and not being shot at right now - slow down to attack
-        desired_speed = fmax(0.1 * target_speed, 0.1 * maxFlightSpeed);
+        desired_speed = static_cast<GLfloat>(
+            fmax(0.1 * target_speed, 0.1 * maxFlightSpeed));
       }
     } else {
       if (accuracy < COMBAT_AI_IS_SMART ||
@@ -5372,12 +5393,15 @@ void ShipEntity::behaviour_attack_fly_to_target(double delta_t) {
                 ? oo::ToShip(target)->primaryTarget()
                 : static_cast<Entity*>(nullptr)) == this) ||
           range > weaponRange / 2.0) {
-        desired_speed = fmax(target_speed * 1.5, maxFlightSpeed);
+        desired_speed =
+            static_cast<GLfloat>(fmax(target_speed * 1.5, maxFlightSpeed));
       } else {  // smart, and not being shot at right now - slow down to attack
         if (aspect > -0.25) {
-          desired_speed = fmax(0.5 * target_speed, 0.5 * maxFlightSpeed);
+          desired_speed = static_cast<GLfloat>(
+              fmax(0.5 * target_speed, 0.5 * maxFlightSpeed));
         } else {
-          desired_speed = fmax(1.25 * target_speed, 0.5 * maxFlightSpeed);
+          desired_speed = static_cast<GLfloat>(
+              fmax(1.25 * target_speed, 0.5 * maxFlightSpeed));
         }
       }
     }
@@ -5385,27 +5409,27 @@ void ShipEntity::behaviour_attack_fly_to_target(double delta_t) {
     if (closeQuickly) {
       desired_speed = max_available_speed;  // use afterburner to approach
     } else {
-      desired_speed = fmax(
+      desired_speed = static_cast<GLfloat>(fmax(
           maxFlightSpeed,
           fmin(3.0 * target_speed,
-               max_available_speed));  // possibly use afterburner to approach
+               max_available_speed)));  // possibly use afterburner to approach
     }
   }
 
   double last_success_factor = success_factor;
-  success_factor =
-      trackPrimaryTarget(delta_t, false);  // do the actual piloting
+  // do the actual piloting
+  success_factor = static_cast<GLfloat>(trackPrimaryTarget(delta_t, false));
 
   if ((success_factor > 0.999) || (success_factor > last_success_factor)) {
-    frustration -= delta_t;
+    frustration -= static_cast<GLfloat>(delta_t);
     if (frustration < 0.0) frustration = 0.0;
   } else {
-    frustration += delta_t;
-    if (frustration > 3.0)  // 3s of frustration
-    {
+    frustration += static_cast<GLfloat>(delta_t);
+    if (frustration > 3.0) {
+      // 3s of frustration
       noteFrustration("BEHAVIOUR_ATTACK_FLY_TO_TARGET");
       setEvasiveJink(1000.0);
-      behaviour = OOBehaviour::kAttackTarget;
+      behaviour = oo::Behaviour::kAttackTarget;
       frustration = 0.0;
       desired_speed = maxFlightSpeed;
     }
@@ -5426,27 +5450,27 @@ void ShipEntity::behaviour_attack_fly_to_target(double delta_t) {
         !isWeaponNone(port_weapon_type) ||
         !isWeaponNone(starboard_weapon_type)) {
       frustration = 0.0;
-      behaviour = OOBehaviour::kAttackTarget;
+      behaviour = oo::Behaviour::kAttackTarget;
     }
   } else if (accuracy >= COMBAT_AI_FLEES_BETTER_2) {
     // if we're right in their gunsights, dodge!
     // need to dodge sooner if in aft sights
-    if ((target != nullptr ? target->getBehaviour() : OOBehaviour{}) !=
-            OOBehaviour::kFleeTarget &&
-        (target != nullptr ? target->getBehaviour() : OOBehaviour{}) !=
-            OOBehaviour::kFleeEvasiveAction) {
+    if ((target != nullptr ? target->getBehaviour() : oo::Behaviour{}) !=
+            oo::Behaviour::kFleeTarget &&
+        (target != nullptr ? target->getBehaviour() : oo::Behaviour{}) !=
+            oo::Behaviour::kFleeEvasiveAction) {
       if ((aspect > 0.99999 &&
            !isWeaponNone((target != nullptr
                               ? target->weaponTypeForFacing(
-                                    OOWeaponFacing::kForward, false)
-                              : static_cast<OOEquipmentType*>(nullptr)))) ||
+                                    oo::WeaponFacing::kForward, false)
+                              : static_cast<oo::EquipmentType*>(nullptr)))) ||
           (aspect < -0.999 &&
            !isWeaponNone(
                (target != nullptr
-                    ? target->weaponTypeForFacing(OOWeaponFacing::kAft, false)
-                    : static_cast<OOEquipmentType*>(nullptr))))) {
+                    ? target->weaponTypeForFacing(oo::WeaponFacing::kAft, false)
+                    : static_cast<oo::EquipmentType*>(nullptr))))) {
         frustration = 0.0;
-        behaviour = OOBehaviour::kEvasiveAction;
+        behaviour = oo::Behaviour::kEvasiveAction;
       }
     }
   }
@@ -5458,17 +5482,17 @@ void ShipEntity::behaviour_attack_fly_to_target(double delta_t) {
 void ShipEntity::behaviour_attack_fly_from_target(double delta_t) {
   double range = rangeToPrimaryTarget();
   double last_success_factor = success_factor;
-  success_factor = range;
+  success_factor = static_cast<GLfloat>(range);
 
   if (primaryTarget() == nullptr) {
     noteLostTargetAndGoIdle();
     return;
   }
-  if (last_success_factor > success_factor)  // our target is closing in.
-  {
-    frustration += delta_t;
+  if (last_success_factor > success_factor) {
+    // our target is closing in.
+    frustration += static_cast<GLfloat>(delta_t);
   } else {  // not getting away fast enough?
-    frustration += delta_t / 4.0;
+    frustration += static_cast<GLfloat>(delta_t / 4.0);
   }
 
   if (frustration > 10.0) {
@@ -5477,17 +5501,18 @@ void ShipEntity::behaviour_attack_fly_from_target(double delta_t) {
           maxFlightSpeed *
           ((hasFuelInjection() && (fuel > MIN_FUEL)) ? afterburnerFactor() : 1);
     } else if (range > COMBAT_IN_RANGE_FACTOR * weaponRange && randf() < 0.3) {
-      behaviour = OOBehaviour::kAttackTarget;
+      behaviour = oo::Behaviour::kAttackTarget;
     }
     GLfloat z = jink.z;
     if (randf() < 0.3) {
-      z /= 2;  // move the z-offset closer to the target to let him fly away
-               // from the target.
+      // move the z-offset closer to the target to let him fly away from the
+      // target.
+      z /= 2;
       desired_speed = flightSpeed * 2;  // increase speed a bit.
     }
     setEvasiveJink(z);
 
-    frustration /= 2.0;
+    frustration /= static_cast<GLfloat>(2.0);
   }
   if (desired_speed > maxFlightSpeed) {
     ::ShipEntity* target = oo::ToShip(primaryTarget());
@@ -5502,7 +5527,7 @@ void ShipEntity::behaviour_attack_fly_from_target(double delta_t) {
   if (range > COMBAT_OUT_RANGE_FACTOR * weaponRange + 15.0 * jink.x ||
       flightSpeed > (scannerRange - range) * max_flight_pitch / 6.28) {
     jink = kZeroVector;
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
     frustration = 0.0;
   }
   trackPrimaryTarget(delta_t, true);
@@ -5518,7 +5543,7 @@ void ShipEntity::behaviour_attack_fly_from_target(double delta_t) {
     // need to dodge sooner if in aft sights
     if (aspect > 0.99999 || aspect < -0.999) {
       frustration = 0.0;
-      behaviour = OOBehaviour::kEvasiveAction;
+      behaviour = oo::Behaviour::kEvasiveAction;
     }
   }
 }
@@ -5533,10 +5558,10 @@ void ShipEntity::behaviour_running_defense(double delta_t) {
   desired_speed = maxFlightSpeed;  // not injectors
   jink = kZeroVector;
   if (range > weaponRange || range > 0.8 * scannerRange || range == 0) {
-    behaviour = OOBehaviour::kCloseWithTarget;
+    behaviour = oo::Behaviour::kCloseWithTarget;
     if ((forward_weapon_type != nullptr ? forward_weapon_type->isTurretLaser()
                                         : false)) {
-      behaviour = OOBehaviour::kAttackFlyToTargetTwelve;
+      behaviour = oo::Behaviour::kAttackFlyToTargetTwelve;
     }
     frustration = 0.0;
   }
@@ -5551,9 +5576,9 @@ void ShipEntity::behaviour_running_defense(double delta_t) {
   if (cloakAutomatic) activateCloakingDevice();
   if (hasProximityAlertIgnoringTarget(true)) avoidCollision();
 
-  if (behaviour != OOBehaviour::kCloseWithTarget &&
+  if (behaviour != oo::Behaviour::kCloseWithTarget &&
       weapon_temp > COMBAT_AI_WEAPON_TEMP_USABLE) {
-    behaviour = OOBehaviour::kAttackTarget;
+    behaviour = oo::Behaviour::kAttackTarget;
   }
 
   // remember to look where you're going?
@@ -5574,21 +5599,24 @@ void ShipEntity::behaviour_flee_target(double delta_t) {
   if (canBurn) max_available_speed *= afterburnerFactor();
 
   double last_range = success_factor;
-  success_factor = range;
+  success_factor = static_cast<GLfloat>(range);
 
   if (range > desired_range || range == 0) {
-    if (shipAI != nullptr) shipAI->message("REACHED_SAFETY");
-  } else
+    if (shipAI != nullptr) {
+      shipAI->message("REACHED_SAFETY");
+    }
+  } else {
     desired_speed = max_available_speed;
+  }
 
-  if (range > last_range)  // improvement
-  {
-    frustration -= 0.25 * delta_t;
+  if (range > last_range) {
+    // improvement
+    frustration -= static_cast<GLfloat>(0.25 * delta_t);
     if (frustration < 0.0) frustration = 0.0;
   } else {
-    frustration += delta_t;
-    if (frustration > 15.0)  // 15s of frustration
-    {
+    frustration += static_cast<GLfloat>(delta_t);
+    if (frustration > 15.0) {
+      // 15s of frustration
       noteFrustration("BEHAVIOUR_FLEE_TARGET");
       frustration = 0.0;
     }
@@ -5605,7 +5633,7 @@ void ShipEntity::behaviour_flee_target(double delta_t) {
   }
 
   if ((hasCascadeMine()) && (range < 10000.0) && canBurn) {
-    float qbomb_chance = 0.01 * delta_t;
+    float qbomb_chance = static_cast<float>(0.01 * delta_t);
     if (randf() < qbomb_chance) {
       launchCascadeMine();
     }
@@ -5629,16 +5657,15 @@ void ShipEntity::behaviour_flee_target(double delta_t) {
 void ShipEntity::behaviour_fly_range_from_destination(double /*delta_t*/) {
   double distance = rangeToDestination();
   if (distance < desired_range) {
-    behaviour = OOBehaviour::kFlyFromDestination;
+    behaviour = oo::Behaviour::kFlyFromDestination;
     if (desired_speed < maxFlightSpeed) {
-      desired_speed =
-          maxFlightSpeed;  // Not all AI define speed when flying away. Start
-                           // with max speed to stay compatible with such AI's,
-                           // but allow faster flight if it's (e.g.) used to
-                           // flee from coordinates rather than entity
+      // Not all AI define speed when flying away. Start with max speed to stay
+      // compatible with such AI's, but allow faster flight if it's (e.g.) used
+      // to flee from coordinates rather than entity
+      desired_speed = maxFlightSpeed;
     }
   } else {
-    behaviour = OOBehaviour::kFlyToDestination;
+    behaviour = oo::Behaviour::kFlyToDestination;
   }
   if (hasProximityAlertIgnoringTarget(true)) {
     avoidCollision();
@@ -5652,11 +5679,10 @@ void ShipEntity::behaviour_face_destination(double delta_t) {
   double old_pitch = flightPitch;
   desired_speed = 0.0;
   if (desired_range > 1.0 && distance > desired_range) {
-    max_cos = sqrt(
-        1 - 0.90 * desired_range * desired_range /
-                (distance *
-                 distance));  // Head for a point within 95% of desired_range
-                              // (must match the value in trackDestination)
+    // Head for a point within 95% of desired_range (must match the value in
+    // trackDestination)
+    max_cos =
+        sqrt(1 - 0.90 * desired_range * desired_range / (distance * distance));
   }
   double confidenceFactor = trackDestination(delta_t, false);
   if (confidenceFactor >= max_cos && flightPitch == 0.0) {
@@ -5664,21 +5690,22 @@ void ShipEntity::behaviour_face_destination(double delta_t) {
     if (shipAI != nullptr) shipAI->message("FACING_DESTINATION");
     doScriptEvent(OOJSID("shipNowFacingDestination"));
     frustration = 0.0;
-    if (docking_match_rotation)  // IDLE stops rotating while docking
-    {
-      behaviour = OOBehaviour::kFlyToDestination;
+    if (docking_match_rotation) {
+      // IDLE stops rotating while docking
+      behaviour = oo::Behaviour::kFlyToDestination;
     } else {
-      behaviour = OOBehaviour::kIdle;
+      behaviour = oo::Behaviour::kIdle;
     }
   }
 
-  if (flightSpeed == 0) frustration += delta_t;
-  if (frustration > 15.0 / max_flight_pitch)  // allow more time for slow ships.
-  {
+  if (flightSpeed == 0) frustration += static_cast<GLfloat>(delta_t);
+  if (frustration > 15.0 / max_flight_pitch) {
+    // allow more time for slow ships.
     frustration = 0.0;
     noteFrustration("BEHAVIOUR_FACE_DESTINATION");
     if (flightPitch == old_pitch)
-      flightPitch = 0.5 * max_flight_pitch;  // hack to get out of frustration.
+      // hack to get out of frustration.
+      flightPitch = static_cast<GLfloat>(0.5 * max_flight_pitch);
   }
 
   /* 2009-7-18 Eric: the condition check below is intended to eliminate the
@@ -5692,7 +5719,8 @@ void ShipEntity::behaviour_face_destination(double delta_t) {
   if (flightSpeed == 0 && frustration > 5 && confidenceFactor > 0.5 &&
       ((flightPitch > 0 && old_pitch < 0) ||
        (flightPitch < 0 && old_pitch > 0))) {
-    flightPitch += 0.5 * old_pitch;  // damping with last pitch value.
+    // damping with last pitch value.
+    flightPitch += static_cast<GLfloat>(0.5 * old_pitch);
   }
 
   if (hasProximityAlertIgnoringTarget(true)) {
@@ -5701,17 +5729,17 @@ void ShipEntity::behaviour_face_destination(double delta_t) {
 }
 
 void ShipEntity::behaviour_land_on_planet(double delta_t) {
-  double max_cos = MAX_COS2;  // trackDestination returns the squared confidence
-                              // in reverse mode.
+  // trackDestination returns the squared confidence in reverse mode.
+  double max_cos = MAX_COS2;
   desired_speed = 0.0;
 
-  ::OOPlanetEntity* planet = dynamic_cast<::OOPlanetEntity*>(
+  ::oo::PlanetEntity* planet = dynamic_cast<::oo::PlanetEntity*>(
       (UNIVERSE != nullptr
            ? UNIVERSE->entityForUniversalID(planetForLanding)
            : nullptr));  // null for any other entity, whose -isPlanet was NO
 
   if (!(planet != nullptr ? planet->isPlanet() : false)) {
-    behaviour = OOBehaviour::kIdle;
+    behaviour = oo::Behaviour::kIdle;
     aiScriptWakeTime = 1;  // reconsider JSAI
     if (shipAI != nullptr) shipAI->message("NO_PLANET_NEARBY");
     return;
@@ -5726,15 +5754,15 @@ void ShipEntity::behaviour_land_on_planet(double delta_t) {
     return;
   }
 
-  double confidenceFactor =
-      trackDestination(delta_t, true);  // turn away from destination
+  // turn away from destination
+  double confidenceFactor = trackDestination(delta_t, true);
 
   if (confidenceFactor >= max_cos && flightSpeed == 0.0) {
     // We are now turned away from planet. Start landing by flying backward.
     thrust = 0.0;  // stop forward acceleration.
     if (magnitude2(velocity) < MAX_LANDING_SPEED2) {
-      adjustVelocity(
-          vector_multiply_scalar(forwardVector(), -max_thrust * delta_t));
+      adjustVelocity(vector_multiply_scalar(
+          forwardVector(), static_cast<oo::Scalar>(-max_thrust * delta_t)));
     }
   }
 
@@ -5750,46 +5778,44 @@ void ShipEntity::behaviour_formation_form_up(double delta_t) {
   double eta = (distance - desired_range) / flightSpeed;
   if (eta < 0) eta = 0;
   if ((eta < 5.0) && (leadShip) && (leadShip->isShip))
-    desired_speed = (leadShip != nullptr ? leadShip->getFlightSpeed() : 0.0f) *
-                    (1 + eta * 0.05);
+    desired_speed = static_cast<GLfloat>(
+        (leadShip != nullptr ? leadShip->getFlightSpeed() : 0.0f) *
+        (1 + eta * 0.05));
   else
     desired_speed = maxFlightSpeed;
 
   double last_distance = success_factor;
-  success_factor = distance;
+  success_factor = static_cast<GLfloat>(distance);
 
   // do the actual piloting!!
   trackDestination(delta_t, false);
 
-  eta =
-      eta / 0.51;  // 2% safety margin assuming an average of half current speed
+  // 2% safety margin assuming an average of half current speed
+  eta = eta / 0.51;
   GLfloat slowdownTime = (thrust > 0.0) ? flightSpeed / (thrust) : 4.0;
+  // faster turning implies higher speeds
   GLfloat minTurnSpeedFactor =
-      0.05 * max_flight_pitch *
-      max_flight_roll;  // faster turning implies higher speeds
+      static_cast<GLfloat>(0.05 * max_flight_pitch * max_flight_roll);
 
   if ((eta < slowdownTime) &&
       (flightSpeed > maxFlightSpeed * minTurnSpeedFactor))
-    desired_speed =
-        flightSpeed *
-        0.50;  // cut speed by 50% to a minimum minTurnSpeedFactor of speed
+    // cut speed by 50% to a minimum minTurnSpeedFactor of speed
+    desired_speed = static_cast<GLfloat>(flightSpeed * 0.50);
 
-  if (distance < last_distance)  // improvement
-  {
-    frustration -= 0.25 * delta_t;
+  if (distance < last_distance) {
+    // improvement
+    frustration -= static_cast<GLfloat>(0.25 * delta_t);
     if (frustration < 0.0) frustration = 0.0;
   } else {
-    frustration += delta_t;
+    frustration += static_cast<GLfloat>(delta_t);
     if (frustration > 15.0) {
-      if (!leadShip)
-        noteFrustration(
-            "BEHAVIOUR_FORMATION_FORM_UP");  // escorts never reach their
-                                             // destination when following
-                                             // leader.
-      else if (distance > 0.5 * scannerRange && !pitching_over) {
-        pitching_over =
-            true;  // Force the ship in a 180 degree turn. Do it here to allow
-                   // escorts to break out formation for some seconds.
+      if (!leadShip) {
+        // escorts never reach their destination when following leader.
+        noteFrustration("BEHAVIOUR_FORMATION_FORM_UP");
+      } else if (distance > 0.5 * scannerRange && !pitching_over) {
+        // Force the ship in a 180 degree turn. Do it here to allow escorts to
+        // break out formation for some seconds.
+        pitching_over = true;
       }
       frustration = 0;
     }
@@ -5806,21 +5832,21 @@ void ShipEntity::behaviour_fly_to_destination(double delta_t) {
   double distance = rangeToDestination();
   // double desiredRange = (dockingInstructions != nil) ? 1.2 * desired_range :
   // desired_range; // stop a bit earlyer when docking.
-  if (distance < desired_range)  // + collision_radius)
-  {
+  if (distance < desired_range) {
+    // + collision_radius)
     // desired range achieved
     if (shipAI != nullptr) shipAI->message("DESIRED_RANGE_ACHIEVED");
     doScriptEvent(OOJSID("shipAchievedDesiredRange"));
 
-    if (!docking_match_rotation)  // IDLE stops rotating while docking
-    {
-      behaviour = OOBehaviour::kIdle;
+    if (!docking_match_rotation) {
+      // IDLE stops rotating while docking
+      behaviour = oo::Behaviour::kIdle;
       desired_speed = 0.0;
     }
     frustration = 0.0;
   } else {
     double last_distance = success_factor;
-    success_factor = distance;
+    success_factor = static_cast<GLfloat>(distance);
 
     // do the actual piloting!!
     double confidenceFactor = trackDestination(delta_t, false);
@@ -5843,28 +5869,26 @@ void ShipEntity::behaviour_fly_to_destination(double delta_t) {
        target (low confidenceFactor) or it can never approach its destination
             and the ships runs the risk flying in circles around the target.
        (exclude active escorts)
+    // 2% safety margin assuming an average of half current speed
     */
-    GLfloat eta = ((distance + 1) - desired_range) /
-                  (0.51 * flightSpeed *
-                   confidenceFactor);  // 2% safety margin assuming an average
-                                       // of half current speed
+    GLfloat eta = static_cast<GLfloat>(((distance + 1) - desired_range) /
+                                       (0.51 * flightSpeed * confidenceFactor));
     GLfloat slowdownTime = (thrust > 0.0) ? flightSpeed / (thrust) : 4.0;
+    // faster turning implies higher speeds
     GLfloat minTurnSpeedFactor =
-        0.05 * max_flight_pitch *
-        max_flight_roll;  // faster turning implies higher speeds
+        static_cast<GLfloat>(0.05 * max_flight_pitch * max_flight_roll);
     if (!dockingInstructions.isNull()) {
-      minTurnSpeedFactor /= 10.0;
+      minTurnSpeedFactor /= static_cast<GLfloat>(10.0);
       if (minTurnSpeedFactor * maxFlightSpeed > 20.0) {
-        minTurnSpeedFactor /= 10.0;
+        minTurnSpeedFactor /= static_cast<GLfloat>(10.0);
       }
     }
 
     if (((eta < slowdownTime) &&
          (flightSpeed > maxFlightSpeed * minTurnSpeedFactor)) ||
         (flightSpeed > max_flight_pitch * 5 * confidenceFactor * distance)) {
-      desired_speed =
-          flightSpeed *
-          0.50;  // cut speed by 50% to a minimum minTurnSpeedFactor of speed
+      // cut speed by 50% to a minimum minTurnSpeedFactor of speed
+      desired_speed = static_cast<GLfloat>(flightSpeed * 0.50);
     }
 
     /* Flight correction block to prevent one possible form of
@@ -5883,7 +5907,7 @@ void ShipEntity::behaviour_fly_to_destination(double delta_t) {
                         upVector());
         if (rollMatch < MAX_COS && rollMatch > -MAX_COS) {
           // not matching rotating - stop until corrected
-          desired_speed = 0.1;
+          desired_speed = static_cast<GLfloat>(0.1);
         } else if (desired_speed <= 0.2) {
           // had previously paused, so return to normal speed
           desired_speed = dockingInstructions.get<float>("speed");
@@ -5891,18 +5915,18 @@ void ShipEntity::behaviour_fly_to_destination(double delta_t) {
       }
     }
 
-    if (distance < last_distance)  // improvement
-    {
-      frustration -= 0.25 * delta_t;
+    if (distance < last_distance) {
+      // improvement
+      frustration -= static_cast<GLfloat>(0.25 * delta_t);
       if (frustration < 0.0) frustration = 0.0;
     } else {
-      frustration += delta_t;
+      frustration += static_cast<GLfloat>(delta_t);
       if ((frustration > slowdownTime * 10.0 && slowdownTime > 0) ||
-          (frustration > 15.0))  // 10x slowdownTime or 15s of frustration
-      {
+          (frustration > 15.0)) {
+        // 10x slowdownTime or 15s of frustration
         noteFrustration("BEHAVIOUR_FLY_TO_DESTINATION");
-        frustration -= slowdownTime *
-                       5.0;  // repeat after another five units of frustration
+        // repeat after another five units of frustration
+        frustration -= static_cast<GLfloat>(slowdownTime * 5.0);
       }
     }
   }
@@ -5918,7 +5942,7 @@ void ShipEntity::behaviour_fly_from_destination(double delta_t) {
     if (shipAI != nullptr) shipAI->message("DESIRED_RANGE_ACHIEVED");
     doScriptEvent(OOJSID("shipAchievedDesiredRange"));
 
-    behaviour = OOBehaviour::kIdle;
+    behaviour = oo::Behaviour::kIdle;
     frustration = 0.0;
     desired_speed = 0.0;
   }
@@ -5936,16 +5960,16 @@ void ShipEntity::behaviour_avoid_collision(double delta_t) {
   } else {
     ::ShipEntity* prox_ship = oo::ToShip(proximityAlert());
     if (prox_ship) {
-      desired_range =
-          prox_ship->collision_radius * PROXIMITY_AVOID_DISTANCE_FACTOR;
+      desired_range = static_cast<GLfloat>(prox_ship->collision_radius *
+                                           PROXIMITY_AVOID_DISTANCE_FACTOR);
       _destination = prox_ship->position;
     }
-    double dq = trackDestination(
-        delta_t, true);  // returns 0 when heading towards prox_ship
+    // returns 0 when heading towards prox_ship
+    double dq = trackDestination(delta_t, true);
     // Heading towards target with desired_speed > 0, avoids collisions better
     // than setting desired_speed to zero. (tested with boa class cruiser on
     // collisioncourse with buoy)
-    desired_speed = maxFlightSpeed * (0.5 * dq + 0.5);
+    desired_speed = static_cast<GLfloat>(maxFlightSpeed * (0.5 * dq + 0.5));
   }
 }
 
@@ -5958,8 +5982,8 @@ void ShipEntity::behaviour_track_as_turret(double delta_t) {
   if (turret_owner && turret_target &&
       (turret_owner != nullptr ? turret_owner->hasHostileTarget() : false)) {
     aim = ballTrackLeadingTarget(delta_t, turret_target);
-    if (aim > -1.0)  // potential target
-    {
+    if (aim > -1.0) {
+      // potential target
       HPVector p = HPvector_subtract(
           (turret_target != nullptr ? turret_target->getPosition()
                                     : HPVector{}),
@@ -5980,7 +6004,7 @@ void ShipEntity::behaviour_track_as_turret(double delta_t) {
                                 : std::vector<oo::EntityHold>())) {
     Entity* target = targetRef.get();  // the snapshot keeps its object
     // defense targets cannot be tracked while cloaked
-    if (target->getScanClass() == OOScanClass::kNoDraw ||
+    if (target->getScanClass() == oo::ScanClass::kNoDraw ||
         (oo::ToShip(target) != nullptr ? oo::ToShip(target)->isCloaked()
                                        : false) ||
         target->getEnergy() <= 0.0) {
@@ -6017,7 +6041,8 @@ void ShipEntity::behaviour_track_as_turret(double delta_t) {
 }
 
 void ShipEntity::behaviour_fly_thru_navpoints(double delta_t) {
-  int navpoint_plus_index = (next_navpoint_index + 1) % number_of_navpoints;
+  int navpoint_plus_index =
+      static_cast<int>((next_navpoint_index + 1) % number_of_navpoints);
   HPVector d1 = navpoints[next_navpoint_index];  // head for this one
   HPVector d2 = navpoints[navpoint_plus_index];  // but be facing this one
 
@@ -6031,29 +6056,32 @@ void ShipEntity::behaviour_fly_thru_navpoints(double delta_t) {
 
   GLfloat v0 = 0.0;
 
-  GLfloat r0 = HPdot_product(rel, ref);  // proportion of rel in direction ref
+  // proportion of rel in direction ref
+  GLfloat r0 = static_cast<GLfloat>(HPdot_product(rel, ref));
 
   // if r0 is negative then we're the wrong side of things
 
-  GLfloat r1 = HPmagnitude(xp);  // distance of position from line
+  // distance of position from line
+  GLfloat r1 = static_cast<GLfloat>(HPmagnitude(xp));
 
   bool in_cone = (r0 > 0.5 * r1);
 
-  if (!in_cone)               // are we in the approach cone ?
-    r1 = 25.0 * flightSpeed;  // aim a few km out!
+  if (!in_cone)  // are we in the approach cone ?
+    r1 = static_cast<GLfloat>(25.0 * flightSpeed);  // aim a few km out!
   else
-    r1 *= 2.0;
+    r1 *= static_cast<GLfloat>(2.0);
 
-  GLfloat dist2 = HPmagnitude2(rel);
+  GLfloat dist2 = static_cast<GLfloat>(HPmagnitude2(rel));
 
   if (dist2 < desired_range * desired_range) {
     // desired range achieved
     doScriptEvent(OOJSID("shipReachedNavPoint"), "NAVPOINT_REACHED");
     if (navpoint_plus_index == 0) {
       doScriptEvent(OOJSID("shipReachedEndPoint"), "ENDPOINT_REACHED");
-      behaviour = OOBehaviour::kIdle;
+      behaviour = oo::Behaviour::kIdle;
     }
-    next_navpoint_index = navpoint_plus_index;  // loop as required
+    // loop as required
+    next_navpoint_index = static_cast<unsigned int>(navpoint_plus_index);
   } else {
     double last_success_factor = success_factor;
     double last_dist2 = last_success_factor;
@@ -6071,19 +6099,20 @@ void ShipEntity::behaviour_fly_thru_navpoints(double delta_t) {
       desired_range = 1.0;
     else
       desired_range = 100.0;
-    v0 = trackDestination(delta_t, false);
+    v0 = static_cast<GLfloat>(trackDestination(delta_t, false));
     desired_range = temp;
 
-    if (dist2 < last_dist2)  // improvement
-    {
-      frustration -= 0.25 * delta_t;
+    if (dist2 < last_dist2) {
+      // improvement
+      frustration -= static_cast<GLfloat>(0.25 * delta_t);
       if (frustration < 0.0) frustration = 0.0;
     } else {
-      frustration += delta_t;
-      if (frustration > 15.0)  // 15s of frustration
-      {
+      frustration += static_cast<GLfloat>(delta_t);
+      if (frustration > 15.0) {
+        // 15s of frustration
         noteFrustration("BEHAVIOUR_FLY_THRU_NAVPOINTS");
-        frustration -= 15.0;  // repeat after another 15s of frustration
+        // repeat after another 15s of frustration
+        frustration -= static_cast<GLfloat>(15.0);
       }
     }
   }
@@ -6110,7 +6139,7 @@ void ShipEntity::behaviour_scripted_ai(double delta_t) {
     OO_LOG("ai.error",
            "Could not call scriptedAI in ship script of {}, reverting to idle",
            oo::EntityDescription(this));
-    behaviour = OOBehaviour::kIdle;
+    behaviour = oo::Behaviour::kIdle;
     OOJSFreeValue(context, rval);
     OOJSRelinquishContext(context);
     return;
@@ -6122,7 +6151,7 @@ void ShipEntity::behaviour_scripted_ai(double delta_t) {
            "Invalid return value of scriptedAI in ship script of {}, reverting "
            "to idle",
            oo::EntityDescription(this));
-    behaviour = OOBehaviour::kIdle;
+    behaviour = oo::Behaviour::kIdle;
     OOJSFreeValue(context, rval);
     OOJSRelinquishContext(context);
     return;
@@ -6183,7 +6212,7 @@ void ShipEntity::behaviour_scripted_ai(double delta_t) {
   }
   // overspeed and injector use is handled by applyThrust
 
-  if (behaviour == OOBehaviour::kScriptedAttackAi) {
+  if (behaviour == oo::Behaviour::kScriptedAttackAi) {
     const std::string chosen_weapon =
         result.get<std::string>("chosenWeapon", "FORWARD");
     double range = rangeToPrimaryTarget();
@@ -6230,7 +6259,7 @@ void ShipEntity::startTrackingCurve() {
   if (target == nullptr) {
     return;
   }
-  OOTimeAbsolute now = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
+  oo::TimeAbsolute now = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
   trackingCurvePositions[0] =
       (target != nullptr ? target->getPosition() : kZeroHPVector);
   trackingCurvePositions[1] =
@@ -6249,26 +6278,25 @@ void ShipEntity::startTrackingCurve() {
 
 void ShipEntity::updateTrackingCurve() {
   Entity* target = primaryTarget();
-  OOTimeAbsolute now = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
+  oo::TimeAbsolute now = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
   if (target == nullptr || reactionTime <= 0.0 ||
       trackingCurveTimes[0] + reactionTime / 3.0 > now)
     return;
   trackingCurvePositions[3] = trackingCurvePositions[2];
   trackingCurvePositions[2] = trackingCurvePositions[1];
   trackingCurvePositions[1] = trackingCurvePositions[0];
-  if (EXPECT_NOT(oo::EntityIsShip(target) &&
-                 (oo::ToShip(target) != nullptr
-                      ? oo::ToShip(target)->isCloaked()
-                      : false))) {
+  if (oo::EntityIsShip(target) &&
+      (oo::ToShip(target) != nullptr ? oo::ToShip(target)->isCloaked() : false))
+      [[unlikely]] {
     // if target is cloaked, introduce some more inaccuracy
     // 0.02 seems to be enough to give them slight difficulty on
     // a straight-line target and real trouble on anything better
     trackingCurvePositions[0] = HPvector_add(
         (target != nullptr ? target->getPosition() : kZeroHPVector),
-        OOHPVectorRandomSpatial((oo::ToShip(target) != nullptr
-                                     ? oo::ToShip(target)->getFlightSpeed()
-                                     : 0.0f) *
-                                reactionTime * 0.02));
+        oo::HPVectorRandomSpatial((oo::ToShip(target) != nullptr
+                                       ? oo::ToShip(target)->getFlightSpeed()
+                                       : 0.0f) *
+                                  reactionTime * 0.02));
   } else {
     trackingCurvePositions[0] =
         (target != nullptr ? target->getPosition() : kZeroHPVector);
@@ -6317,28 +6345,29 @@ void ShipEntity::drawImmediate(bool immediate, bool translucent) {
   }
 
   // Draw self.
-  OOEntityWithDrawable::drawImmediate(immediate, translucent);
+  oo::EntityWithDrawable::drawImmediate(immediate, translucent);
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
   // Draw bounding boxes if we have to before going for the subentities.
   // TODO: the translucent flag here makes very little sense. Something's wrong
   // with the matrices.
-  if (translucent)
+  if (translucent) {
     drawDebugStuff();
-  else if (OODebugFlagIsOn(OODebugFlags::kBoundingBoxes) && !getIsSubEntity()) {
+  } else if (oo::DebugFlagIsOn(oo::DebugFlags::kBoundingBoxes) &&
+             !getIsSubEntity()) {
     OODebugDrawBoundingBox(getBoundingBox());
-    OODebugDrawColoredBoundingBox(totalBoundingBox,
-                                  OOColor::purpleColor().get());
+    oo::DebugDrawColoredBoundingBox(totalBoundingBox,
+                                    oo::Color::purpleColor().get());
   }
 #endif
 
   // Draw subentities.
-  if (!immediate)  // TODO: is this relevant any longer?
-  {
+  if (!immediate) {
+    // TODO: is this relevant any longer?
     // save time by not copying the subentity array if it's empty - CIM
     if (subEntityCount() > 0) {
-      const std::vector<oo::EntityHold> subs =
-          subEntities;  // a snapshot, as -subEntities copied
+      // a snapshot, as -subEntities copied
+      const std::vector<oo::EntityHold> subs = subEntities;
       for (const auto& sub : subs) {
         Entity* subEntity = sub.get();
         OOCAssert((subEntity != nullptr ? subEntity->owner() : nullptr) ==
@@ -6364,39 +6393,40 @@ void ShipEntity::drawImmediate(bool immediate, bool translucent) {
 void ShipEntity::drawDebugStuff() {
   // HPVect: imprecise here - needs camera relative
   if (0 && reportAIMessages) {
-    OODebugDrawPoint(HPVectorToVector(_destination),
-                     OOColor::blueColor().get());
-    OODebugDrawColoredLine(HPVectorToVector(getPosition()),
-                           HPVectorToVector(_destination),
-                           OOColor::colorWithWhite(0.15, 1.0).get());
+    oo::DebugDrawPoint(HPVectorToVector(_destination),
+                       oo::Color::blueColor().get());
+    oo::DebugDrawColoredLine(
+        HPVectorToVector(getPosition()), HPVectorToVector(_destination),
+        oo::Color::colorWithWhite(static_cast<float>(0.15), 1.0).get());
 
     Entity* pTarget = primaryTarget();
     if (pTarget != nullptr) {
-      OODebugDrawPoint(
+      oo::DebugDrawPoint(
           HPVectorToVector(
               (pTarget != nullptr ? pTarget->getPosition() : kZeroHPVector)),
-          OOColor::redColor().get());
-      OODebugDrawColoredLine(
+          oo::Color::redColor().get());
+      oo::DebugDrawColoredLine(
           HPVectorToVector(getPosition()),
           HPVectorToVector(
               (pTarget != nullptr ? pTarget->getPosition() : kZeroHPVector)),
-          OOColor::colorWithRed(0.2, 0.0, 0.0, 1.0).get());
+          oo::Color::colorWithRed(static_cast<float>(0.2), 0.0, 0.0, 1.0)
+              .get());
     }
 
     Entity* sTarget = targetStation();
     if (sTarget != pTarget && (sTarget != nullptr && sTarget->getIsStation())) {
-      OODebugDrawPoint(
+      oo::DebugDrawPoint(
           HPVectorToVector(
               (sTarget != nullptr ? sTarget->getPosition() : kZeroHPVector)),
-          OOColor::cyanColor().get());
+          oo::Color::cyanColor().get());
     }
 
     Entity* fTarget = foundTarget();
     if (fTarget != nullptr && fTarget != pTarget && fTarget != sTarget) {
-      OODebugDrawPoint(
+      oo::DebugDrawPoint(
           HPVectorToVector(
               (fTarget != nullptr ? fTarget->getPosition() : kZeroHPVector)),
-          OOColor::magentaColor().get());
+          oo::Color::magentaColor().get());
     }
   }
 }
@@ -6405,34 +6435,33 @@ void ShipEntity::drawDebugStuff() {
 void ShipEntity::drawSubEntityImmediate(bool immediate, bool translucent) {
   OOVerifyOpenGLState();
 
-  if (cam_zero_distance >
-      no_draw_distance)  // this test provides an opportunity to do simple LoD
-                         // culling
-  {
+  if (cam_zero_distance > no_draw_distance) {
+    // this test provides an opportunity to do simple LoD
+    // culling
     return;  // TOO FAR AWAY
   }
-  OOGLPushModelView();
+  oo::GLPushModelView();
 
   // HPVect: need to make camera-relative
-  OOGLTranslateModelView(HPVectorToVector(position));
-  OOGLMultModelView(rotMatrix);
+  oo::GLTranslateModelView(HPVectorToVector(position));
+  oo::GLMultModelView(rotMatrix);
   drawImmediate(immediate, translucent);
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kBoundingBoxes)) {
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kBoundingBoxes)) {
     OODebugDrawBoundingBox(getBoundingBox());
   }
 #endif
 
-  OOGLPopModelView();
+  oo::GLPopModelView();
 
   OOVerifyOpenGLState();
 }
 
 GLfloat* ShipEntity::scannerDisplayColorForShip(
     ::ShipEntity* otherShip, bool isHostile, bool flash,
-    ::OOColor* scannerDisplayColor1, ::OOColor* scannerDisplayColor2,
-    ::OOColor* scannerDisplayColorH1, ::OOColor* scannerDisplayColorH2) {
+    ::oo::Color* scannerDisplayColor1, ::oo::Color* scannerDisplayColor2,
+    ::oo::Color* scannerDisplayColorH1, ::oo::Color* scannerDisplayColorH2) {
   if (isHostile) {
     /* if there are any scripted scanner hostile display colours
      * for the ship, use them - otherwise fall through to the
@@ -6487,12 +6516,13 @@ GLfloat* ShipEntity::scannerDisplayColorForShip(
 
   // no scripted scanner display colors defined, proceed as per standard
   if (isJammingScanning()) {
-    if (!(otherShip != nullptr ? otherShip->hasMilitaryScannerFilter() : false))
+    if (!(otherShip != nullptr ? otherShip->hasMilitaryScannerFilter()
+                               : false)) {
       return jammed_color;
-    else {
-      if (flash)
+    } else {
+      if (flash) {
         return mascem_color1;
-      else {
+      } else {
         if (isHostile)
           return hostile_color;
         else
@@ -6502,30 +6532,30 @@ GLfloat* ShipEntity::scannerDisplayColorForShip(
   }
 
   switch (scanClass) {
-    case OOScanClass::kRock:
-    case OOScanClass::kCargo:
+    case oo::ScanClass::kRock:
+    case oo::ScanClass::kCargo:
       return cargo_color;
-    case OOScanClass::kThargoid:
+    case oo::ScanClass::kThargoid:
       if (flash)
         return hostile_color;
       else
         return friendly_color;
-    case OOScanClass::kMissile:
+    case oo::ScanClass::kMissile:
       return missile_color;
-    case OOScanClass::kStation:
+    case oo::ScanClass::kStation:
       return friendly_color;
-    case OOScanClass::kBuoy:
+    case oo::ScanClass::kBuoy:
       if (flash)
         return friendly_color;
       else
         return neutral_color;
-    case OOScanClass::kPolice:
-    case OOScanClass::kMilitary:
+    case oo::ScanClass::kPolice:
+    case oo::ScanClass::kMilitary:
       if ((isHostile) && (flash))
         return police_color2;
       else
         return police_color1;
-    case OOScanClass::kMine:
+    case oo::ScanClass::kMine:
       if (flash)
         return neutral_color;
       else
@@ -6536,51 +6566,51 @@ GLfloat* ShipEntity::scannerDisplayColorForShip(
   return neutral_color;
 }
 
-void ShipEntity::setScannerDisplayColor1(::OOColor* color) {
+void ShipEntity::setScannerDisplayColor1(::oo::Color* color) {
   if (color == nullptr)
-    scanner_display_color1 = OOColor::colorWithDescription(
+    scanner_display_color1 = oo::Color::colorWithDescription(
         ValueForKey(shipinfoDictionary, "scanner_display_color1"));
   else
     scanner_display_color1 = oo::share(color);
 }
 
-void ShipEntity::setScannerDisplayColor2(::OOColor* color) {
+void ShipEntity::setScannerDisplayColor2(::oo::Color* color) {
   if (color == nullptr)
-    scanner_display_color2 = OOColor::colorWithDescription(
+    scanner_display_color2 = oo::Color::colorWithDescription(
         ValueForKey(shipinfoDictionary, "scanner_display_color2"));
   else
     scanner_display_color2 = oo::share(color);
 }
 
-::OOColor* ShipEntity::scannerDisplayColor1() {
+::oo::Color* ShipEntity::scannerDisplayColor1() {
   return scanner_display_color1.get();
 }
 
-::OOColor* ShipEntity::scannerDisplayColor2() {
+::oo::Color* ShipEntity::scannerDisplayColor2() {
   return scanner_display_color2.get();
 }
 
-void ShipEntity::setScannerDisplayColorHostile1(::OOColor* color) {
+void ShipEntity::setScannerDisplayColorHostile1(::oo::Color* color) {
   if (color == nullptr)
-    scanner_display_color_hostile1 = OOColor::colorWithDescription(
+    scanner_display_color_hostile1 = oo::Color::colorWithDescription(
         ValueForKey(shipinfoDictionary, "scanner_hostile_display_color1"));
   else
     scanner_display_color_hostile1 = oo::share(color);
 }
 
-void ShipEntity::setScannerDisplayColorHostile2(::OOColor* color) {
+void ShipEntity::setScannerDisplayColorHostile2(::oo::Color* color) {
   if (color == nullptr)
-    scanner_display_color_hostile2 = OOColor::colorWithDescription(
+    scanner_display_color_hostile2 = oo::Color::colorWithDescription(
         ValueForKey(shipinfoDictionary, "scanner_hostile_display_color2"));
   else
     scanner_display_color_hostile2 = oo::share(color);
 }
 
-::OOColor* ShipEntity::scannerDisplayColorHostile1() {
+::oo::Color* ShipEntity::scannerDisplayColorHostile1() {
   return scanner_display_color_hostile1.get();
 }
 
-::OOColor* ShipEntity::scannerDisplayColorHostile2() {
+::oo::Color* ShipEntity::scannerDisplayColorHostile2() {
   return scanner_display_color_hostile2.get();
 }
 
@@ -6615,7 +6645,7 @@ void ShipEntity::addSubEntity(Entity* sub) {
 }
 
 void ShipEntity::setOwner(Entity* who_owns_entity) {
-  OOEntityWithDrawable::setOwner(who_owns_entity);
+  oo::EntityWithDrawable::setOwner(who_owns_entity);
 
   /*	Reset shader binding target so that bind-to-super works.
           This is necessary since we don't know about the owner in
@@ -6623,29 +6653,30 @@ void ShipEntity::setOwner(Entity* who_owns_entity) {
           -- Ahruman 2008-04-19
   */
   if (isSubEntity) {
-    if (OODrawable* drawable = getDrawable())
+    if (oo::Drawable* drawable = getDrawable())
       drawable->setBindingTarget(this);  // the C++ entity
   }
 }
 
 void ShipEntity::applyThrust(double delta_t) {
-  GLfloat dt_thrust = SHIP_THRUST_FACTOR * thrust * delta_t;
+  GLfloat dt_thrust =
+      static_cast<GLfloat>(SHIP_THRUST_FACTOR * thrust * delta_t);
   bool canBurn = hasFuelInjection() && (fuel > MIN_FUEL);
   bool isUsingAfterburner = (canBurn && (flightSpeed > maxFlightSpeed) &&
                              (desired_speed >= flightSpeed));
   float max_available_speed = maxFlightSpeed;
   if (canBurn) max_available_speed *= afterburnerFactor();
 
-  if (thrust) {
+  if (static_cast<bool>(thrust)) {
     // If we have Newtonian (non-thrust) velocity, brake it.
     GLfloat velmag = magnitude(velocity);
-    if (velmag) {
+    if (static_cast<bool>(velmag)) {
       GLfloat vscale = fmaxf((velmag - dt_thrust) / velmag, 0.0f);
       scale_vector(&velocity, vscale);
     }
   }
 
-  if (behaviour == OOBehaviour::kTumble) return;
+  if (behaviour == oo::Behaviour::kTumble) return;
 
   // check for speed
   if (desired_speed > max_available_speed) desired_speed = max_available_speed;
@@ -6661,18 +6692,18 @@ void ShipEntity::applyThrust(double delta_t) {
   moveForward(delta_t * flightSpeed);
 
   // burn fuel at the appropriate rate
-  if (isUsingAfterburner)  // no fuelconsumption on slowdown
-  {
-    fuel_accumulator -= delta_t * afterburner_rate;
+  if (isUsingAfterburner) {
+    // no fuelconsumption on slowdown
+    fuel_accumulator -= static_cast<GLfloat>(delta_t * afterburner_rate);
     while (fuel_accumulator < 0.0) {
       fuel--;
-      fuel_accumulator += 1.0;
+      fuel_accumulator += static_cast<GLfloat>(1.0);
     }
   }
 }
 
 void ShipEntity::orientationChanged() {
-  OOEntityWithDrawable::orientationChanged();
+  oo::EntityWithDrawable::orientationChanged();
 
   v_forward = vector_forward_from_quaternion(orientation);
   v_up = vector_up_from_quaternion(orientation);
@@ -6685,10 +6716,11 @@ void ShipEntity::orientationChanged() {
 void ShipEntity::applyRoll(GLfloat roll1, GLfloat climb1) {
   Quaternion q1 = kIdentityQuaternion;
 
-  if (!roll1 && !climb1 && !hasRotated) return;
+  if (!static_cast<bool>(roll1) && !static_cast<bool>(climb1) && !hasRotated)
+    return;
 
-  if (roll1) quaternion_rotate_about_z(&q1, -roll1);
-  if (climb1) quaternion_rotate_about_x(&q1, -climb1);
+  if (static_cast<bool>(roll1)) quaternion_rotate_about_z(&q1, -roll1);
+  if (static_cast<bool>(climb1)) quaternion_rotate_about_x(&q1, -climb1);
 
   orientation = quaternion_multiply(q1, orientation);
   orientationChanged();
@@ -6700,51 +6732,53 @@ void ShipEntity::applyRoll(GLfloat roll1, GLfloat climb1, GLfloat yaw1) {
 
   Quaternion q1 = kIdentityQuaternion;
 
-  if (roll1) quaternion_rotate_about_z(&q1, -roll1);
-  if (climb1) quaternion_rotate_about_x(&q1, -climb1);
-  if (yaw1) quaternion_rotate_about_y(&q1, -yaw1);
+  if (static_cast<bool>(roll1)) quaternion_rotate_about_z(&q1, -roll1);
+  if (static_cast<bool>(climb1)) quaternion_rotate_about_x(&q1, -climb1);
+  if (static_cast<bool>(yaw1)) quaternion_rotate_about_y(&q1, -yaw1);
 
   orientation = quaternion_multiply(q1, orientation);
   orientationChanged();
 }
 
 void ShipEntity::applyAttitudeChanges(double delta_t) {
-  applyRoll(flightRoll * delta_t, flightPitch * delta_t, flightYaw * delta_t);
+  applyRoll(static_cast<GLfloat>(flightRoll * delta_t),
+            static_cast<GLfloat>(flightPitch * delta_t),
+            static_cast<GLfloat>(flightYaw * delta_t));
 }
 
 void ShipEntity::avoidCollision() {
-  if (scanClass == OOScanClass::kMissile)
+  if (scanClass == oo::ScanClass::kMissile)
     return;  // missiles are SUPPOSED to collide!
 
   ::ShipEntity* prox_ship = oo::ToShip(proximityAlert());
 
   if (prox_ship) {
     oo::PList::Dict condition;
-    condition["behaviour"] =
-        oo::PList(static_cast<long>(behaviour));  // as oo_setInteger: stored it
+    // as oo_setInteger: stored it
+    condition["behaviour"] = oo::PList(static_cast<std::int64_t>(behaviour));
     if (primaryTarget() != nullptr) {
       // must use the weak ref here to prevent potential over-retention
-      condition["primaryTarget"] = oo::EntityWeakNode(
-          primaryTarget());  // weakly, as its object's weak reference was
+      // weakly, as its object's weak reference was
+      condition["primaryTarget"] = oo::EntityWeakNode(primaryTarget());
     }
-    condition["desired_range"] = oo::PList::singleReal(
-        desired_range);  // floats, as oo_setFloat: stored them
+    // floats, as oo_setFloat: stored them
+    condition["desired_range"] = oo::PList::singleReal(desired_range);
     condition["desired_speed"] = oo::PList::singleReal(desired_speed);
-    condition["destination"] =
-        OOPListFromHPVector(_destination);  // as oo_setHPVector: stored it
+    // as oo_setHPVector: stored it
+    condition["destination"] = oo::PListFromHPVector(_destination);
     previousCondition = oo::PList(std::move(condition));
 
     _destination =
         (prox_ship != nullptr ? prox_ship->getPosition() : HPVector{});
-    _destination = OOHPVectorInterpolate(
+    _destination = oo::HPVectorInterpolate(
         position,
         (prox_ship != nullptr ? prox_ship->getPosition() : HPVector{}),
         0.5);  // point between us and them
 
-    desired_range =
-        prox_ship->collision_radius * PROXIMITY_AVOID_DISTANCE_FACTOR;
+    desired_range = static_cast<GLfloat>(prox_ship->collision_radius *
+                                         PROXIMITY_AVOID_DISTANCE_FACTOR);
 
-    behaviour = OOBehaviour::kAvoidCollision;
+    behaviour = oo::Behaviour::kAvoidCollision;
     pitching_over = true;
   }
 }
@@ -6752,7 +6786,8 @@ void ShipEntity::avoidCollision() {
 void ShipEntity::resumePostProximityAlert() {
   if (previousCondition.isNull()) return;
 
-  behaviour = static_cast<OOBehaviour>(previousCondition.get<int>("behaviour"));
+  behaviour =
+      static_cast<oo::Behaviour>(previousCondition.get<int>("behaviour"));
   const oo::PList* previousTarget = previousCondition.find("primaryTarget");
   _primaryTarget = oo::share(
       previousTarget != nullptr ? oo::EntityInWeakNode(*previousTarget)
@@ -6775,9 +6810,9 @@ double ShipEntity::getMessageTime() { return messageTime; }
 
 void ShipEntity::setMessageTime(double value) { messageTime = value; }
 
-::OOShipGroup* ShipEntity::group() { return _group.get(); }
+::oo::ShipGroup* ShipEntity::group() { return _group.get(); }
 
-void ShipEntity::setGroup(::OOShipGroup* group) {
+void ShipEntity::setGroup(::oo::ShipGroup* group) {
   if (group != _group.get()) {
     if (_escortGroup != _group && _group != nullptr) {
       if (this == _group->leader()) _group->setLeader(nullptr);
@@ -6792,32 +6827,32 @@ void ShipEntity::setGroup(::OOShipGroup* group) {
   }
 }
 
-::OOShipGroup* ShipEntity::escortGroup() {
+::oo::ShipGroup* ShipEntity::escortGroup() {
   if (_escortGroup == nullptr) {
-    _escortGroup = ::OOShipGroup::groupWithName(std::string("escort group"));
+    _escortGroup = ::oo::ShipGroup::groupWithName(std::string("escort group"));
     if (_escortGroup != nullptr) _escortGroup->setLeader(this);
   }
 
   return _escortGroup.get();
 }
 
-void ShipEntity::setEscortGroup(::OOShipGroup* group) {
+void ShipEntity::setEscortGroup(::oo::ShipGroup* group) {
   if (group != _escortGroup.get()) {
     _escortGroup = oo::share(group);
     if (group != nullptr)
-      group->setLeader(
-          this);  // A ship is always leader of its own escort group.
+      // A ship is always leader of its own escort group.
+      group->setLeader(this);
     updateEscortFormation();
   }
 }
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-::OOShipGroup* ShipEntity::rawEscortGroup() { return _escortGroup.get(); }
+::oo::ShipGroup* ShipEntity::rawEscortGroup() { return _escortGroup.get(); }
 #endif
 
-::OOShipGroup* ShipEntity::stationGroup() {
+::oo::ShipGroup* ShipEntity::stationGroup() {
   if (_group == nullptr) {
-    _group = ::OOShipGroup::groupWithName(std::string("station group"));
+    _group = ::oo::ShipGroup::groupWithName(std::string("station group"));
     if (_group != nullptr) _group->setLeader(this);
   }
 
@@ -6846,13 +6881,13 @@ std::vector<oo::EntityHold> ShipEntity::escortArray() { return escorts(); }
 
 uint8_t ShipEntity::escortCount() {
   if (_escortGroup == nullptr) return 0;
-  return _escortGroup->count() - 1;
+  return static_cast<uint8_t>(_escortGroup->count() - 1);
 }
 
 uint8_t ShipEntity::pendingEscortCount() { return _pendingEscortCount; }
 
 void ShipEntity::setPendingEscortCount(uint8_t count) {
-  _pendingEscortCount = MIN(count, _maxEscortCount);
+  _pendingEscortCount = std::min(count, _maxEscortCount);
 }
 
 uint8_t ShipEntity::maxEscortCount() { return _maxEscortCount; }
@@ -6889,32 +6924,33 @@ void ShipEntity::setProximityAlert(::ShipEntity* other) {
   }
 
   if ((other != nullptr ? other->getMass() : 0.0f) <
-      2000)  // we are not alerted by small objects. (a cargopod has a mass of
-             // about 1000)
+      // we are not alerted by small objects. (a cargopod has a mass of about
+      // 1000)
+      2000)
     return;
 
   if (isStation)  // stations don't worry about colliding with things
     return;
 
   /* Ignore station collision warnings if launching or docking */
-  if ((other->isStation) && (status() == OOEntityStatus::kLaunching ||
+  if ((other->isStation) && (status() == oo::EntityStatus::kLaunching ||
                              !dockingInstructions.isNull())) {
     return;
   }
 
-  if (!crew)  // Ships without pilot (cargo, rocks, missiles, buoys etc) will
-              // not get alarmed. (escape-pods have pilots)
-    return;
+  // Ships without pilot (cargo, rocks, missiles, buoys etc) will not get
+  // alarmed. (escape-pods have pilots)
+  if (!crew) return;
 
   // check vectors
   Vector vdiff = HPVectorToVector(HPvector_between(position, other->position));
   GLfloat d_forward = dot_product(vdiff, v_forward);
   GLfloat d_up = dot_product(vdiff, v_up);
   GLfloat d_right = dot_product(vdiff, v_right);
-  if ((d_forward > 0.0) &&
-      (flightSpeed > 0.0))  // it's ahead of us and we're moving forward
-    d_forward *= 0.25 * maxFlightSpeed /
-                 flightSpeed;  // extend the collision zone forward up to 400%
+  // it's ahead of us and we're moving forward
+  if ((d_forward > 0.0) && (flightSpeed > 0.0))
+    // extend the collision zone forward up to 400%
+    d_forward *= static_cast<GLfloat>(0.25 * maxFlightSpeed / flightSpeed);
   double d2 = d_forward * d_forward + d_up * d_up + d_right * d_right;
   double cr2 = collision_radius * 2.0 + other->collision_radius;
   cr2 *= cr2;  // check with twice the combined radius
@@ -6922,16 +6958,17 @@ void ShipEntity::setProximityAlert(::ShipEntity* other) {
   if (d2 > cr2)  // we're okay
     return;
 
-  if (behaviour ==
-      OOBehaviour::kAvoidCollision)  //	already avoiding something
-  {
+  if (behaviour == oo::Behaviour::kAvoidCollision) {
+    //	already avoiding something
     ::ShipEntity* prox = oo::ToShip(proximityAlert());
     if ((prox) && (prox != other)) {
       // check which subtends the greatest angle
-      GLfloat sa_prox = prox->collision_radius * prox->collision_radius /
-                        HPdistance2(position, prox->position);
-      GLfloat sa_other = other->collision_radius * other->collision_radius /
-                         HPdistance2(position, other->position);
+      GLfloat sa_prox =
+          static_cast<GLfloat>(prox->collision_radius * prox->collision_radius /
+                               HPdistance2(position, prox->position));
+      GLfloat sa_other = static_cast<GLfloat>(
+          other->collision_radius * other->collision_radius /
+          HPdistance2(position, other->position));
       if (sa_prox < sa_other) return;
     }
   }
@@ -6979,7 +7016,7 @@ std::optional<std::string> ShipEntity::scanDescription() {
   } else {
     std::optional<std::string> desc;
     switch (getScanClass()) {
-      case OOScanClass::kNeutral: {
+      case oo::ScanClass::kNeutral: {
         int legal = legalStatus();
         int legal_i = 0;
         if (legal > 0) {
@@ -6990,20 +7027,21 @@ std::optional<std::string> ShipEntity::scanDescription() {
             UNIVERSE->descriptions()->find("legal_status");
         const oo::PList legalStatus =
             (legalStatusEntry != nullptr) ? *legalStatusEntry : oo::PList();
-        const oo::PList* entry = legalStatus.at(legal_i);
+        const oo::PList* entry =
+            legalStatus.at(static_cast<std::size_t>(legal_i));
         if (entry != nullptr && (entry->isString() || entry->isNumber()))
-          desc = legalStatus.at<std::string>(legal_i);
+          desc = legalStatus.at<std::string>(static_cast<std::size_t>(legal_i));
       } break;
 
-      case OOScanClass::kThargoid:
+      case oo::ScanClass::kThargoid:
         desc = OO_DESC("legal-desc-alien");
         break;
 
-      case OOScanClass::kPolice:
+      case oo::ScanClass::kPolice:
         desc = OO_DESC("legal-desc-system-vessel");
         break;
 
-      case OOScanClass::kMilitary:
+      case oo::ScanClass::kMilitary:
         desc = OO_DESC("legal-desc-military-vessel");
         break;
 
@@ -7050,13 +7088,13 @@ bool ShipEntity::hasRole(const std::string& role) {
   return role == primaryRole || role == shipDataKeyAutoRole();
 }
 
-std::shared_ptr<::OORoleSet> ShipEntity::getRoleSet() {
+std::shared_ptr<::oo::RoleSet> ShipEntity::getRoleSet() {
   // A null set answers null, as the messages to a nil set did.
   if (roleSet == nullptr)
     roleSet =
-        ::OORoleSet::roleSetWithString(primaryRole.value_or(std::string()));
+        ::oo::RoleSet::roleSetWithString(primaryRole.value_or(std::string()));
   if (roleSet == nullptr) return nullptr;
-  const std::shared_ptr<::OORoleSet> withPrimary =
+  const std::shared_ptr<::oo::RoleSet> withPrimary =
       roleSet->roleSetWithAddedRoleIfNotSet(primaryRole.value_or(std::string()),
                                             1.0);
   if (withPrimary == nullptr) return nullptr;
@@ -7067,11 +7105,11 @@ void ShipEntity::addRole(const std::string& role) { addRole(role, 0.0f); }
 
 void ShipEntity::addRole(const std::string& role, float probability) {
   if (!hasRole(role)) {
-    std::shared_ptr<::OORoleSet> newRoles;
+    std::shared_ptr<::oo::RoleSet> newRoles;
     if (roleSet != nullptr)
       newRoles = roleSet->roleSetWithAddedRole(role, probability);
     else
-      newRoles = ::OORoleSet::roleSetWithRole(role, probability);
+      newRoles = ::oo::RoleSet::roleSetWithRole(role, probability);
     if (newRoles != nullptr) {
       roleSet = newRoles;
     }
@@ -7080,7 +7118,7 @@ void ShipEntity::addRole(const std::string& role, float probability) {
 
 void ShipEntity::removeRole(const std::string& role) {
   if (hasRole(role)) {
-    const std::shared_ptr<::OORoleSet> newRoles =
+    const std::shared_ptr<::oo::RoleSet> newRoles =
         (roleSet != nullptr) ? roleSet->roleSetWithRemovedRole(role) : nullptr;
     if (newRoles != nullptr) {
       roleSet = newRoles;
@@ -7110,11 +7148,11 @@ bool ShipEntity::hasPrimaryRole(const std::string& role) {
 bool ShipEntity::isPolice() {
   // bounty hunters have a police role, but are not police, so we must test by
   // scan class, not by role
-  return getScanClass() == OOScanClass::kPolice;
+  return getScanClass() == oo::ScanClass::kPolice;
 }
 
 bool ShipEntity::isThargoid() {
-  return getScanClass() == OOScanClass::kThargoid;
+  return getScanClass() == oo::ScanClass::kThargoid;
 }
 
 bool ShipEntity::isTrader() {
@@ -7152,7 +7190,9 @@ bool ShipEntity::isShuttle() {
               : false);
 }
 
-bool ShipEntity::isTurret() { return behaviour == OOBehaviour::kTrackAsTurret; }
+bool ShipEntity::isTurret() {
+  return behaviour == oo::Behaviour::kTrackAsTurret;
+}
 
 bool ShipEntity::isPirateVictim() {
   return (UNIVERSE != nullptr
@@ -7175,8 +7215,8 @@ bool ShipEntity::isVisibleToScripts() {
 
 bool ShipEntity::isUnpiloted() {
   return isExplicitlyUnpiloted() || getIsHulk() ||
-         getScanClass() == OOScanClass::kRock ||
-         getScanClass() == OOScanClass::kCargo;
+         getScanClass() == oo::ScanClass::kRock ||
+         getScanClass() == oo::ScanClass::kCargo;
 }
 
 // Exposed to shaders.
@@ -7188,10 +7228,10 @@ bool ShipEntity::hasHostileTarget() {
   if (getIsMissile()) {
     return true;  // missiles are always fired against a hostile target
   }
-  if ((behaviour == OOBehaviour::kAvoidCollision) &&
+  if ((behaviour == oo::Behaviour::kAvoidCollision) &&
       (!previousCondition.isNull())) {
     int old_behaviour = previousCondition.get<int>("behaviour");
-    return IsBehaviourHostile(static_cast<OOBehaviour>(old_behaviour));
+    return IsBehaviourHostile(static_cast<oo::Behaviour>(old_behaviour));
   }
   return IsBehaviourHostile(behaviour);
 }
@@ -7204,7 +7244,7 @@ GLfloat ShipEntity::getWeaponRange() { return weaponRange; }
 
 void ShipEntity::setWeaponRange(GLfloat value) { weaponRange = value; }
 
-void ShipEntity::setWeaponDataFromType(OOWeaponType weapon_type) {
+void ShipEntity::setWeaponDataFromType(oo::WeaponType weapon_type) {
   weaponRange = getWeaponRangeFromType(weapon_type);
   weapon_energy_use =
       (weapon_type != nullptr ? weapon_type->weaponEnergyUse() : 0.0f);
@@ -7215,9 +7255,9 @@ void ShipEntity::setWeaponDataFromType(OOWeaponType weapon_type) {
   weapon_damage = (weapon_type != nullptr ? weapon_type->weaponDamage() : 0.0f);
 
   if (default_laser_color == nullptr) {
-    std::shared_ptr<OOColor> wcol =
+    std::shared_ptr<oo::Color> wcol =
         (weapon_type != nullptr ? weapon_type->weaponColor()
-                                : std::shared_ptr<OOColor>());
+                                : std::shared_ptr<oo::Color>());
     if (wcol != nullptr) {
       setLaserColor(wcol.get());
     }
@@ -7238,7 +7278,7 @@ void ShipEntity::setWeaponRechargeRate(float value) {
 
 void ShipEntity::setWeaponEnergy(float value) { weapon_damage = value; }
 
-OOWeaponFacing ShipEntity::getCurrentWeaponFacing() {
+oo::WeaponFacing ShipEntity::getCurrentWeaponFacing() {
   return currentWeaponFacing;
 }
 
@@ -7255,7 +7295,7 @@ bool ShipEntity::getReportAIMessages() { return reportAIMessages; }
 void ShipEntity::setReportAIMessages(bool yn) { reportAIMessages = yn; }
 
 void ShipEntity::transitionToAegisNone() {
-  if (!suppressAegisMessages && aegis_status != OOAegisStatus::kNone) {
+  if (!suppressAegisMessages && aegis_status != oo::AegisStatus::kNone) {
     Entity* lastAegisLock = this->lastAegisLock();  // the C++ entity
     if (lastAegisLock != nullptr) {
       doScriptEvent(OOJSID("shipExitedPlanetaryVicinity"), lastAegisLock);
@@ -7267,20 +7307,20 @@ void ShipEntity::transitionToAegisNone() {
       }
     }
 
-    if (aegis_status != OOAegisStatus::kCloseToAnyPlanet) {
+    if (aegis_status != oo::AegisStatus::kCloseToAnyPlanet) {
       if (shipAI != nullptr) shipAI->message("AEGIS_NONE");
     }
   }
-  aegis_status = OOAegisStatus::kNone;
+  aegis_status = oo::AegisStatus::kNone;
 }
 
-::OOPlanetEntity* ShipEntity::findNearestPlanet() {
+::oo::PlanetEntity* ShipEntity::findNearestPlanet() {
   /*
           Performance note: this method is called every frame by every ship, and
           has a significant profiler presence.
           -- Ahruman 2012-09-13
   */
-  ::OOPlanetEntity *planet = nullptr, *bestPlanet = nullptr;
+  ::oo::PlanetEntity *planet = nullptr, *bestPlanet = nullptr;
   float bestRange = INFINITY;
   HPVector myPosition = getPosition();
 
@@ -7290,11 +7330,11 @@ void ShipEntity::transitionToAegisNone() {
   for (const auto& planetRef :
        (UNIVERSE != nullptr ? UNIVERSE->planets()
                             : std::vector<oo::EntityHold>())) {
-    planet = static_cast<::OOPlanetEntity*>(
-        planetRef.get());  // the list holds only planets
+    // the list holds only planets
+    planet = static_cast<::oo::PlanetEntity*>(planetRef.get());
     // Ignore miniature planets.
-    if ((planet != nullptr ? planet->planetType() : OOStellarBodyType{}) ==
-        OOStellarBodyType::kMiniature)
+    if ((planet != nullptr ? planet->planetType() : oo::StellarBodyType{}) ==
+        oo::StellarBodyType::kMiniature)
       continue;
 
     float range = SurfaceDistanceSqaredV(myPosition, planetRef.get());
@@ -7321,15 +7361,15 @@ Entity* ShipEntity::findNearestStellarBody() {
   return match;
 }
 
-::OOPlanetEntity* ShipEntity::findNearestPlanetExcludingMoons() {
-  ::OOPlanetEntity* result = nullptr;
+::oo::PlanetEntity* ShipEntity::findNearestPlanetExcludingMoons() {
+  ::oo::PlanetEntity* result = nullptr;
   std::vector<oo::EntityHold> planets;  // the planets, held
 
   for (const auto& planet :
        (UNIVERSE != nullptr ? UNIVERSE->planets()
                             : std::vector<oo::EntityHold>())) {
-    if (OOStellarBodyPlanetType(planet.get()) ==
-        OOStellarBodyType::kNormalPlanet)
+    if (oo::StellarBodyPlanetType(planet.get()) ==
+        oo::StellarBodyType::kNormalPlanet)
       planets.push_back(planet);
   }
 
@@ -7340,9 +7380,9 @@ Entity* ShipEntity::findNearestStellarBody() {
                    [this](const oo::EntityHold& a, const oo::EntityHold& b) {
                      return ComparePlanetsBySurfaceDistance(a.get(), b.get(),
                                                             this) ==
-                            OOComparisonResult::kAscending;
+                            oo::ComparisonResult::kAscending;
                    });
-  result = static_cast<::OOPlanetEntity*>(planets[0].get());
+  result = static_cast<::oo::PlanetEntity*>(planets[0].get());
 
   return result;
 }
@@ -7350,7 +7390,7 @@ Entity* ShipEntity::findNearestStellarBody() {
 // Aegis, home and destination systems, status, crew, AI and ship script, fuel.
 // Members of the C++ ship.
 
-OOAegisStatus ShipEntity::checkForAegis() {
+oo::AegisStatus ShipEntity::checkForAegis() {
   Entity* nearest = findNearestStellarBody();  // the C++ entity
   bool sunGoneNova =
       ((UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr) != nullptr
@@ -7358,32 +7398,31 @@ OOAegisStatus ShipEntity::checkForAegis() {
            : false);
 
   if (nearest == nullptr) {
-    if (aegis_status != OOAegisStatus::kNone) {
+    if (aegis_status != oo::AegisStatus::kNone) {
       // Planet disappeared!
       transitionToAegisNone();
     }
-    return OOAegisStatus::kNone;
+    return oo::AegisStatus::kNone;
   }
   // check planet
-  float cr = OOStellarBodyRadius(nearest);
+  float cr = static_cast<float>(oo::StellarBodyRadius(nearest));
   float cr2 = cr * cr;
-  OOAegisStatus result = OOAegisStatus::kNone;
-  float d2 =
-      HPmagnitude2(HPvector_subtract(nearest->getPosition(), getPosition()));
+  oo::AegisStatus result = oo::AegisStatus::kNone;
+  float d2 = static_cast<float>(
+      HPmagnitude2(HPvector_subtract(nearest->getPosition(), getPosition())));
   // not scannerRange: aegis shouldn't depend on that
   float sd2 = SCANNER_MAX_RANGE2 * 10.0f;
 
   // check if nearing a surface
-  unsigned wasNearPlanetSurface =
-      isNearPlanetSurface;  // isNearPlanetSurface is a bit flag, not an actual
-                            // bool
+  // isNearPlanetSurface is a bit flag, not an actual bool
+  unsigned wasNearPlanetSurface = isNearPlanetSurface;
   isNearPlanetSurface =
       (d2 - cr2) <
-      (250000.0f + 1000.0f * cr);  // less than 500m from the surface:
-                                   // (a+b)*(a+b) = a*a+b*b +2*a*b
+      // less than 500m from the surface: (a+b)*(a+b) = a*a+b*b +2*a*b
+      (250000.0f + 1000.0f * cr);
 
-  if (EXPECT_NOT((wasNearPlanetSurface != isNearPlanetSurface) &&
-                 !suppressAegisMessages)) {
+  if ((wasNearPlanetSurface != isNearPlanetSurface) && !suppressAegisMessages)
+      [[unlikely]] {
     if (isNearPlanetSurface) {
       doScriptEvent(OOJSID("shipApproachingPlanetSurface"), nearest);
       if (shipAI != nullptr)
@@ -7399,39 +7438,39 @@ OOAegisStatus ShipEntity::checkForAegis() {
   ::StationEntity* the_station =
       (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr);
   if (the_station) {
-    sd2 = HPmagnitude2(HPvector_subtract(
+    sd2 = static_cast<float>(HPmagnitude2(HPvector_subtract(
         (the_station != nullptr ? the_station->getPosition() : HPVector{}),
-        getPosition()));
+        getPosition())));
   }
   // again, notional scanner range is intentional
-  if (sd2 < SCANNER_MAX_RANGE2 * 4.0f)  // double scanner range
-  {
-    result = OOAegisStatus::kInDockingRange;
-  } else if (EXPECT_NOT(isNearPlanetSurface ||
-                        d2 < cr2 * 9.0f))  // to 3x radius of any planet/moon -
-                                           // or 500m of tiny ones,
-  {
-    result = OOAegisStatus::kCloseToAnyPlanet;
-    if (EXPECT(nearest ==
-               (UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr))) {
-      result = OOAegisStatus::kCloseToMainPlanet;
+  if (sd2 < SCANNER_MAX_RANGE2 * 4.0f) {
+    // double scanner range
+    result = oo::AegisStatus::kInDockingRange;
+  } else if (isNearPlanetSurface || d2 < cr2 * 9.0f) [[unlikely]] {
+    // to 3x radius of any planet/moon -
+    // or 500m of tiny ones,
+    result = oo::AegisStatus::kCloseToAnyPlanet;
+    if (nearest == (UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr))
+        [[likely]] {
+      result = oo::AegisStatus::kCloseToMainPlanet;
     }
   }
   // need to do this check separately from above case to avoid oddity where
   // main planet and small moon are at just the wrong distance. - CIM
-  if (result != OOAegisStatus::kCloseToMainPlanet &&
-      result != OOAegisStatus::kInDockingRange && !sunGoneNova) {
+  if (result != oo::AegisStatus::kCloseToMainPlanet &&
+      result != oo::AegisStatus::kInDockingRange && !sunGoneNova) {
     // are we also close to the main planet?
-    ::OOPlanetEntity* mainPlanet =
+    ::oo::PlanetEntity* mainPlanet =
         (UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr);
-    d2 = HPmagnitude2(HPvector_subtract(
+    d2 = static_cast<float>(HPmagnitude2(HPvector_subtract(
         (mainPlanet != nullptr ? mainPlanet->getPosition() : HPVector{}),
-        getPosition()));
-    cr2 = (mainPlanet != nullptr ? mainPlanet->radius() : 0.0);
+        getPosition())));
+    cr2 = (mainPlanet != nullptr ? static_cast<float>(mainPlanet->radius())
+                                 : 0.0);
     cr2 *= cr2;
     if (d2 < cr2 * 9.0f) {
       nearest = mainPlanet;  // the C++ planet
-      result = OOAegisStatus::kCloseToMainPlanet;
+      result = oo::AegisStatus::kCloseToMainPlanet;
     }
   }
 
@@ -7446,69 +7485,67 @@ OOAegisStatus ShipEntity::checkForAegis() {
      properly when moving from one secondary planet/moon vicinity to another
      one.  -- Kaks 20120917
   */
-  if (EXPECT(!suppressAegisMessages)) {
+  if (!suppressAegisMessages) [[likely]] {
     // script/AI messages on change in status
-    if (EXPECT_NOT(aegis_status == OOAegisStatus::kInDockingRange &&
-                   result != aegis_status)) {
+    if (aegis_status == oo::AegisStatus::kInDockingRange &&
+        result != aegis_status) [[unlikely]] {
       doScriptEvent(OOJSID("shipExitedStationAegis"), the_station);
       if (shipAI != nullptr) shipAI->message("AEGIS_LEAVING_DOCKING_RANGE");
     }
 
-    if (EXPECT_NOT(result == OOAegisStatus::kInDockingRange &&
-                   aegis_status != result)) {
+    if (result == oo::AegisStatus::kInDockingRange && aegis_status != result)
+        [[unlikely]] {
       doScriptEvent(OOJSID("shipEnteredStationAegis"), the_station);
       if (shipAI != nullptr) shipAI->message("AEGIS_IN_DOCKING_RANGE");
 
-      if (lastAegisLock() == nullptr &&
-          !sunGoneNova)  // With small main planets the station aegis can come
-                         // before planet aegis
-      {
+      if (lastAegisLock() == nullptr && !sunGoneNova) {
+        // With small main planets the station aegis can come
+        // before planet aegis
         doScriptEvent(OOJSID("shipEnteredPlanetaryVicinity"),
                       (UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr));
         setLastAegisLock((UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr));
       }
-    } else if (EXPECT_NOT(result == OOAegisStatus::kNone &&
-                          aegis_status != result)) {
+    } else if (result == oo::AegisStatus::kNone && aegis_status != result)
+        [[unlikely]] {
       if (lastAegisLock() == nullptr && !sunGoneNova) {
-        setLastAegisLock((UNIVERSE != nullptr
-                              ? UNIVERSE->planet()
-                              : nullptr));  // in case of a first launch from a
-                                            // near-planet station.
+        setLastAegisLock(
+            (UNIVERSE != nullptr
+                 ? UNIVERSE->planet()
+                 // in case of a first launch from a near-planet station.
+                 : nullptr));
       }
       transitionToAegisNone();
-    }
-    // approaching..
-    else if (EXPECT_NOT((result == OOAegisStatus::kCloseToAnyPlanet ||
-                         result == OOAegisStatus::kCloseToMainPlanet) &&
-                        lastAegisLock() != nearest)) {
-      if (aegis_status != OOAegisStatus::kNone &&
-          lastAegisLock() != nullptr)  // we were close to another stellar body
-      {
+    } else if ((result == oo::AegisStatus::kCloseToAnyPlanet ||
+                result == oo::AegisStatus::kCloseToMainPlanet) &&
+               lastAegisLock() != nearest) [[unlikely]] {
+      // approaching..
+      if (aegis_status != oo::AegisStatus::kNone &&
+          lastAegisLock() != nullptr) {
+        // we were close to another stellar body
         doScriptEvent(OOJSID("shipExitedPlanetaryVicinity"), lastAegisLock());
         if (shipAI != nullptr)
-          shipAI->message(
-              "AWAY_FROM_PLANET");  // fires for suns, planets and moons.
+          // fires for suns, planets and moons.
+          shipAI->message("AWAY_FROM_PLANET");
       }
       doScriptEvent(OOJSID("shipEnteredPlanetaryVicinity"), nearest);
       setLastAegisLock(nearest);
 
-      if (EXPECT_NOT(nearest != nullptr &&
-                     nearest->isSun()))  // [nil isSun] was NO
-      {
+      if (nearest != nullptr && nearest->isSun()) [[unlikely]] {
+        // [nil isSun] was NO
         if (shipAI != nullptr) shipAI->message("CLOSE_TO_SUN");
       } else {
         if (shipAI != nullptr) shipAI->message("CLOSE_TO_PLANET");
 
-        if (EXPECT(result == OOAegisStatus::kCloseToMainPlanet)) {
+        if (result == oo::AegisStatus::kCloseToMainPlanet) [[likely]] {
           // It's been years since 1.71 - it should be safe enough to comment
           // out the line below for 1.77/1.78 -- Kaks 20120917
           //[shipAI message:@"AEGIS_CLOSE_TO_PLANET"];	    // fires only for
           // main planets, kept for compatibility with pre-1.72 AI plists.
           if (shipAI != nullptr)
-            shipAI->message(
-                "AEGIS_CLOSE_TO_MAIN_PLANET");  // fires only for main planet.
-        } else if (EXPECT_NOT(OOStellarBodyPlanetType(nearest) ==
-                              OOStellarBodyType::kMoon)) {
+            // fires only for main planet.
+            shipAI->message("AEGIS_CLOSE_TO_MAIN_PLANET");
+        } else if (oo::StellarBodyPlanetType(nearest) ==
+                   oo::StellarBodyType::kMoon) [[unlikely]] {
           if (shipAI != nullptr) shipAI->message("CLOSE_TO_MOON");
         } else {
           if (shipAI != nullptr) shipAI->message("CLOSE_TO_SECONDARY_PLANET");
@@ -7516,7 +7553,7 @@ OOAegisStatus ShipEntity::checkForAegis() {
       }
     }
   }
-  if (result == OOAegisStatus::kNone) {
+  if (result == oo::AegisStatus::kNone) {
     setLastAegisLock(nullptr);
   }
 
@@ -7527,7 +7564,7 @@ OOAegisStatus ShipEntity::checkForAegis() {
 void ShipEntity::forceAegisCheck() { _nextAegisCheck = -1.0f; }
 
 bool ShipEntity::withinStationAegis() {
-  return aegis_status == OOAegisStatus::kInDockingRange;
+  return aegis_status == oo::AegisStatus::kInDockingRange;
 }
 
 // A planet or sun, the C++ entity: null, and forgotten, when its object is
@@ -7546,30 +7583,34 @@ void ShipEntity::setLastAegisLock(Entity* lastAegisLock) {
   _lastAegisLock = std::weak_ptr<Entity>(oo::share(lastAegisLock));
 }
 
-OOSystemID ShipEntity::homeSystem() { return home_system; }
+oo::SystemID ShipEntity::homeSystem() { return home_system; }
 
-OOSystemID ShipEntity::destinationSystem() { return destination_system; }
+oo::SystemID ShipEntity::destinationSystem() { return destination_system; }
 
-void ShipEntity::setHomeSystem(OOSystemID s) { home_system = s; }
+void ShipEntity::setHomeSystem(oo::SystemID s) { home_system = s; }
 
-void ShipEntity::setDestinationSystem(OOSystemID s) { destination_system = s; }
+void ShipEntity::setDestinationSystem(oo::SystemID s) {
+  destination_system = s;
+}
 
-void ShipEntity::setStatus(OOEntityStatus stat) {
+void ShipEntity::setStatus(oo::EntityStatus stat) {
   if (status() == stat) return;
-  OOEntityWithDrawable::setStatus(stat);  // [super setStatus:stat]
-  if (stat == OOEntityStatus::kLaunching) {
+  oo::EntityWithDrawable::setStatus(stat);  // [super setStatus:stat]
+  if (stat == oo::EntityStatus::kLaunching) {
     launch_time = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
   }
 }
 
 void ShipEntity::setLaunchDelay(double delay) { launch_delay = delay; }
 
-std::optional<std::vector<std::shared_ptr<OOCharacter>>> ShipEntity::getCrew() {
+std::optional<std::vector<std::shared_ptr<oo::Character>>>
+ShipEntity::getCrew() {
   return crew;
 }
 
 void ShipEntity::setCrew(
-    const std::optional<std::vector<std::shared_ptr<OOCharacter>>>& crewArray) {
+    const std::optional<std::vector<std::shared_ptr<oo::Character>>>&
+        crewArray) {
   if (isExplicitlyUnpiloted()) {
     // unpiloted ships cannot have crew
     //  but may have crew before isExplicitlyUnpiloted set, so force *that* to
@@ -7584,9 +7625,9 @@ void ShipEntity::setCrew(
 
 void ShipEntity::setSingleCrewWithRole(const std::string& crewRole) {
   if (!isUnpiloted()) {
-    std::shared_ptr<OOCharacter> crewMember =
-        OOCharacter::randomCharacterWithRole(crewRole, homeSystem());
-    setCrew(std::vector<std::shared_ptr<OOCharacter>>{crewMember});
+    std::shared_ptr<oo::Character> crewMember =
+        oo::Character::randomCharacterWithRole(crewRole, homeSystem());
+    setCrew(std::vector<std::shared_ptr<oo::Character>>{crewMember});
   }
 }
 
@@ -7608,7 +7649,7 @@ void ShipEntity::setAI(::AI* ai) {
   std::shared_ptr<::AI> newAI = oo::share(ai);  // [ai retain]
   if (shipAI) {
     shipAI->clearAllData();
-    OOAIAutorelease(std::move(shipAI));  // [shipAI autorelease]
+    oo::AIAutorelease(std::move(shipAI));  // [shipAI autorelease]
   }
   shipAI = std::move(newAI);
 }
@@ -7621,8 +7662,8 @@ bool ShipEntity::hasAutoAI() {
 
 bool ShipEntity::hasNewAI() {
   return (getAI() != nullptr ? getAI()->name()
-                             : std::optional<std::string>()) ==
-         "nullAI.plist";  // (no AI never matched)
+                             // (no AI never matched)
+                             : std::optional<std::string>()) == "nullAI.plist";
 }
 
 bool ShipEntity::hasAutoWeapons() {
@@ -7643,40 +7684,40 @@ void ShipEntity::setShipScript(const std::optional<std::string>& script_name) {
   if (script == nullptr) {
     actions = ArrayForKey(shipinfoDictionary, "launch_actions");
     if (actions) {
-      OOStandardsDeprecated(
+      oo::StandardsDeprecated(
           std::format("The launch_actions ship key is deprecated on {}.",
                       getDisplayName().value_or("(null)")));
-      if (!OOEnforceStandards()) {
+      if (!oo::EnforceStandards()) {
         properties["legacy_launchActions"] = *actions;
       }
     }
 
     actions = ArrayForKey(shipinfoDictionary, "script_actions");
     if (actions) {
-      OOStandardsDeprecated(
+      oo::StandardsDeprecated(
           std::format("The script_actions ship key is deprecated on {}.",
                       getDisplayName().value_or("(null)")));
-      if (!OOEnforceStandards()) {
+      if (!oo::EnforceStandards()) {
         properties["legacy_scriptActions"] = *actions;
       }
     }
 
     actions = ArrayForKey(shipinfoDictionary, "death_actions");
     if (actions) {
-      OOStandardsDeprecated(
+      oo::StandardsDeprecated(
           std::format("The death_actions ship key is deprecated on {}.",
                       getDisplayName().value_or("(null)")));
-      if (!OOEnforceStandards()) {
+      if (!oo::EnforceStandards()) {
         properties["legacy_deathActions"] = *actions;
       }
     }
 
     actions = ArrayForKey(shipinfoDictionary, "setup_actions");
     if (actions) {
-      OOStandardsDeprecated(
+      oo::StandardsDeprecated(
           std::format("The setup_actions ship key is deprecated on {}.",
                       getDisplayName().value_or("(null)")));
-      if (!OOEnforceStandards()) {
+      if (!oo::EnforceStandards()) {
         properties["legacy_setupActions"] = *actions;
       }
     }
@@ -7688,15 +7729,15 @@ void ShipEntity::setShipScript(const std::optional<std::string>& script_name) {
 
 double ShipEntity::getFrustration() { return frustration; }
 
-OOFuelQuantity ShipEntity::getFuel() { return fuel; }
+oo::FuelQuantity ShipEntity::getFuel() { return fuel; }
 
-void ShipEntity::setFuel(OOFuelQuantity amount) {
+void ShipEntity::setFuel(oo::FuelQuantity amount) {
   if (amount > fuelCapacity()) amount = fuelCapacity();
 
   fuel = amount;
 }
 
-OOFuelQuantity ShipEntity::fuelCapacity() {
+oo::FuelQuantity ShipEntity::fuelCapacity() {
   // FIXME: shipdata.plist can allow greater fuel quantities (without extending
   // hyperspace range). Need some consistency here.
   return PLAYER_MAX_FUEL;
@@ -7707,8 +7748,8 @@ GLfloat ShipEntity::fuelChargeRate() {
 
 #if MASS_DEPENDENT_FUEL_PRICES
 
-  if (EXPECT(PLAYER != nullptr && mass > 0 &&
-             mass != (PLAYER != nullptr ? PLAYER->baseMass() : 0.0f))) {
+  if (PLAYER != nullptr && mass > 0 &&
+      mass != (PLAYER != nullptr ? PLAYER->baseMass() : 0.0f)) [[likely]] {
     rate = calcFuelChargeRate(mass);
   }
 
@@ -7747,68 +7788,78 @@ void ShipEntity::applySticks(double delta_t) {
 
   // apply stick movement limits
   if (flightRoll < stick_roll - rate1) {
-    flightRoll = flightRoll + rate1;
+    flightRoll = static_cast<GLfloat>(flightRoll + rate1);
   } else if (flightRoll > stick_roll + rate1) {
-    flightRoll = flightRoll - rate1;
+    flightRoll = static_cast<GLfloat>(flightRoll - rate1);
   } else {
     flightRoll = stick_roll;
   }
 
   if (flightPitch < stick_pitch - rate2) {
-    flightPitch = flightPitch + rate2;
+    flightPitch = static_cast<GLfloat>(flightPitch + rate2);
   } else if (flightPitch > stick_pitch + rate2) {
-    flightPitch = flightPitch - rate2;
+    flightPitch = static_cast<GLfloat>(flightPitch - rate2);
   } else {
     flightPitch = stick_pitch;
   }
 
   if (flightYaw < stick_yaw - rate3) {
-    flightYaw = flightYaw + rate3;
+    flightYaw = static_cast<GLfloat>(flightYaw + rate3);
   } else if (flightYaw > stick_yaw + rate3) {
-    flightYaw = flightYaw - rate3;
+    flightYaw = static_cast<GLfloat>(flightYaw - rate3);
   } else {
     flightYaw = stick_yaw;
   }
 }
 
-void ShipEntity::setRoll(double amount) { flightRoll = amount * M_PI / 2.0; }
+void ShipEntity::setRoll(double amount) {
+  flightRoll = static_cast<GLfloat>(amount * std::numbers::pi / 2.0);
+}
 
-void ShipEntity::setRawRoll(double amount) { flightRoll = amount; }
+void ShipEntity::setRawRoll(double amount) {
+  flightRoll = static_cast<GLfloat>(amount);
+}
 
-void ShipEntity::setPitch(double amount) { flightPitch = amount * M_PI / 2.0; }
+void ShipEntity::setPitch(double amount) {
+  flightPitch = static_cast<GLfloat>(amount * std::numbers::pi / 2.0);
+}
 
-void ShipEntity::setYaw(double amount) { flightYaw = amount * M_PI / 2.0; }
+void ShipEntity::setYaw(double amount) {
+  flightYaw = static_cast<GLfloat>(amount * std::numbers::pi / 2.0);
+}
 
-void ShipEntity::setThrust(double amount) { thrust = amount; }
+void ShipEntity::setThrust(double amount) {
+  thrust = static_cast<GLfloat>(amount);
+}
 
 void ShipEntity::setThrustForDemo(float factor) {
   flightSpeed = factor * maxFlightSpeed;
 }
 
-void ShipEntity::setBounty(OOCreditsQuantity amount) {
-  setBounty(amount, OOLegalStatusReason::kUnknown);
+void ShipEntity::setBounty(oo::CreditsQuantity amount) {
+  setBounty(amount, oo::LegalStatusReason::kUnknown);
 }
 
-void ShipEntity::setBounty(OOCreditsQuantity amount,
-                           OOLegalStatusReason reason) {
+void ShipEntity::setBounty(oo::CreditsQuantity amount,
+                           oo::LegalStatusReason reason) {
   if (getIsSubEntity()) {
     if (oo::ToShip(parentEntity()) != nullptr)
       oo::ToShip(parentEntity())->setBounty(amount, reason);
   } else {
-    if ((scanClass == OOScanClass::kThargoid ||
-         scanClass == OOScanClass::kStation) &&
-        reason != OOLegalStatusReason::kSetup &&
-        reason != OOLegalStatusReason::kByScript) {
+    if ((scanClass == oo::ScanClass::kThargoid ||
+         scanClass == oo::ScanClass::kStation) &&
+        reason != oo::LegalStatusReason::kSetup &&
+        reason != oo::LegalStatusReason::kByScript) {
       return;  // no standard bounties for Thargoids / Stations
     }
-    if (scanClass == OOScanClass::kPolice && amount != 0) {
+    if (scanClass == oo::ScanClass::kPolice && amount != 0) {
       return;  // police never have bounties
     }
-    setBounty(amount, OOStringFromLegalStatusReason(reason));
+    setBounty(amount, oo::StringFromLegalStatusReason(reason));
   }
 }
 
-void ShipEntity::setBounty(OOCreditsQuantity amount,
+void ShipEntity::setBounty(oo::CreditsQuantity amount,
                            const std::string& reason) {
   if (getIsSubEntity()) {
     if (oo::ToShip(parentEntity()) != nullptr)
@@ -7819,8 +7870,8 @@ void ShipEntity::setBounty(OOCreditsQuantity amount,
     OOJSVal amountVal = OOJSValueFromDouble(
         context, static_cast<int>(amount) - static_cast<int>(bounty));
 
-    bounty = amount;  // can't set the new bounty until the size of the change
-                      // is known
+    // can't set the new bounty until the size of the change is known
+    bounty = amount;
 
     OOJSVal reasonVal = OOJSValueFromPList(context, oo::PList(reason));
 
@@ -7830,7 +7881,7 @@ void ShipEntity::setBounty(OOCreditsQuantity amount,
   }
 }
 
-OOCreditsQuantity ShipEntity::getBounty() {
+oo::CreditsQuantity ShipEntity::getBounty() {
   if (getIsSubEntity()) {
     return (oo::ToShip(parentEntity()) != nullptr
                 ? oo::ToShip(parentEntity())->getBounty()
@@ -7841,13 +7892,14 @@ OOCreditsQuantity ShipEntity::getBounty() {
 }
 
 int ShipEntity::legalStatus() {
-  if (scanClass == OOScanClass::kThargoid) return 5 * collision_radius;
-  if (scanClass == OOScanClass::kRock) return 0;
+  if (scanClass == oo::ScanClass::kThargoid)
+    return static_cast<int>(5 * collision_radius);
+  if (scanClass == oo::ScanClass::kRock) return 0;
   return static_cast<int>(getBounty());
 }
 
 void ShipEntity::setCommodity(const std::string& co_type,
-                              OOCargoQuantity co_amount) {
+                              oo::CargoQuantity co_amount) {
   /* scoopUp can pass a reference to self.commodity_type (the old code copied it
    * first); assigning a std::string from itself is safe. */
   commodity_type = co_type;
@@ -7855,7 +7907,7 @@ void ShipEntity::setCommodity(const std::string& co_type,
 }
 
 void ShipEntity::setCommodityForPod(const std::optional<std::string>& co_type,
-                                    OOCargoQuantity co_amount) {
+                                    oo::CargoQuantity co_amount) {
   // can be nil for pods
   if (!co_type.has_value()) {
     commodity_type = std::nullopt;
@@ -7865,16 +7917,16 @@ void ShipEntity::setCommodityForPod(const std::optional<std::string>& co_type,
   // pod content should never be greater than 1 ton or this will give cargo
   // counting problems elsewhere in the code. so do first a mass check for cargo
   // added by script/plist.
-  OOCommodityMarket* market =
+  oo::CommodityMarket* market =
       (UNIVERSE != nullptr ? UNIVERSE->getCommodityMarket()
                            : nullptr);  // null: tons, as a message to nil
-  OOMassUnit unit = (market != nullptr) ? market->massUnitForGood(*co_type)
-                                        : OOMassUnit::kTons;
-  if (unit == OOMassUnit::kTons && co_amount > 1)
+  oo::MassUnit unit = (market != nullptr) ? market->massUnitForGood(*co_type)
+                                          : oo::MassUnit::kTons;
+  if (unit == oo::MassUnit::kTons && co_amount > 1)
     co_amount = 1;
-  else if (unit == OOMassUnit::kKilograms && co_amount > 1000)
+  else if (unit == oo::MassUnit::kKilograms && co_amount > 1000)
     co_amount = 1000;
-  else if (unit == OOMassUnit::kGrams && co_amount > 1000000)
+  else if (unit == oo::MassUnit::kGrams && co_amount > 1000000)
     co_amount = 1000000;
   setCommodity(*co_type, co_amount);
 }
@@ -7883,30 +7935,30 @@ std::optional<std::string> ShipEntity::commodityType() {
   return commodity_type;
 }
 
-OOCargoQuantity ShipEntity::commodityAmount() { return commodity_amount; }
+oo::CargoQuantity ShipEntity::commodityAmount() { return commodity_amount; }
 
-OOCargoQuantity ShipEntity::maxAvailableCargoSpace() {
+oo::CargoQuantity ShipEntity::maxAvailableCargoSpace() {
   return max_cargo - equipment_weight;
 }
 
-void ShipEntity::setMaxAvailableCargoSpace(OOCargoQuantity newValue) {
+void ShipEntity::setMaxAvailableCargoSpace(oo::CargoQuantity newValue) {
   max_cargo = newValue + equipment_weight;
 }
 
-OOCargoQuantity ShipEntity::availableCargoSpace() {
+oo::CargoQuantity ShipEntity::availableCargoSpace() {
   // OOCargoQuantity is unsigned, we need to check for underflows.
-  if (EXPECT_NOT(cargoQuantityOnBoard() + equipment_weight >= max_cargo))
+  if (cargoQuantityOnBoard() + equipment_weight >= max_cargo) [[unlikely]]
     return 0;
   return maxAvailableCargoSpace() - cargoQuantityOnBoard();
 }
 
-OOCargoQuantity ShipEntity::cargoQuantityOnBoard() {
+oo::CargoQuantity ShipEntity::cargoQuantityOnBoard() {
   std::size_t result = cargoCount();
   OOCAssert(result < UINT32_MAX, "Cargo quantity out of bounds.");
-  return static_cast<OOCargoQuantity>(result);
+  return static_cast<oo::CargoQuantity>(result);
 }
 
-OOCargoType ShipEntity::cargoType() { return cargo_type; }
+oo::CargoType ShipEntity::cargoType() { return cargo_type; }
 
 /* Note: this array probably contains some template cargo pods. Do not
  * pass it to Javascript without reifying them first. The live container:
@@ -7919,13 +7971,13 @@ std::size_t ShipEntity::cargoCount() { return cargo.size(); }
 oo::PList ShipEntity::cargoListForScripting() {
   oo::PList::Array list;
 
-  OOCommodityMarket* market =
+  oo::CommodityMarket* market =
       (UNIVERSE != nullptr ? UNIVERSE->getCommodityMarket()
                            : nullptr);  // null: no goods, as a message to nil
   const std::vector<std::string> goods =
       (market != nullptr) ? market->goods() : std::vector<std::string>();
   std::size_t i, commodityCount = goods.size();
-  std::vector<OOCargoQuantity> quantityInHold(commodityCount, 0);
+  std::vector<oo::CargoQuantity> quantityInHold(commodityCount, 0);
 
   for (i = 0; i < cargo.size(); i++) {
     ::ShipEntity* container = oo::ToShip(cargo[i].get());
@@ -7947,10 +7999,10 @@ oo::PList ShipEntity::cargoListForScripting() {
       const std::string& good = goods[i];
       // commodity, quantity - keep consistency between .manifest and .contracts
       commodity["commodity"] = good;
-      commodity["quantity"] =
-          oo::PList(quantityInHold[i]);  // an unsigned integer
-      const std::optional<std::string> goodName =
-          market->nameForGood(good);  // (a good: the market is not null)
+      // an unsigned integer
+      commodity["quantity"] = oo::PList(quantityInHold[i]);
+      // (a good: the market is not null)
+      const std::optional<std::string> goodName = market->nameForGood(good);
       if (goodName.has_value()) commodity["displayName"] = *goodName;
       commodity["unit"] =
           DisplayStringForMassUnitForCommodity(good).value_or("");
@@ -7975,8 +8027,8 @@ bool ShipEntity::addCargo(const std::vector<oo::EntityHold>& some_cargo) {
 }
 
 bool ShipEntity::removeCargo(const std::string& commodity,
-                             OOCargoQuantity amount) {
-  OOCargoQuantity found = 0;
+                             oo::CargoQuantity amount) {
+  oo::CargoQuantity found = 0;
   for (const auto& pod : cargo) {
     if ((oo::ToShip(pod.get()) != nullptr
              ? oo::ToShip(pod.get())->commodityType()
@@ -7996,7 +8048,7 @@ bool ShipEntity::removeCargo(const std::string& commodity,
              ? oo::ToShip(cargo[i].get())->commodityType()
              : std::optional<std::string>()) == commodity) {
       amount--;
-      cargo.erase(cargo.begin() + i);
+      cargo.erase(cargo.begin() + static_cast<std::ptrdiff_t>(i));
     }
     // check above means array index can't underflow here
     i--;
@@ -8007,15 +8059,15 @@ bool ShipEntity::removeCargo(const std::string& commodity,
 
 bool ShipEntity::showScoopMessage() { return hasScoopMessage; }
 
-OOCargoFlag ShipEntity::cargoFlag() { return cargo_flag; }
+oo::CargoFlag ShipEntity::cargoFlag() { return cargo_flag; }
 
-void ShipEntity::setCargoFlag(OOCargoFlag flag) {
+void ShipEntity::setCargoFlag(oo::CargoFlag flag) {
   if (cargo_flag != flag) {
     cargo_flag = flag;
     std::vector<oo::EntityHold> newCargo;  // the universe's pods
     unsigned num = 0;
     if (likely_cargo > 0) {
-      num = likely_cargo * (0.5 + randf());
+      num = static_cast<unsigned int>(likely_cargo * (0.5 + randf()));
       if (num > maxAvailableCargoSpace()) {
         num = maxAvailableCargoSpace();
       }
@@ -8031,7 +8083,7 @@ void ShipEntity::setCargoFlag(OOCargoFlag flag) {
     }
     if (num > 0) {
       switch (cargo_flag) {
-        case OOCargoFlag::kFullUniform: {
+        case oo::CargoFlag::kFullUniform: {
           const oo::PList& info = shipinfoDictionary;
           newCargo =
               (UNIVERSE != nullptr
@@ -8039,35 +8091,35 @@ void ShipEntity::setCargoFlag(OOCargoFlag flag) {
                          StringForKey(info, "cargo_carried").value_or(""), num)
                    : std::vector<oo::EntityHold>());
         } break;
-        case OOCargoFlag::kFullPlentiful:
+        case oo::CargoFlag::kFullPlentiful:
           newCargo = (UNIVERSE != nullptr
                           ? UNIVERSE->getContainersOfGoods(num, false, true)
                           : std::vector<oo::EntityHold>());
           break;
-        case OOCargoFlag::kFullScarce:
+        case oo::CargoFlag::kFullScarce:
           newCargo = (UNIVERSE != nullptr
                           ? UNIVERSE->getContainersOfGoods(num, true, true)
                           : std::vector<oo::EntityHold>());
           break;
-        case OOCargoFlag::kFullMedical:
+        case oo::CargoFlag::kFullMedical:
           newCargo = (UNIVERSE != nullptr
                           ? UNIVERSE->getContainersOfCommodity("Narcotics", num)
                           : std::vector<oo::EntityHold>());
           break;
-        case OOCargoFlag::kFullContraband:
+        case oo::CargoFlag::kFullContraband:
           newCargo = (UNIVERSE != nullptr
                           ? UNIVERSE->getContainersOfGoods(num, true, false)
                           : std::vector<oo::EntityHold>());
           break;
-        case OOCargoFlag::kPirate:
+        case oo::CargoFlag::kPirate:
           newCargo = (UNIVERSE != nullptr
                           ? UNIVERSE->getContainersOfGoods(
                                 (Ranrot() % (1 + num / 2)), true, false)
                           : std::vector<oo::EntityHold>());
           break;
-        case OOCargoFlag::kFullPassengers:
+        case oo::CargoFlag::kFullPassengers:
           // TODO: allow passengers to survive
-        case OOCargoFlag::kNone:
+        case oo::CargoFlag::kNone:
         default:
           break;
       }
@@ -8076,9 +8128,13 @@ void ShipEntity::setCargoFlag(OOCargoFlag flag) {
   }
 }
 
-void ShipEntity::setSpeed(double amount) { flightSpeed = amount; }
+void ShipEntity::setSpeed(double amount) {
+  flightSpeed = static_cast<GLfloat>(amount);
+}
 
-void ShipEntity::setDesiredSpeed(double amount) { desired_speed = amount; }
+void ShipEntity::setDesiredSpeed(double amount) {
+  desired_speed = static_cast<GLfloat>(amount);
+}
 
 double ShipEntity::desiredSpeed() { return desired_speed; }
 
@@ -8087,7 +8143,9 @@ double ShipEntity::desiredSpeed() { return desired_speed; }
 
 double ShipEntity::desiredRange() { return desired_range; }
 
-void ShipEntity::setDesiredRange(double amount) { desired_range = amount; }
+void ShipEntity::setDesiredRange(double amount) {
+  desired_range = static_cast<GLfloat>(amount);
+}
 
 double ShipEntity::getCruiseSpeed() { return cruiseSpeed; }
 
@@ -8097,9 +8155,9 @@ void ShipEntity::increase_flight_speed(double delta) {
     factor = afterburnerFactor();
 
   if (flightSpeed < maxFlightSpeed * factor)
-    flightSpeed += delta * factor;
+    flightSpeed += static_cast<GLfloat>(delta * factor);
   else
-    flightSpeed = maxFlightSpeed * factor;
+    flightSpeed = static_cast<GLfloat>(maxFlightSpeed * factor);
 }
 
 void ShipEntity::decrease_flight_speed(double delta) {
@@ -8109,14 +8167,14 @@ void ShipEntity::decrease_flight_speed(double delta) {
   }
 
   if (flightSpeed > factor * delta) {
-    flightSpeed -= factor * delta;
+    flightSpeed -= static_cast<GLfloat>(factor * delta);
   } else {
     flightSpeed = 0;
   }
 }
 
 void ShipEntity::increase_flight_roll(double delta) {
-  flightRoll += delta;
+  flightRoll += static_cast<GLfloat>(delta);
   if (flightRoll > max_flight_roll)
     flightRoll = max_flight_roll;
   else if (flightRoll < -max_flight_roll)
@@ -8124,7 +8182,7 @@ void ShipEntity::increase_flight_roll(double delta) {
 }
 
 void ShipEntity::decrease_flight_roll(double delta) {
-  flightRoll -= delta;
+  flightRoll -= static_cast<GLfloat>(delta);
   if (flightRoll > max_flight_roll)
     flightRoll = max_flight_roll;
   else if (flightRoll < -max_flight_roll)
@@ -8132,7 +8190,7 @@ void ShipEntity::decrease_flight_roll(double delta) {
 }
 
 void ShipEntity::increase_flight_pitch(double delta) {
-  flightPitch += delta;
+  flightPitch += static_cast<GLfloat>(delta);
   if (flightPitch > max_flight_pitch)
     flightPitch = max_flight_pitch;
   else if (flightPitch < -max_flight_pitch)
@@ -8140,7 +8198,7 @@ void ShipEntity::increase_flight_pitch(double delta) {
 }
 
 void ShipEntity::decrease_flight_pitch(double delta) {
-  flightPitch -= delta;
+  flightPitch -= static_cast<GLfloat>(delta);
   if (flightPitch > max_flight_pitch)
     flightPitch = max_flight_pitch;
   else if (flightPitch < -max_flight_pitch)
@@ -8148,7 +8206,7 @@ void ShipEntity::decrease_flight_pitch(double delta) {
 }
 
 void ShipEntity::increase_flight_yaw(double delta) {
-  flightYaw += delta;
+  flightYaw += static_cast<GLfloat>(delta);
   if (flightYaw > max_flight_yaw)
     flightYaw = max_flight_yaw;
   else if (flightYaw < -max_flight_yaw)
@@ -8156,7 +8214,7 @@ void ShipEntity::increase_flight_yaw(double delta) {
 }
 
 void ShipEntity::decrease_flight_yaw(double delta) {
-  flightYaw -= delta;
+  flightYaw -= static_cast<GLfloat>(delta);
   if (flightYaw > max_flight_yaw)
     flightYaw = max_flight_yaw;
   else if (flightYaw < -max_flight_yaw)
@@ -8220,10 +8278,10 @@ float ShipEntity::randomEjectaTemperatureWithMaxFactor(float factor) {
 
   // Interpolate so that result == parentTemp when parentTemp is
   // SHIP_MIN_CABIN_TEMP
-  float interp = OOClamp_0_1_f((parentTemp - SHIP_MIN_CABIN_TEMP) /
-                               (SHIP_MAX_CABIN_TEMP - SHIP_MIN_CABIN_TEMP));
+  float interp = oo::Clamp_0_1_f((parentTemp - SHIP_MIN_CABIN_TEMP) /
+                                 (SHIP_MAX_CABIN_TEMP - SHIP_MIN_CABIN_TEMP));
 
-  return OOLerp(SHIP_MIN_CABIN_TEMP, adjusted, interp);
+  return std::lerp(SHIP_MIN_CABIN_TEMP, adjusted, interp);
 }
 
 GLfloat ShipEntity::heatInsulation() { return _heatInsulation; }
@@ -8237,7 +8295,8 @@ int ShipEntity::damage() {
 void ShipEntity::dealEnergyDamage(GLfloat baseDamage, GLfloat range,
                                   GLfloat velocityBias) {
   // this is limited to the player's scanner range
-  GLfloat maxRange = fmin(range * sqrt(baseDamage), SCANNER_MAX_RANGE);
+  GLfloat maxRange =
+      static_cast<GLfloat>(fmin(range * sqrt(baseDamage), SCANNER_MAX_RANGE));
 
   OO_LOG("missile.damage.calc", "Range: {:f} | Damage: {:f} | MaxRange: {:f}",
          range, baseDamage, maxRange);
@@ -8303,8 +8362,8 @@ void ShipEntity::dealEnergyDamage(GLfloat baseDamage, GLfloat range,
   // "fireball" explosion effect
   if (UNIVERSE != nullptr)
     UNIVERSE->addEntity(
-        oo::MadeEntity(OOExplosionCloudEntity::explosionCloudFromEntity(
-            this, range * 3.0,
+        oo::MadeEntity(oo::ExplosionCloudEntity::explosionCloudFromEntity(
+            this, static_cast<float>(range * 3.0),
             (UNIVERSE != nullptr
                  ? UNIVERSE->explosionSetting("oolite-default-ship-explosion")
                  : oo::PList()))));
@@ -8313,7 +8372,7 @@ void ShipEntity::dealEnergyDamage(GLfloat baseDamage, GLfloat range,
 // dealEnergyDamage preferred
 // Exposed to AI
 void ShipEntity::dealEnergyDamageWithinDesiredRange() {
-  OOStandardsDeprecated(
+  oo::StandardsDeprecated(
       std::format("dealEnergyDamageWithinDesiredRange is deprecated for {}",
                   oo::EntityDescription(this)));
   // not over scannerRange
@@ -8330,9 +8389,8 @@ void ShipEntity::dealEnergyDamageWithinDesiredRange() {
       Entity* e2 = targets[i].get();  // the snapshot keeps its object
       Vector p2 = vectorTo(e2);
       double ecr = e2->collisionRadius();
-      double d =
-          (magnitude(p2) - ecr) * 2.6;  // 2.6 is a correction constant to stay
-                                        // in limits of the old code.
+      // 2.6 is a correction constant to stay in limits of the old code.
+      double d = (magnitude(p2) - ecr) * 2.6;
       double damage =
           (d > 0) ? weapon_damage * desired_range / (d * d) : weapon_damage;
       e2->takeEnergyDamage(damage, this, oo::LiveOwner(this),
@@ -8359,7 +8417,8 @@ void ShipEntity::dealMomentumWithinDesiredRange(double amount) {
           d2 = 0.1;
         }
         double moment = amount * desired_range / d2;
-        if (e2 != nullptr) e2->addImpactMoment(vector_normal(p2), moment);
+        if (e2 != nullptr)
+          e2->addImpactMoment(vector_normal(p2), static_cast<GLfloat>(moment));
       }
     }
   }
@@ -8374,7 +8433,7 @@ void ShipEntity::setHulk(bool isNowHulk) {
 }
 
 void ShipEntity::noteTakingDamage(double amount, Entity* entity,
-                                  OOShipDamageType type) {
+                                  oo::ShipDamageType type) {
   if (amount < 0 ||
       (amount == 0 &&
        (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr
@@ -8396,24 +8455,24 @@ void ShipEntity::noteTakingDamage(double amount, Entity* entity,
     //		ShipEntity* attacker = (ShipEntity *)entity;
     if (hasHostileTarget() && accuracy >= COMBAT_AI_IS_SMART &&
         (randf() * 10.0 < accuracy || desired_speed < 0.5 * maxFlightSpeed) &&
-        behaviour != OOBehaviour::kEvasiveAction &&
-        behaviour != OOBehaviour::kFleeEvasiveAction &&
-        behaviour != OOBehaviour::kScriptedAttackAi) {
-      if (behaviour == OOBehaviour::kFleeTarget) {
+        behaviour != oo::Behaviour::kEvasiveAction &&
+        behaviour != oo::Behaviour::kFleeEvasiveAction &&
+        behaviour != oo::Behaviour::kScriptedAttackAi) {
+      if (behaviour == oo::Behaviour::kFleeTarget) {
         // jink should be sufficient to avoid being hit most of the time
         // if not, this will make a sharp turn and then select a new jink
         // position
-        behaviour = OOBehaviour::kFleeEvasiveAction;
+        behaviour = oo::Behaviour::kFleeEvasiveAction;
       } else {
-        behaviour = OOBehaviour::kEvasiveAction;
+        behaviour = oo::Behaviour::kEvasiveAction;
       }
       frustration = 0.0;
     }
   }
 }
 
-void ShipEntity::noteKilledBy(Entity* whom, OOShipDamageType type) {
-  if (status() == OOEntityStatus::kDead) return;
+void ShipEntity::noteKilledBy(Entity* whom, oo::ShipDamageType type) {
+  if (status() == oo::EntityStatus::kDead) return;
 
   if (PLAYER != nullptr) PLAYER->setScriptTarget(this);
 
@@ -8421,8 +8480,8 @@ void ShipEntity::noteKilledBy(Entity* whom, OOShipDamageType type) {
 
   OOJSVal whomVal = OOJSEntityJSValue(whom, context);
   OOJSVal typeVal = OOJSValueFromShipDamageType(context, type);
-  OOEntityStatus originalStatus = status();
-  setStatus(OOEntityStatus::kDead);
+  oo::EntityStatus originalStatus = status();
+  setStatus(oo::EntityStatus::kDead);
 
   ShipScriptEvent(context, this, "shipDied", whomVal,
                   typeVal);  // Frees whomVal and typeVal.
@@ -8440,7 +8499,7 @@ void ShipEntity::noteKilledBy(Entity* whom, OOShipDamageType type) {
 // Destruction, rescaling, cargo debris, explosions, energy blast. Members of
 // the C++ ship.
 
-void ShipEntity::getDestroyedBy(Entity* whom, OOShipDamageType type) {
+void ShipEntity::getDestroyedBy(Entity* whom, oo::ShipDamageType type) {
   noteKilledBy(whom, type);
   abortDocking();
   becomeExplosion();
@@ -8450,18 +8509,18 @@ void ShipEntity::rescaleBy(GLfloat factor) { rescaleBy(factor, true); }
 
 void ShipEntity::rescaleBy(GLfloat factor, bool writeToCache) {
   _scaleFactor *= factor;
-  std::shared_ptr<::OOMesh> mesh;
+  std::shared_ptr<::oo::Mesh> mesh;
 
   const oo::PList& shipDict = shipinfoDictionary;
   const std::optional<std::string> modelName = StringForKey(shipDict, "model");
   if (modelName.has_value()) {
-    mesh = ::OOMesh::meshWithName(
+    mesh = ::oo::Mesh::meshWithName(
         *modelName,
         std::format("{}-{:.3f}", _shipKey.value_or("(null)"),
                     _scaleFactor),  // %@ printed nil as (null)
         DictionaryForKey(shipDict, "materials"),
         DictionaryForKey(shipDict, "shaders"),
-        shipDict.get<bool>("smooth", false), OODefaultShipShaderMacros(),
+        shipDict.get<bool>("smooth", false), oo::DefaultShipShaderMacros(),
         this,  // the C++ ship
         factor, writeToCache);
 
@@ -8470,8 +8529,8 @@ void ShipEntity::rescaleBy(GLfloat factor, bool writeToCache) {
   }
 
   // rescale subentities
-  const std::vector<oo::EntityHold> subs =
-      subEntities;  // a snapshot, as -subEntities copied
+  // a snapshot, as -subEntities copied
+  const std::vector<oo::EntityHold> subs = subEntities;
   for (const auto& sub : subs) {
     Entity* se = sub.get();
     if (se == nullptr) continue;  // every message went to nil
@@ -8503,12 +8562,12 @@ void ShipEntity::releaseCargoPodsDebris() {
   std::size_t n_jetsam = jetsam.size();
 
   for (i = 0; i < n_jetsam; i++) {
-    if (Ranrot() % 100 < cargo_chance)  //  chance of any given piece of cargo
-                                        //  surviving decompression
-    {
+    if (Ranrot() % 100 < cargo_chance) {
+      //  chance of any given piece of cargo
+      //  surviving decompression
       // a higher chance of getting at least a couple of bits of cargo out
       if (cargo_chance > 10) {
-        if (EXPECT_NOT(getIsPlayer())) {
+        if (getIsPlayer()) [[unlikely]] {
           cargo_chance -= 20;
         } else {
           cargo_chance -= 30;
@@ -8522,7 +8581,7 @@ void ShipEntity::releaseCargoPodsDebris() {
        * duplicated - sometimes not very cleanly - all over the
        * place. Unify to a single function - CIM */
       HPVector rpos = xposition;
-      Vector rrand = OORandomPositionInBoundingBox(boundingBox);
+      Vector rrand = oo::RandomPositionInBoundingBox(boundingBox);
       rpos.x += rrand.x;
       rpos.y += rrand.y;
       rpos.z += rrand.z;
@@ -8530,9 +8589,12 @@ void ShipEntity::releaseCargoPodsDebris() {
       rpos.y += (ranrot_rand() % 7) - 3;
       rpos.z += (ranrot_rand() % 7) - 3;
       if (container != nullptr) container->setPosition(rpos);
-      v.x = 0.1 * ((ranrot_rand() % speed_low) - speed_low / 2);
-      v.y = 0.1 * ((ranrot_rand() % speed_low) - speed_low / 2);
-      v.z = 0.1 * ((ranrot_rand() % speed_low) - speed_low / 2);
+      v.x = static_cast<oo::Scalar>(
+          0.1 * ((ranrot_rand() % speed_low) - speed_low / 2));
+      v.y = static_cast<oo::Scalar>(
+          0.1 * ((ranrot_rand() % speed_low) - speed_low / 2));
+      v.z = static_cast<oo::Scalar>(
+          0.1 * ((ranrot_rand() % speed_low) - speed_low / 2));
       if (container != nullptr)
         container->setVelocity(vector_add(v, getVelocity()));
       quaternion_set_random(&q);
@@ -8540,29 +8602,30 @@ void ShipEntity::releaseCargoPodsDebris() {
 
       if (container != nullptr)
         container->setTemperature(randomEjectaTemperature());
-      if (container != nullptr) container->setScanClass(OOScanClass::kCargo);
+      if (container != nullptr) container->setScanClass(oo::ScanClass::kCargo);
       if (UNIVERSE != nullptr)
-        UNIVERSE->addEntity(
-            container);  // OOEntityStatus::kInFlight, AI state GLOBAL
+        // OOEntityStatus::kInFlight, AI state GLOBAL
+        UNIVERSE->addEntity(container);
 
       ::AI* containerAI = (container != nullptr ? container->getAI()
                                                 : static_cast<::AI*>(nullptr));
       if ((containerAI != nullptr ? containerAI->hasSuspendedStateMachines()
-                                  : false))  // check if new or recycled cargo.
-      {
+                                  : false)) {
+        // check if new or recycled cargo.
         if (containerAI != nullptr)
           containerAI->exitStateMachineWithMessage(std::nullopt);
         if (container != nullptr)
-          container->setThrust((container != nullptr
-                                    ? container->maxThrust()
-                                    : 0.0f));  // restore old value. Was set to
-                                               // zero on previous scooping.
+          container->setThrust(
+              (container != nullptr
+                   ? container->maxThrust()
+                   // restore old value. Was set to zero on previous scooping.
+                   : 0.0f));
         if (container != nullptr) container->setOwner(container);
       }
     }
     if (limit <= 0) {
-      break;  // even really big ships won't have too much cargo survive an
-              // explosion
+      // even really big ships won't have too much cargo survive an explosion
+      break;
     }
   }
 }
@@ -8598,23 +8661,22 @@ void ShipEntity::becomeExplosion() {
   GLfloat n_alloys = sqrtf(sqrtf(mass / 6000.0f));
   std::size_t numAlloys = 0;
   bool canReleaseSubWreckage =
-      isWreckage &&
-      ((UNIVERSE != nullptr ? UNIVERSE->getDetailLevel()
-                            : OOGraphicsDetail{}) >= OOGraphicsDetail::kExtras);
+      isWreckage && ((UNIVERSE != nullptr ? UNIVERSE->getDetailLevel()
+                                          : oo::GraphicsDetail{}) >=
+                     oo::GraphicsDetail::kExtras);
 
-  if (status() == OOEntityStatus::kDead) {
+  if (status() == oo::EntityStatus::kDead) {
     if (UNIVERSE != nullptr) UNIVERSE->removeEntity(this);
     return;
   }
-  setStatus(OOEntityStatus::kDead);
+  setStatus(oo::EntityStatus::kDead);
 
-  const oo::Finally removeDead([this]  // was @finally
-                               {
-                                 if (this != PLAYER) {
-                                   if (UNIVERSE != nullptr)
-                                     UNIVERSE->removeEntity(this);
-                                 }
-                               });
+  const oo::Finally removeDead([this] {
+    // was @finally
+    if (this != PLAYER) {
+      if (UNIVERSE != nullptr) UNIVERSE->removeEntity(this);
+    }
+  });
   {
     if (isThargoid() && roleSet != nullptr &&
         roleSet->hasRole("thargoid-mothership"))
@@ -8625,11 +8687,11 @@ void ShipEntity::becomeExplosion() {
          HPdistance2(getPosition(),
                      (PLAYER != nullptr ? PLAYER->getPosition() : HPVector{})) <
              SCANNER_MAX_RANGE2)) {
-      if (!isWreckage && mass > 500000.0f && randf() < 0.25f)  // big!
-      {
+      if (!isWreckage && mass > 500000.0f && randf() < 0.25f) {
+        // big!
         // draw an expanding ring
-        std::shared_ptr<OORingEffectEntity> ring =
-            OORingEffectEntity::ringFromEntity(this);
+        std::shared_ptr<oo::RingEffectEntity> ring =
+            oo::RingEffectEntity::ringFromEntity(this);
         if (ring != nullptr)
           ring->setVelocity(vector_multiply_scalar(getVelocity(), 0.25f));
         if (UNIVERSE != nullptr) UNIVERSE->addEntity(oo::MadeEntity(ring));
@@ -8650,15 +8712,15 @@ void ShipEntity::becomeExplosion() {
           // 1. fast sparks
           if (UNIVERSE != nullptr)
             UNIVERSE->addEntity(oo::MadeEntity(
-                OOSmallFragmentBurstEntity::fragmentBurstFromEntity(this)));
+                oo::SmallFragmentBurstEntity::fragmentBurstFromEntity(this)));
           // 2. slow clouds
           if (UNIVERSE != nullptr)
             UNIVERSE->addEntity(oo::MadeEntity(
-                OOBigFragmentBurstEntity::fragmentBurstFromEntity(this)));
+                oo::BigFragmentBurstEntity::fragmentBurstFromEntity(this)));
           // 3. flash
           if (UNIVERSE != nullptr)
             UNIVERSE->addEntity(oo::MadeEntity(
-                ::OOFlashEffectEntity::explosionFlashFromEntity(this)));
+                ::oo::FlashEffectEntity::explosionFlashFromEntity(this)));
           /* This mode used to be the default for
            * cargo/munitions but this now must be explicitly
            * specified. */
@@ -8666,7 +8728,7 @@ void ShipEntity::becomeExplosion() {
           if (explosionType.isNull()) {
             if (UNIVERSE != nullptr)
               UNIVERSE->addEntity(oo::MadeEntity(
-                  OOExplosionCloudEntity::explosionCloudFromEntity(
+                  oo::ExplosionCloudEntity::explosionCloudFromEntity(
                       this, (UNIVERSE != nullptr
                                  ? UNIVERSE->explosionSetting(
                                        "oolite-default-ship-explosion")
@@ -8674,12 +8736,13 @@ void ShipEntity::becomeExplosion() {
             // 3. flash
             if (UNIVERSE != nullptr)
               UNIVERSE->addEntity(oo::MadeEntity(
-                  ::OOFlashEffectEntity::explosionFlashFromEntity(this)));
+                  ::oo::FlashEffectEntity::explosionFlashFromEntity(this)));
           }
-          for (std::size_t i = 0; i < explosionType.count(); i++) {
-            // The string reader at index i: a string, or a number's text, else
-            // none.
-            const oo::PList* entry = explosionType.at(i);
+          for (std::size_t entryIndex = 0; entryIndex < explosionType.count();
+               entryIndex++) {
+            // The string reader at index entryIndex: a string, or a number's
+            // text, else none.
+            const oo::PList* entry = explosionType.at(entryIndex);
             if (entry != nullptr && (entry->isString() || entry->isNumber())) {
               const std::string explosionKey =
                   oo::PListGet<std::string>::from(entry, std::string());
@@ -8687,20 +8750,21 @@ void ShipEntity::becomeExplosion() {
               if (explosionKey == "oolite-builtin-flash") {
                 if (UNIVERSE != nullptr)
                   UNIVERSE->addEntity(oo::MadeEntity(
-                      ::OOFlashEffectEntity::explosionFlashFromEntity(this)));
+                      ::oo::FlashEffectEntity::explosionFlashFromEntity(this)));
               } else if (explosionKey == "oolite-builtin-slowcloud") {
                 if (UNIVERSE != nullptr)
                   UNIVERSE->addEntity(oo::MadeEntity(
-                      OOBigFragmentBurstEntity::fragmentBurstFromEntity(this)));
+                      oo::BigFragmentBurstEntity::fragmentBurstFromEntity(
+                          this)));
               } else if (explosionKey == "oolite-builtin-fastspark") {
                 if (UNIVERSE != nullptr)
                   UNIVERSE->addEntity(oo::MadeEntity(
-                      OOSmallFragmentBurstEntity::fragmentBurstFromEntity(
+                      oo::SmallFragmentBurstEntity::fragmentBurstFromEntity(
                           this)));
               } else {
                 if (UNIVERSE != nullptr)
                   UNIVERSE->addEntity(oo::MadeEntity(
-                      OOExplosionCloudEntity::explosionCloudFromEntity(
+                      oo::ExplosionCloudEntity::explosionCloudFromEntity(
                           this, (UNIVERSE != nullptr
                                      ? UNIVERSE->explosionSetting(explosionKey)
                                      : oo::PList()))));
@@ -8742,8 +8806,9 @@ void ShipEntity::becomeExplosion() {
               if (rock) {
                 float r_speed =
                     (rock != nullptr ? rock->getMaxFlightSpeed() : 0.0f) > 0
-                        ? 2.0 * (rock != nullptr ? rock->getMaxFlightSpeed()
-                                                 : 0.0f)
+                        ? static_cast<float>(
+                              2.0 * (rock != nullptr ? rock->getMaxFlightSpeed()
+                                                     : 0.0f))
                         : defaultSpeed;
                 float cr = (collision_radius < rock->collision_radius)
                                ? collision_radius
@@ -8764,9 +8829,10 @@ void ShipEntity::becomeExplosion() {
                 if (rock != nullptr)
                   rock->setTemperature(randomEjectaTemperature());
                 if (isBoulder()) {
-                  if (rock != nullptr) rock->setScanClass(OOScanClass::kCargo);
                   if (rock != nullptr)
-                    rock->setBounty(0, OOLegalStatusReason::kSetup);
+                    rock->setScanClass(oo::ScanClass::kCargo);
+                  if (rock != nullptr)
+                    rock->setBounty(0, oo::LegalStatusReason::kSetup);
                   // only make the rock have minerals if something isn't already
                   // defined for the rock
                   if (!StringForKey(
@@ -8776,13 +8842,12 @@ void ShipEntity::becomeExplosion() {
                            .has_value())
                     if (rock != nullptr) rock->setCommodity("minerals", 1);
                 } else {
-                  if (rock != nullptr) rock->setScanClass(OOScanClass::kRock);
+                  if (rock != nullptr) rock->setScanClass(oo::ScanClass::kRock);
                   if (rock != nullptr) rock->setIsBoulder(true);
                 }
                 if (UNIVERSE != nullptr)
-                  UNIVERSE->addEntity(
-                      rock.get());  // OOEntityStatus::kInFlight,
-                                    // AI state GLOBAL
+                  // OOEntityStatus::kInFlight, AI state GLOBAL
+                  UNIVERSE->addEntity(rock.get());
                 rock.reset();
               }
             }
@@ -8792,7 +8857,8 @@ void ShipEntity::becomeExplosion() {
 
         // throw out burning chunks of wreckage
         //
-        if ((n_alloys && canFragment) || canReleaseSubWreckage) {
+        if ((static_cast<bool>(n_alloys) && canFragment) ||
+            canReleaseSubWreckage) {
           std::size_t n_wreckage = 0;
 
           if (UNIVERSE->n_entities <
@@ -8804,8 +8870,9 @@ void ShipEntity::becomeExplosion() {
               // must be sub-wreckage here
               n_wreckage = (mass > 600.0 && randf() < 0.2) ? 2 : 0;
             } else {
-              n_wreckage = (n_alloys < maxWrecks)
-                               ? floorf(randf() * (n_alloys + 2))
+              n_wreckage = (n_alloys < static_cast<GLfloat>(maxWrecks))
+                               ? static_cast<std::size_t>(
+                                     floorf(randf() * (n_alloys + 2)))
                                : maxWrecks;
             }
           }
@@ -8814,7 +8881,8 @@ void ShipEntity::becomeExplosion() {
             Vector r1 = (octree ? octree->randomPoint() : kZeroVector);
             Vector dir = quaternion_rotate_vector(normalOrientation(), r1);
             HPVector rpos = HPvector_add(vectorToHPVector(dir), xposition);
-            GLfloat lifetime = 750.0 * randf() + 250.0 * i + 100.0;
+            GLfloat lifetime = static_cast<GLfloat>(
+                750.0 * randf() + 250.0 * static_cast<double>(i) + 100.0);
             ::ShipEntity* wreck =
                 (UNIVERSE != nullptr
                      ? UNIVERSE->addWreckageFrom(this, "wreckage", rpos, 1.0,
@@ -8835,15 +8903,14 @@ void ShipEntity::becomeExplosion() {
 
       if (!canFragment) {
         n_alloys = 0.0;
-      }
-      // If UNIVERSE is almost full, don't create more than 1 piece of scrap
-      // metal.
-      else if (!add_debris) {
+      } else if (!add_debris) {
+        // If UNIVERSE is almost full, don't create more than 1 piece of scrap
+        // metal.
         n_alloys = (n_alloys > 1.0) ? 1.0 : 0.0;
       }
 
       // now convert to uint
-      numAlloys = floorf(n_alloys);
+      numAlloys = static_cast<std::size_t>(floorf(n_alloys));
 
       // Throw out scrap metal
       //
@@ -8853,7 +8920,7 @@ void ShipEntity::becomeExplosion() {
                                  : nullptr);  // retain count = 1
         if (plate) {
           HPVector rpos = xposition;
-          Vector rrand = OORandomPositionInBoundingBox(boundingBox);
+          Vector rrand = oo::RandomPositionInBoundingBox(boundingBox);
           rpos.x += rrand.x;
           rpos.y += rrand.y;
           rpos.z += rrand.z;
@@ -8861,9 +8928,12 @@ void ShipEntity::becomeExplosion() {
           rpos.y += (ranrot_rand() % 7) - 3;
           rpos.z += (ranrot_rand() % 7) - 3;
           if (plate != nullptr) plate->setPosition(rpos);
-          v.x = 0.1 * ((ranrot_rand() % speed_low) - speed_low / 2);
-          v.y = 0.1 * ((ranrot_rand() % speed_low) - speed_low / 2);
-          v.z = 0.1 * ((ranrot_rand() % speed_low) - speed_low / 2);
+          v.x = static_cast<oo::Scalar>(
+              0.1 * ((ranrot_rand() % speed_low) - speed_low / 2));
+          v.y = static_cast<oo::Scalar>(
+              0.1 * ((ranrot_rand() % speed_low) - speed_low / 2));
+          v.z = static_cast<oo::Scalar>(
+              0.1 * ((ranrot_rand() % speed_low) - speed_low / 2));
           if (plate != nullptr)
             plate->setVelocity(vector_add(v, getVelocity()));
           quaternion_set_random(&q);
@@ -8871,11 +8941,11 @@ void ShipEntity::becomeExplosion() {
 
           if (plate != nullptr)
             plate->setTemperature(randomEjectaTemperature());
-          if (plate != nullptr) plate->setScanClass(OOScanClass::kCargo);
+          if (plate != nullptr) plate->setScanClass(oo::ScanClass::kCargo);
           if (plate != nullptr) plate->setCommodity("alloys", 1);
           if (UNIVERSE != nullptr)
-            UNIVERSE->addEntity(
-                plate.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
+            // OOEntityStatus::kInFlight, AI state GLOBAL
+            UNIVERSE->addEntity(plate.get());
 
           plate.reset();
         }
@@ -8896,9 +8966,9 @@ void ShipEntity::becomeExplosion() {
       dealMomentumWithinDesiredRange(0.125f * mass);
     }
 
-    if (this != PLAYER)  // was if !isPlayer - but I think this may cause ghosts
-                         // (Who's "I"? -- Ahruman)
-    {
+    if (this != PLAYER) {
+      // was if !isPlayer - but I think this may cause ghosts
+      // (Who's "I"? -- Ahruman)
       if (isPlayer) {
 #ifndef NDEBUG
         OO_LOG("becomeExplosion.suspectedGhost.confirm", "{}",
@@ -8914,9 +8984,9 @@ void ShipEntity::becomeExplosion() {
 void ShipEntity::becomeEnergyBlast() {
   if (UNIVERSE != nullptr)
     UNIVERSE->addEntity(
-        oo::MadeEntity(OOQuiriumCascadeEntity::quiriumCascadeFromShip(this)));
+        oo::MadeEntity(oo::QuiriumCascadeEntity::quiriumCascadeFromShip(this)));
   broadcastEnergyBlastImminent();
-  noteKilledBy(nullptr, OOShipDamageType::kCascadeWeapon);
+  noteKilledBy(nullptr, oo::ShipDamageType::kCascadeWeapon);
   if (UNIVERSE != nullptr) UNIVERSE->removeEntity(this);
 }
 
@@ -8944,7 +9014,7 @@ void ShipEntity::broadcastEnergyBlastImminent() {
   }
 }
 
-void ShipEntity::removeExhaust(OOExhaustPlumeEntity* exhaust) {
+void ShipEntity::removeExhaust(oo::ExhaustPlumeEntity* exhaust) {
   oo::EraseHold(subEntities, exhaust);
   if (exhaust != nullptr)
     exhaust->setOwner(nullptr);  // [exhaustObject setOwner:nil]
@@ -8953,7 +9023,7 @@ void ShipEntity::removeExhaust(OOExhaustPlumeEntity* exhaust) {
 // Subentity death, alignment offsets, large explosion, laser heat, personality,
 // scanner, remembered ships. Members of the C++ ship.
 
-void ShipEntity::removeFlasher(OOFlasherEntity* flasher) {
+void ShipEntity::removeFlasher(oo::FlasherEntity* flasher) {
   oo::EraseHold(subEntities, flasher);
   if (flasher != nullptr)
     flasher->setOwner(nullptr);  // [flasherObject setOwner:nil]
@@ -8996,7 +9066,8 @@ Vector ShipEntity::positionOffsetForAlignment(const std::string& align) {
   switch (padAlign[0]) {
     case static_cast<uint16_t>('c'):
     case static_cast<uint16_t>('C'):
-      result.x = 0.5 * (boundingBox.min.x + boundingBox.max.x);
+      result.x = static_cast<oo::Scalar>(
+          0.5 * (boundingBox.min.x + boundingBox.max.x));
       break;
     case static_cast<uint16_t>('M'):
       result.x = boundingBox.max.x;
@@ -9008,7 +9079,8 @@ Vector ShipEntity::positionOffsetForAlignment(const std::string& align) {
   switch (padAlign[1]) {
     case static_cast<uint16_t>('c'):
     case static_cast<uint16_t>('C'):
-      result.y = 0.5 * (boundingBox.min.y + boundingBox.max.y);
+      result.y = static_cast<oo::Scalar>(
+          0.5 * (boundingBox.min.y + boundingBox.max.y));
       break;
     case static_cast<uint16_t>('M'):
       result.y = boundingBox.max.y;
@@ -9020,7 +9092,8 @@ Vector ShipEntity::positionOffsetForAlignment(const std::string& align) {
   switch (padAlign[2]) {
     case static_cast<uint16_t>('c'):
     case static_cast<uint16_t>('C'):
-      result.z = 0.5 * (boundingBox.min.z + boundingBox.max.z);
+      result.z = static_cast<oo::Scalar>(
+          0.5 * (boundingBox.min.z + boundingBox.max.z));
       break;
     case static_cast<uint16_t>('M'):
       result.z = boundingBox.max.z;
@@ -9033,32 +9106,31 @@ Vector ShipEntity::positionOffsetForAlignment(const std::string& align) {
 }
 
 void ShipEntity::becomeLargeExplosion(double factor) {
-  if (status() == OOEntityStatus::kDead) return;
-  setStatus(OOEntityStatus::kDead);
+  if (status() == oo::EntityStatus::kDead) return;
+  setStatus(oo::EntityStatus::kDead);
 
-  const oo::Finally removeDead([this]  // was @finally
-                               {
-                                 if (!isPlayer) {
-                                   if (UNIVERSE != nullptr)
-                                     UNIVERSE->removeEntity(this);
-                                 }
-                               });
+  const oo::Finally removeDead([this] {
+    // was @finally
+    if (!isPlayer) {
+      if (UNIVERSE != nullptr) UNIVERSE->removeEntity(this);
+    }
+  });
   {
     // two parts to the explosion:
     // 1. fast sparks
-    float how_many = factor;
+    float how_many = static_cast<float>(factor);
     while (how_many > 0.5f) {
       if (UNIVERSE != nullptr)
         UNIVERSE->addEntity(oo::MadeEntity(
-            OOSmallFragmentBurstEntity::fragmentBurstFromEntity(this)));
+            oo::SmallFragmentBurstEntity::fragmentBurstFromEntity(this)));
       how_many -= 1.0f;
     }
     // 2. slow clouds
-    how_many = factor;
+    how_many = static_cast<float>(factor);
     while (how_many > 0.5f) {
       if (UNIVERSE != nullptr)
         UNIVERSE->addEntity(oo::MadeEntity(
-            OOBigFragmentBurstEntity::fragmentBurstFromEntity(this)));
+            oo::BigFragmentBurstEntity::fragmentBurstFromEntity(this)));
       how_many -= 1.0f;
     }
 
@@ -9074,39 +9146,39 @@ void ShipEntity::becomeLargeExplosion(double factor) {
 }
 
 void ShipEntity::collectBountyFor(::ShipEntity* other) {
-  if ((other != nullptr ? other->isPolice()
-                        : false))  // oops, we shot a copper!
-  {
-    markAsOffender(64, OOLegalStatusReason::kAttackedPolice);
+  if ((other != nullptr ? other->isPolice() : false)) {
+    // oops, we shot a copper!
+    markAsOffender(64, oo::LegalStatusReason::kAttackedPolice);
   }
 }
 
-OOComparisonResult ShipEntity::compareBeaconCodeWith(Entity* other) {
-  return static_cast<OOComparisonResult>(oo::str::caseInsensitiveCompare(
+oo::ComparisonResult ShipEntity::compareBeaconCodeWith(Entity* other) {
+  return static_cast<oo::ComparisonResult>(oo::str::caseInsensitiveCompare(
       beaconCode().value_or(""),
       oo::BeaconCode(other).value_or("")));  // the other's -beaconCode
 }
 
 // for shaders, equivalent to 1.76's NPC laserHeatLevel
 GLfloat ShipEntity::weaponRecoveryTime() {
-  float result = (weapon_recharge_rate - shotTime()) / weapon_recharge_rate;
-  return OOClamp_0_1_f(result);
+  float result = static_cast<float>((weapon_recharge_rate - shotTime()) /
+                                    weapon_recharge_rate);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat ShipEntity::laserHeatLevel() {
   GLfloat result = weapon_temp / NPC_MAX_WEAPON_TEMP;
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat ShipEntity::laserHeatLevelAft() {
   GLfloat result = aft_weapon_temp / NPC_MAX_WEAPON_TEMP;
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat ShipEntity::laserHeatLevelForward() {
   GLfloat result = forward_weapon_temp / NPC_MAX_WEAPON_TEMP;
   if (isWeaponNone(forward_weapon_type)) {  // must check subents
-    OOWeaponType forward_weapon_real_type = nullptr;
+    oo::WeaponType forward_weapon_real_type = nullptr;
     for (const auto& sub : shipSubEntities()) {
       if (!isWeaponNone(forward_weapon_real_type)) break;
       ::ShipEntity* se = oo::ToShip(sub.get());
@@ -9116,23 +9188,23 @@ GLfloat ShipEntity::laserHeatLevelForward() {
       }
     }
   }
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat ShipEntity::laserHeatLevelPort() {
   GLfloat result = port_weapon_temp / NPC_MAX_WEAPON_TEMP;
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat ShipEntity::laserHeatLevelStarboard() {
   GLfloat result = starboard_weapon_temp / NPC_MAX_WEAPON_TEMP;
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat ShipEntity::hullHeatLevel() {
   GLfloat result = static_cast<GLfloat>(ship_temperature) /
                    static_cast<GLfloat>(SHIP_MAX_CABIN_TEMP);
-  return OOClamp_0_1_f(result);
+  return oo::Clamp_0_1_f(result);
 }
 
 GLfloat ShipEntity::entityPersonality() {
@@ -9148,7 +9220,7 @@ uint32_t ShipEntity::randomSeedForShaders() {
 void ShipEntity::setEntityPersonalityInt(uint16_t value) {
   if (value <= ENTITY_PERSONALITY_MAX) {
     entity_personality = value;
-    if (::OOMesh* mesh = this->mesh()) mesh->rebindMaterials();
+    if (::oo::Mesh* mesh = this->mesh()) mesh->rebindMaterials();
   }
 }
 
@@ -9158,8 +9230,8 @@ void ShipEntity::setSuppressExplosion(bool suppress) {
 
 void ShipEntity::resetExhaustPlumes() {
   for (const auto& exEnt : exhausts()) {
-    if (OOExhaustPlumeEntity* exhaust =
-            dynamic_cast<OOExhaustPlumeEntity*>(exEnt.get()))
+    if (oo::ExhaustPlumeEntity* exhaust =
+            dynamic_cast<oo::ExhaustPlumeEntity*>(exEnt.get()))
       exhaust->resetPlume();
   }
 }
@@ -9186,7 +9258,7 @@ void ShipEntity::checkScanner() {
                                       : false) &&
         isValidTarget(scan)) {
       distance2_scanned_ships[n_scanned_ships] =
-          HPdistance2(position, scan->position);
+          static_cast<GLfloat>(HPdistance2(position, scan->position));
       if (distance2_scanned_ships[n_scanned_ships] < scannerRange2)
         scanned_ships[n_scanned_ships++] = oo::ToShip(scan);
     }
@@ -9204,7 +9276,7 @@ void ShipEntity::checkScanner() {
                                       : false) &&
         isValidTarget(scan)) {
       distance2_scanned_ships[n_scanned_ships] =
-          HPdistance2(position, scan->position);
+          static_cast<GLfloat>(HPdistance2(position, scan->position));
       if (distance2_scanned_ships[n_scanned_ships] < scannerRange2)
         scanned_ships[n_scanned_ships++] = oo::ToShip(scan);
     }
@@ -9222,9 +9294,9 @@ void ShipEntity::checkScannerIgnoringUnpowered() {
   //
   GLfloat scannerRange2 = scannerRange * scannerRange;
   scan = z_previous;
-  while ((scan) &&
-         ((scan->isShip == false) || (scan->scanClass == OOScanClass::kRock) ||
-          (scan->scanClass == OOScanClass::kCargo))) {
+  while ((scan) && ((scan->isShip == false) ||
+                    (scan->scanClass == oo::ScanClass::kRock) ||
+                    (scan->scanClass == oo::ScanClass::kCargo))) {
     scan = scan->z_previous;  // skip non-ships
   }
   while ((scan) && (scan->position.z > position.z - scannerRange) &&
@@ -9233,22 +9305,22 @@ void ShipEntity::checkScannerIgnoringUnpowered() {
         !(oo::ToShip(scan) != nullptr ? oo::ToShip(scan)->isCloaked()
                                       : false)) {
       distance2_scanned_ships[n_scanned_ships] =
-          HPdistance2(position, scan->position);
+          static_cast<GLfloat>(HPdistance2(position, scan->position));
       if (distance2_scanned_ships[n_scanned_ships] < scannerRange2)
         scanned_ships[n_scanned_ships++] = oo::ToShip(scan);
     }
     scan = scan->z_previous;
     while ((scan) && ((scan->isShip == false) ||
-                      (scan->scanClass == OOScanClass::kRock) ||
-                      (scan->scanClass == OOScanClass::kCargo))) {
+                      (scan->scanClass == oo::ScanClass::kRock) ||
+                      (scan->scanClass == oo::ScanClass::kCargo))) {
       scan = scan->z_previous;  // skip non-ships
     }
   }
   //
   scan = z_next;
-  while ((scan) &&
-         ((scan->isShip == false) || (scan->scanClass == OOScanClass::kRock) ||
-          (scan->scanClass == OOScanClass::kCargo))) {
+  while ((scan) && ((scan->isShip == false) ||
+                    (scan->scanClass == oo::ScanClass::kRock) ||
+                    (scan->scanClass == oo::ScanClass::kCargo))) {
     scan = scan->z_next;  // skip non-ships
   }
 
@@ -9258,14 +9330,14 @@ void ShipEntity::checkScannerIgnoringUnpowered() {
         !(oo::ToShip(scan) != nullptr ? oo::ToShip(scan)->isCloaked()
                                       : false)) {
       distance2_scanned_ships[n_scanned_ships] =
-          HPdistance2(position, scan->position);
+          static_cast<GLfloat>(HPdistance2(position, scan->position));
       if (distance2_scanned_ships[n_scanned_ships] < scannerRange2)
         scanned_ships[n_scanned_ships++] = oo::ToShip(scan);
     }
     scan = scan->z_next;
     while ((scan) && ((scan->isShip == false) ||
-                      (scan->scanClass == OOScanClass::kRock) ||
-                      (scan->scanClass == OOScanClass::kCargo))) {
+                      (scan->scanClass == oo::ScanClass::kRock) ||
+                      (scan->scanClass == oo::ScanClass::kCargo))) {
       scan = scan->z_next;  // skip non-ships
     }
   }
@@ -9278,7 +9350,9 @@ void ShipEntity::checkScannerIgnoringUnpowered() {
   return scanned_ships;
 }
 
-int ShipEntity::numberOfScannedShips() { return n_scanned_ships; }
+int ShipEntity::numberOfScannedShips() {
+  return static_cast<int>(n_scanned_ships);
+}
 
 // The C++ entity: null, and forgotten, when its object is gone or it is no
 // valid target, as before.
@@ -9383,19 +9457,19 @@ bool ShipEntity::isValidTarget(Entity* target) {
     return false;
   }
   if (target->getIsShip()) {
-    OOEntityStatus tstatus = target->status();
-    if (tstatus == OOEntityStatus::kEnteringWitchspace ||
-        tstatus == OOEntityStatus::kInHold ||
-        tstatus == OOEntityStatus::kDocked || tstatus == OOEntityStatus::kDead)
-    // 2013-01-13, Eric: added OOEntityStatus::kDead because I keep seeing ships
-    // locked on dead ships in attack mode.
-    {
+    oo::EntityStatus tstatus = target->status();
+    if (tstatus == oo::EntityStatus::kEnteringWitchspace ||
+        tstatus == oo::EntityStatus::kInHold ||
+        tstatus == oo::EntityStatus::kDocked ||
+        tstatus == oo::EntityStatus::kDead) {
+      // 2013-01-13, Eric: added OOEntityStatus::kDead because I keep seeing
+      // ships locked on dead ships in attack mode.
       return false;
     }
     return true;
   }
   if (target->getIsWormhole() &&
-      target->getScanClass() != OOScanClass::kNoDraw) {
+      target->getScanClass() != oo::ScanClass::kNoDraw) {
     return true;
   }
   return false;
@@ -9473,7 +9547,7 @@ Entity* ShipEntity::primaryTarget() {
       !isValidTarget(result)) {
     _primaryTarget.reset();
     return nullptr;
-  } else if (EXPECT_NOT(result == this)) {
+  } else if (result == this) [[unlikely]] {
     /*	Added in response to a crash report showing recursion in
             [PlayerEntity hasHostileTarget].
             -- Ahruman 2009-12-17
@@ -9487,7 +9561,7 @@ Entity* ShipEntity::primaryTarget() {
 // noteTargetLost - without invalidating the target first
 Entity* ShipEntity::primaryTargetWithoutValidityCheck() {
   Entity* result = oo::LiveEntity(_primaryTarget);
-  if (EXPECT_NOT(result == this)) {
+  if (result == this) [[unlikely]] {
     // just in case
     _primaryTarget.reset();
     return nullptr;
@@ -9497,10 +9571,10 @@ Entity* ShipEntity::primaryTargetWithoutValidityCheck() {
 
 bool ShipEntity::isFriendlyTo(::ShipEntity* otherShip) {
   bool isFriendly = false;
-  ::OOShipGroup* myGroup = group();
-  ::OOShipGroup* otherGroup =
+  ::oo::ShipGroup* myGroup = group();
+  ::oo::ShipGroup* otherGroup =
       (otherShip != nullptr ? otherShip->group()
-                            : static_cast<OOShipGroup*>(nullptr));
+                            : static_cast<oo::ShipGroup*>(nullptr));
 
   if ((otherShip == this) ||
       (isPolice() && (otherShip != nullptr ? otherShip->isPolice() : false)) ||
@@ -9509,9 +9583,9 @@ bool ShipEntity::isFriendlyTo(::ShipEntity* otherShip) {
       (myGroup != nullptr && otherGroup != nullptr &&
        (myGroup == otherGroup ||
         (otherGroup != nullptr ? otherGroup->leader() : nullptr) == this)) ||
-      (getScanClass() == OOScanClass::kMilitary &&
-       (otherShip != nullptr ? otherShip->getScanClass() : OOScanClass{}) ==
-           OOScanClass::kMilitary)) {
+      (getScanClass() == oo::ScanClass::kMilitary &&
+       (otherShip != nullptr ? otherShip->getScanClass() : oo::ScanClass{}) ==
+           oo::ScanClass::kMilitary)) {
     isFriendly = true;
   }
 
@@ -9556,7 +9630,7 @@ void ShipEntity::noteLostTarget() {
 }
 
 void ShipEntity::noteLostTargetAndGoIdle() {
-  behaviour = OOBehaviour::kIdle;
+  behaviour = oo::Behaviour::kIdle;
   frustration = 0.0;
   noteLostTarget();
 }
@@ -9575,9 +9649,9 @@ void ShipEntity::noteTargetDestroyed(::ShipEntity* target) {
   }
 }
 
-OOBehaviour ShipEntity::getBehaviour() { return behaviour; }
+oo::Behaviour ShipEntity::getBehaviour() { return behaviour; }
 
-void ShipEntity::setBehaviour(OOBehaviour cond) {
+void ShipEntity::setBehaviour(oo::Behaviour cond) {
   if (cond != behaviour) {
     frustration = 0.0;  // change is a GOOD thing
     behaviour = cond;
@@ -9620,12 +9694,14 @@ void ShipEntity::trackOntoTarget(double /* delta_t */, GLfloat dp) {
   vector_to_target = vectorTo(target);
   //
   GLfloat range2 = magnitude2(vector_to_target);
-  GLfloat targetRadius = 0.75 * target->collision_radius;
+  GLfloat targetRadius = static_cast<GLfloat>(0.75 * target->collision_radius);
   GLfloat max_cos = sqrt(1 - targetRadius * targetRadius / range2);
 
   if (dp > max_cos) return;  // ON TARGET!
 
-  if (vector_to_target.x || vector_to_target.y || vector_to_target.z)
+  if (static_cast<bool>(vector_to_target.x) ||
+      static_cast<bool>(vector_to_target.y) ||
+      static_cast<bool>(vector_to_target.z))
     vector_to_target = vector_normal(vector_to_target);
   else
     vector_to_target.z = 1.0;
@@ -9662,14 +9738,12 @@ double ShipEntity::ballTrackLeadingTarget(double delta_t, Entity* target) {
   // this is in absolute coordinates, so now rotate it
 
   Entity* last = nullptr;
-  Entity* father = oo::LiveEntity(
-      oo::share(parentEntity()));  // null once its object has gone, as the
-                                   // object read +0 was nil
+  // null once its object has gone, as the object read +0 was nil
+  Entity* father = oo::LiveEntity(oo::share(parentEntity()));
 
   Quaternion q = kIdentityQuaternion;
-  while ((father) && (father != last) &&
-         (father != nullptr))  // (Entity *)NO_TARGET
-  {
+  while ((father) && (father != last) && (father != nullptr)) {
+    // (Entity *)NO_TARGET
     /* Fix orientation */
     Quaternion fo = father->normalOrientation();
     fo.w = -fo.w;
@@ -9705,18 +9779,18 @@ double ShipEntity::ballTrackLeadingTarget(double delta_t, Entity* target) {
   aim_cos = dot_product(vector_to_target, my_aim);
   ref_cos = dot_product(vector_to_target, my_ref);
 
-  if (ref_cos > TURRET_MINIMUM_COS)  // target is forward of self
-  {
+  if (ref_cos > TURRET_MINIMUM_COS) {
+    // target is forward of self
     axis_to_track_by = cross_product(vector_to_target, my_aim);
   } else {
     return -2.0;  // target is out of fire arc
   }
 
   quaternion_rotate_about_axis(&orientation, axis_to_track_by,
-                               thrust * delta_t);
+                               static_cast<oo::Scalar>(thrust * delta_t));
   orientationChanged();
 
-  setStatus(OOEntityStatus::kActive);
+  setStatus(oo::EntityStatus::kActive);
 
   return aim_cos;
 }
@@ -9727,20 +9801,20 @@ void ShipEntity::setEvasiveJink(GLfloat z) {
   if (accuracy < COMBAT_AI_ISNT_AWFUL) {
     jink = kZeroVector;
   } else {
-    jink.x = (ranrot_rand() % 256) - 128.0;
-    jink.y = (ranrot_rand() % 256) - 128.0;
+    jink.x = static_cast<oo::Scalar>((ranrot_rand() % 256) - 128.0);
+    jink.y = static_cast<oo::Scalar>((ranrot_rand() % 256) - 128.0);
     jink.z = z;
 
     // make sure we don't accidentally have near-zero jink
     if (jink.x < 0.0) {
-      jink.x -= 128.0;
+      jink.x -= static_cast<oo::Scalar>(128.0);
     } else {
-      jink.x += 128.0;
+      jink.x += static_cast<oo::Scalar>(128.0);
     }
     if (jink.y < 0) {
-      jink.y -= 128.0;
+      jink.y -= static_cast<oo::Scalar>(128.0);
     } else {
-      jink.y += 128.0;
+      jink.y += static_cast<oo::Scalar>(128.0);
     }
   }
 }
@@ -9750,10 +9824,10 @@ void ShipEntity::evasiveAction(double delta_t) {
   stick_pitch = flightPitch;
 
   ::ShipEntity* target = oo::ToShip(primaryTarget());
-  if (!target)  // leave now!
-  {
-    noteLostTargetAndGoIdle();  // NOTE: was AI message: rather than
-                                // reactToMessage:
+  if (!target) {
+    // leave now!
+    // NOTE: was AI message: rather than reactToMessage:
+    noteLostTargetAndGoIdle();
     return;
   }
 
@@ -9779,16 +9853,16 @@ void ShipEntity::evasiveAction(double delta_t) {
 double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
   Entity* target = primaryTarget();
 
-  if (!target)  // leave now!
-  {
-    noteLostTargetAndGoIdle();  // NOTE: was AI message: rather than
-                                // reactToMessage:
+  if (!target) {
+    // leave now!
+    // NOTE: was AI message: rather than reactToMessage:
+    noteLostTargetAndGoIdle();
     return 0.0;
   }
 
   if (!canStillTrackPrimaryTarget()) {
-    noteLostTargetAndGoIdle();  // NOTE: was AI message: rather than
-                                // reactToMessage:
+    // NOTE: was AI message: rather than reactToMessage:
+    noteLostTargetAndGoIdle();
     return 0.0;
   }
 
@@ -9796,7 +9870,7 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
    * fired outside scanner range it should self-destruct if the
    * target gets far enough away (it's going to miss anyway) -
    * CIM */
-  if (scanClass == OOScanClass::kMissile)
+  if (scanClass == oo::ScanClass::kMissile)
     return missileTrackPrimaryTarget(delta_t);
 
   GLfloat d_forward, d_up, d_right;
@@ -9808,8 +9882,8 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
       (target != nullptr ? target->getPosition() : kZeroHPVector), position));
 
   // jink if retreating
-  if (retreat)  // calculate jink position when flying away from target.
-  {
+  if (retreat) {
+    // calculate jink position when flying away from target.
     Vector vx, vy, vz;
     if (target->isShip) {
       ::ShipEntity* targetShip = oo::ToShip(target);
@@ -9824,9 +9898,8 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
     }
 
     bool avoidCollision = false;
-    if (range2 < collision_radius * target->collision_radius *
-                     100.0)  // Check direction within 10 * collision radius.
-    {
+    if (range2 < collision_radius * target->collision_radius * 100.0) {
+      // Check direction within 10 * collision radius.
       Vector targetDirection = kBasisZVector;
       if (!vector_equal(relPos, kZeroVector))
         targetDirection = vector_normal(relPos);
@@ -9839,20 +9912,19 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
     if (accuracy >= COMBAT_AI_FLEES_BETTER) {
       double range = magnitude(relPos);
       if (range > 2000.0) {
-        dist_adjust_factor = range / 2000.0;
+        dist_adjust_factor = static_cast<GLfloat>(range / 2000.0);
         if (accuracy >= COMBAT_AI_FLEES_BETTER_2) {
           dist_adjust_factor *= 3;
         }
       }
-      if (jink.x == 0.0 &&
-          behaviour !=
-              OOBehaviour::kRunningDefense) {  // test for zero jink and correct
+      // test for zero jink and correct
+      if (jink.x == 0.0 && behaviour != oo::Behaviour::kRunningDefense) {
         setEvasiveJink(400.0);
       }
     }
 
-    if (!avoidCollision)  // it is safe to jink
-    {
+    if (!avoidCollision) {
+      // it is safe to jink
       relPos.x +=
           (jink.x * vx.x + jink.y * vy.x + jink.z * vz.x) * dist_adjust_factor;
       relPos.y +=
@@ -9880,7 +9952,7 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
     if (accuracy >= COMBAT_AI_TRACKS_CLOSER) {
       // much greater precision in combat
       if (max_flight_pitch > 1.0) {
-        max_factor = floor(max_flight_pitch / 0.125);
+        max_factor = static_cast<int>(floor(max_flight_pitch / 0.125));
         r_max_factor = 1.0 / max_factor;
       }
       min_d = 0.0004;  // 10 times more precision ~= 4m at 10km
@@ -9903,8 +9975,8 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
       relPos,
       v_forward);  // == cos of angle between v_forward and vector to target
 
-  if (d_forward * reverse > max_cos)  // on_target!
-  {
+  if (d_forward * reverse > max_cos) {
+    // on_target!
     return d_forward;
   }
 
@@ -9912,9 +9984,8 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
   stick_pitch = 0.0;
   stick_roll = 0.0;
 
-  if ((reverse * d_forward < -0.5) &&
-      !pitching_over)  // we're going the wrong way!
-    pitching_over = true;
+  // we're going the wrong way!
+  if ((reverse * d_forward < -0.5) && !pitching_over) pitching_over = true;
 
   if (pitching_over) {
     if (reverse * d_up > 0)  // pitch up
@@ -9925,48 +9996,54 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
   }
 
   // check if we are flying toward the destination..
-  if ((d_forward < max_cos) ||
-      (retreat))  // not on course so we must adjust controls..
-  {
-    if (d_forward <
-        -max_cos)  // hack to avoid just flying away from the destination
-    {
-      d_up = min_d * 2.0;
+  if ((d_forward < max_cos) || (retreat)) {
+    // not on course so we must adjust controls..
+    if (d_forward < -max_cos) {
+      // hack to avoid just flying away from the destination
+      d_up = static_cast<GLfloat>(min_d * 2.0);
     }
 
     if (d_up > min_d) {
-      int factor = sqrt(fabs(d_right) / fabs(min_d));
+      int factor = static_cast<int>(sqrt(fabs(d_right) / fabs(min_d)));
       if (factor > max_factor) factor = max_factor;
       if (d_right > min_d)
-        stick_roll = -max_flight_roll * r_max_factor * factor;  // note#
+        stick_roll =
+            static_cast<GLfloat>(-max_flight_roll * r_max_factor * factor);
       if (d_right < -min_d)
-        stick_roll = +max_flight_roll * r_max_factor * factor;  // note#
+        stick_roll =
+            static_cast<GLfloat>(+max_flight_roll * r_max_factor * factor);
     }
     if (d_up < -min_d) {
-      int factor = sqrt(fabs(d_right) / fabs(min_d));
+      int factor = static_cast<int>(sqrt(fabs(d_right) / fabs(min_d)));
       if (factor > max_factor) factor = max_factor;
       if (d_right > min_d)
-        stick_roll = +max_flight_roll * r_max_factor * factor;  // note#
+        stick_roll =
+            static_cast<GLfloat>(+max_flight_roll * r_max_factor * factor);
       if (d_right < -min_d)
-        stick_roll = -max_flight_roll * r_max_factor * factor;  // note#
+        stick_roll =
+            static_cast<GLfloat>(-max_flight_roll * r_max_factor * factor);
     }
 
     if (stick_roll == 0.0) {
-      int factor = sqrt(fabs(d_up) / fabs(min_d));
+      int factor = static_cast<int>(sqrt(fabs(d_up) / fabs(min_d)));
       if (factor > max_factor) factor = max_factor;
       if (d_up > min_d)
-        stick_pitch = -max_flight_pitch * reverse * r_max_factor * factor;
+        stick_pitch = static_cast<GLfloat>(-max_flight_pitch * reverse *
+                                           r_max_factor * factor);
       if (d_up < -min_d)
-        stick_pitch = +max_flight_pitch * reverse * r_max_factor * factor;
+        stick_pitch = static_cast<GLfloat>(+max_flight_pitch * reverse *
+                                           r_max_factor * factor);
     }
 
     if (accuracy >= COMBAT_AI_ISNT_AWFUL) {
       // don't overshoot target (helps accuracy at low frame rates)
       if (fabs(d_right) < fabs(stick_roll) * delta_t) {
-        stick_roll = fabs(d_right) / delta_t * (stick_roll < 0 ? -1 : 1);
+        stick_roll = static_cast<GLfloat>(fabs(d_right) / delta_t *
+                                          (stick_roll < 0 ? -1 : 1));
       }
       if (fabs(d_up) < fabs(stick_pitch) * delta_t) {
-        stick_pitch = fabs(d_up) / delta_t * (stick_pitch < 0 ? -0.9 : 0.9);
+        stick_pitch = static_cast<GLfloat>(fabs(d_up) / delta_t *
+                                           (stick_pitch < 0 ? -0.9 : 0.9));
       }
     }
   }
@@ -9997,7 +10074,8 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
 
   if (d_forward < 0.0) return 0.0;
 
-  if ((!flightRoll) && (!flightPitch))  // no correction
+  // no correction
+  if ((!static_cast<bool>(flightRoll)) && (!static_cast<bool>(flightPitch)))
     return 1.0;
 
   return d_forward;
@@ -10006,20 +10084,20 @@ double ShipEntity::trackPrimaryTarget(double delta_t, bool retreat) {
 double ShipEntity::trackSideTarget(double delta_t, bool leftside) {
   Entity* target = primaryTarget();
 
-  if (!target)  // leave now!
-  {
-    noteLostTargetAndGoIdle();  // NOTE: was AI message: rather than
-                                // reactToMessage:
+  if (!target) {
+    // leave now!
+    // NOTE: was AI message: rather than reactToMessage:
+    noteLostTargetAndGoIdle();
     return 0.0;
   }
 
   if (!canStillTrackPrimaryTarget()) {
-    noteLostTargetAndGoIdle();  // NOTE: was AI message: rather than
-                                // reactToMessage:
+    // NOTE: was AI message: rather than reactToMessage:
+    noteLostTargetAndGoIdle();
     return 0.0;
   }
 
-  if (scanClass == OOScanClass::kMissile)  // never?
+  if (scanClass == oo::ScanClass::kMissile)  // never?
     return missileTrackPrimaryTarget(delta_t);
 
   GLfloat d_forward, d_up, d_right;
@@ -10055,8 +10133,8 @@ double ShipEntity::trackSideTarget(double delta_t, bool leftside) {
       relPos,
       v_forward);  // == cos of angle between v_forward and vector to target
 
-  if (d_right * reverse > max_cos)  // on_target!
-  {
+  if (d_right * reverse > max_cos) {
+    // on_target!
     return d_right * reverse;
   }
 
@@ -10066,42 +10144,46 @@ double ShipEntity::trackSideTarget(double delta_t, bool leftside) {
   stick_yaw = 0.0;
 
   // check if we are flying toward the destination..
-  if ((d_right * reverse <
-       max_cos))  // not on course so we must adjust controls..
-  {
-    if (d_right <
-        -max_cos)  // hack to avoid just pointing away from the destination
-    {
-      d_forward = min_d * 2.0;
+  if ((d_right * reverse < max_cos)) {
+    // not on course so we must adjust controls..
+    if (d_right < -max_cos) {
+      // hack to avoid just pointing away from the destination
+      d_forward = static_cast<GLfloat>(min_d * 2.0);
     }
 
     if (d_forward > min_d) {
-      int factor = sqrt(fabs(d_up) / fabs(min_d));
+      int factor = static_cast<int>(sqrt(fabs(d_up) / fabs(min_d)));
       if (factor > max_factor) factor = max_factor;
       if (d_up > min_d)
-        stick_pitch = +max_flight_pitch * r_max_factor * factor;  // note#
+        stick_pitch =
+            static_cast<GLfloat>(+max_flight_pitch * r_max_factor * factor);
       if (d_up < -min_d)
-        stick_pitch = -max_flight_pitch * r_max_factor * factor;  // note#
+        stick_pitch =
+            static_cast<GLfloat>(-max_flight_pitch * r_max_factor * factor);
     }
     if (d_forward < -min_d) {
-      int factor = sqrt(fabs(d_up) / fabs(min_d));
+      int factor = static_cast<int>(sqrt(fabs(d_up) / fabs(min_d)));
       if (factor > max_factor) factor = max_factor;
       if (d_up > min_d)
-        stick_pitch = +max_flight_pitch * r_max_factor * factor;  // note#
+        stick_pitch =
+            static_cast<GLfloat>(+max_flight_pitch * r_max_factor * factor);
       if (d_up < -min_d)
-        stick_pitch = -max_flight_pitch * r_max_factor * factor;  // note#
+        stick_pitch =
+            static_cast<GLfloat>(-max_flight_pitch * r_max_factor * factor);
     }
 
     if (fabs(stick_pitch) == 0.0 || fabs(d_forward) > 0.5) {
       stick_pitch = 0.0;
-      int factor = sqrt(fabs(d_forward) / fabs(min_d));
+      int factor = static_cast<int>(sqrt(fabs(d_forward) / fabs(min_d)));
       if (factor > max_factor) factor = max_factor;
       if (d_forward > min_d)
-        stick_yaw = -max_flight_yaw * reverse * r_max_factor * factor;
+        stick_yaw = static_cast<GLfloat>(-max_flight_yaw * reverse *
+                                         r_max_factor * factor);
       if (d_forward < -min_d) {
         if (factor < max_factor / 2.0)  // compensate for forward thrust
-          factor *= 2.0;
-        stick_yaw = +max_flight_yaw * reverse * r_max_factor * factor;
+          factor = static_cast<int>(factor * (2.0));
+        stick_yaw = static_cast<GLfloat>(+max_flight_yaw * reverse *
+                                         r_max_factor * factor);
       }
     }
   }
@@ -10110,7 +10192,8 @@ double ShipEntity::trackSideTarget(double delta_t, bool leftside) {
 
   applySticks(delta_t);
 
-  if ((!flightPitch) && (!flightYaw))  // no correction
+  // no correction
+  if ((!static_cast<bool>(flightPitch)) && (!static_cast<bool>(flightYaw)))
     return 1.0;
 
   return d_right * reverse;
@@ -10125,9 +10208,8 @@ double ShipEntity::missileTrackPrimaryTarget(double delta_t) {
   ::ShipEntity* target = oo::ToShip(primaryTarget());
   bool inPursuit = true;
 
-  if (!target ||
-      !(target != nullptr ? target->getIsShip() : false))  // leave now!
-    return 0.0;
+  // leave now!
+  if (!target || !(target != nullptr ? target->getIsShip() : false)) return 0.0;
 
   double damping = 0.5 * delta_t;
 
@@ -10171,8 +10253,8 @@ double ShipEntity::missileTrackPrimaryTarget(double delta_t) {
   d_right = dot_product(
       relPos,
       v_right);  // = cosine of angle between angle to target and v_right
-  d_up = dot_product(
-      relPos, v_up);  // = cosine of angle between angle to target and v_up
+  // = cosine of angle between angle to target and v_up
+  d_up = dot_product(relPos, v_up);
   d_forward = dot_product(
       relPos,
       v_forward);  // = cosine of angle between angle to target and v_forward
@@ -10200,13 +10282,17 @@ double ShipEntity::missileTrackPrimaryTarget(double delta_t) {
 
   // apply damping
   if (flightRoll < 0)
-    flightRoll += (flightRoll < -damping) ? damping : -flightRoll;
+    flightRoll +=
+        static_cast<GLfloat>((flightRoll < -damping) ? damping : -flightRoll);
   if (flightRoll > 0)
-    flightRoll -= (flightRoll > damping) ? damping : flightRoll;
+    flightRoll -=
+        static_cast<GLfloat>((flightRoll > damping) ? damping : flightRoll);
   if (flightPitch < 0)
-    flightPitch += (flightPitch < -damping) ? damping : -flightPitch;
+    flightPitch +=
+        static_cast<GLfloat>((flightPitch < -damping) ? damping : -flightPitch);
   if (flightPitch > 0)
-    flightPitch -= (flightPitch > damping) ? damping : flightPitch;
+    flightPitch -=
+        static_cast<GLfloat>((flightPitch > damping) ? damping : flightPitch);
 
   applySticks(delta_t);
 
@@ -10231,12 +10317,13 @@ double ShipEntity::trackDestination(double delta_t, bool retreat) {
   double reversePlayer = 1.0;
 
   double min_d = 0.004;
-  double max_cos = MAX_COS;  // should match default value of max_cos in
-                             // behaviour_fly_to_destination!
-  double precision =
-      we_are_docking ? 0.25
-                     : 0.9025;  // lower values force a direction closer to the
-                                // target. (resp. 50% and 95% within range)
+  // should match default value of max_cos in behaviour_fly_to_destination!
+  double max_cos = MAX_COS;
+  double precision = we_are_docking
+                         ? 0.25
+                         // lower values force a direction closer to the target.
+                         // (resp. 50% and 95% within range)
+                         : 0.9025;
 
   if (retreat) reverse = -reverse;
 
@@ -10260,9 +10347,8 @@ double ShipEntity::trackDestination(double delta_t, bool retreat) {
      might even be better.
   */
   if (range2 > desired_range2) {
-    max_cos =
-        sqrt(1 - precision * desired_range2 /
-                     range2);  // Head for a point within 95% of desired_range.
+    // Head for a point within 95% of desired_range.
+    max_cos = sqrt(1 - precision * desired_range2 / range2);
     if (max_cos >= 0.99999) {
       max_cos = 0.99999;
     }
@@ -10295,60 +10381,65 @@ double ShipEntity::trackDestination(double delta_t, bool retreat) {
   }
 
   // check if we are flying toward (or away from) the destination..
-  if ((d_forward < max_cos) ||
-      (retreat))  // not on course so we must adjust controls..
-  {
-    if (d_forward <= -max_cos ||
-        (retreat &&
-         d_forward >=
-             max_cos))  // hack to avoid just flying away from the destination
-    {
-      d_up = min_d * 2.0;
+  if ((d_forward < max_cos) || (retreat)) {
+    // not on course so we must adjust controls..
+    if (d_forward <= -max_cos || (retreat && d_forward >= max_cos)) {
+      // hack to avoid just flying away from the destination
+      d_up = static_cast<GLfloat>(min_d * 2.0);
     }
 
     if (d_up > min_d) {
-      int factor = sqrt(fabs(d_right) / fabs(min_d));
+      int factor = static_cast<int>(sqrt(fabs(d_right) / fabs(min_d)));
       if (factor > 8) factor = 8;
       if (d_right > min_d)
-        stick_roll = -max_flight_roll * reversePlayer * 0.125 *
-                     factor;  // only reverse sign for the player;
+        // only reverse sign for the player;
+        stick_roll = static_cast<GLfloat>(-max_flight_roll * reversePlayer *
+                                          0.125 * factor);
       if (d_right < -min_d)
-        stick_roll = +max_flight_roll * reversePlayer * 0.125 * factor;
+        stick_roll = static_cast<GLfloat>(+max_flight_roll * reversePlayer *
+                                          0.125 * factor);
       if (fabs(d_right) < fabs(stick_roll) * delta_t)
-        stick_roll = fabs(d_right) / delta_t *
-                     (stick_roll < 0 ? -1 : 1);  // don't overshoot heading
+        // don't overshoot heading
+        stick_roll = static_cast<GLfloat>(fabs(d_right) / delta_t *
+                                          (stick_roll < 0 ? -1 : 1));
     }
 
     if (d_up < -min_d) {
-      int factor = sqrt(fabs(d_right) / fabs(min_d));
+      int factor = static_cast<int>(sqrt(fabs(d_right) / fabs(min_d)));
       if (factor > 8) factor = 8;
       if (d_right > min_d)
-        stick_roll = +max_flight_roll * reversePlayer * 0.125 *
-                     factor;  // only reverse sign for the player;
+        // only reverse sign for the player;
+        stick_roll = static_cast<GLfloat>(+max_flight_roll * reversePlayer *
+                                          0.125 * factor);
       if (d_right < -min_d)
-        stick_roll = -max_flight_roll * reversePlayer * 0.125 * factor;
+        stick_roll = static_cast<GLfloat>(-max_flight_roll * reversePlayer *
+                                          0.125 * factor);
       if (fabs(d_right) < fabs(stick_roll) * delta_t)
-        stick_roll = fabs(d_right) / delta_t *
-                     (stick_roll < 0 ? -1 : 1);  // don't overshoot heading
+        // don't overshoot heading
+        stick_roll = static_cast<GLfloat>(fabs(d_right) / delta_t *
+                                          (stick_roll < 0 ? -1 : 1));
     }
 
     if (stick_roll == 0.0) {
-      int factor = sqrt(fabs(d_up) / fabs(min_d));
+      int factor = static_cast<int>(sqrt(fabs(d_up) / fabs(min_d)));
       if (factor > 8) factor = 8;
       if (d_up > min_d)
-        stick_pitch = -max_flight_pitch * reverse * 0.125 *
-                      factor;  // pitch_pitch * reverse;
+        // pitch_pitch * reverse;
+        stick_pitch =
+            static_cast<GLfloat>(-max_flight_pitch * reverse * 0.125 * factor);
       if (d_up < -min_d)
-        stick_pitch = +max_flight_pitch * reverse * 0.125 * factor;
+        stick_pitch =
+            static_cast<GLfloat>(+max_flight_pitch * reverse * 0.125 * factor);
       if (fabs(d_up) < fabs(stick_pitch) * delta_t)
-        stick_pitch = fabs(d_up) / delta_t *
-                      (stick_pitch < 0 ? -1 : 1);  // don't overshoot heading
+        // don't overshoot heading
+        stick_pitch = static_cast<GLfloat>(fabs(d_up) / delta_t *
+                                           (stick_pitch < 0 ? -1 : 1));
     }
 
     if (stick_pitch == 0.0) {
       // not sufficiently on course yet, but min_d is too high
       // turn anyway slightly to adjust
-      stick_pitch = 0.01;
+      stick_pitch = static_cast<GLfloat>(0.01);
     }
   }
 
@@ -10376,20 +10467,21 @@ double ShipEntity::trackDestination(double delta_t, bool retreat) {
 
   if (d_forward < 0.0) return 0.0;
 
-  if ((!flightRoll) && (!flightPitch))  // no correction
+  // no correction
+  if ((!static_cast<bool>(flightRoll)) && (!static_cast<bool>(flightPitch)))
     return 1.0;
 
   return d_forward;
 }
 
 GLfloat ShipEntity::rollToMatchUp(Vector up_vec, GLfloat match_roll) {
-  GLfloat cosTheta =
-      dot_product(up_vec, v_up);  // == cos of angle between up vectors
+  // == cos of angle between up vectors
+  GLfloat cosTheta = dot_product(up_vec, v_up);
   GLfloat sinTheta = dot_product(up_vec, v_right);
 
   if (!isPlayer) {
-    match_roll =
-        -match_roll;  // make necessary corrections for a different viewpoint
+    // make necessary corrections for a different viewpoint
+    match_roll = -match_roll;
     sinTheta = -sinTheta;
   }
 
@@ -10410,7 +10502,7 @@ GLfloat ShipEntity::rollToMatchUp(Vector up_vec, GLfloat match_roll) {
 }
 
 GLfloat ShipEntity::rangeToDestination() {
-  return HPdistance(position, _destination);
+  return static_cast<GLfloat>(HPdistance(position, _destination));
 }
 
 std::vector<oo::EntityHold> ShipEntity::collisionExceptions() {
@@ -10422,8 +10514,8 @@ std::vector<oo::EntityHold> ShipEntity::collisionExceptions() {
 }
 
 void ShipEntity::addCollisionException(::ShipEntity* ship) {
-  _collisionExceptions.add(
-      ship);  // (was allocated lazily, as an OOWeakSet of the ships' objects)
+  // (was allocated lazily, as an OOWeakSet of the ships' objects)
+  _collisionExceptions.add(ship);
 }
 
 void ShipEntity::removeCollisionException(::ShipEntity* ship) {
@@ -10460,8 +10552,8 @@ bool ShipEntity::addDefenseTarget(Entity* target) {
   if (target == nullptr || isDefenseTarget(target) || !target->getIsShip()) {
     return false;
   }
-  _defenseTargets.add(target);  // (was allocated lazily, as an OOWeakSet of the
-                                // targets' objects)
+  // (was allocated lazily, as an OOWeakSet of the targets' objects)
+  _defenseTargets.add(target);
   return true;
 }
 
@@ -10469,8 +10561,8 @@ void ShipEntity::validateDefenseTargets() {
   // iterate a copy as we'll be modifying original during enumeration
   for (const auto& targetRef : allDefenseTargets()) {
     Entity* target = targetRef.get();
-    if ((target != nullptr ? target->status() : OOEntityStatus{}) ==
-        OOEntityStatus::kDead) {
+    if ((target != nullptr ? target->status() : oo::EntityStatus{}) ==
+        oo::EntityStatus::kDead) {
       removeDefenseTarget(target);
     }
   }
@@ -10506,8 +10598,8 @@ double ShipEntity::rangeToSecondaryTarget(Entity* target) {
 double ShipEntity::approachAspectToPrimaryTarget() {
   Vector delta;
   Entity* target = primaryTarget();
-  if (target == nullptr || !oo::EntityIsShip(target))  // leave now!
-  {
+  if (target == nullptr || !oo::EntityIsShip(target)) {
+    // leave now!
     return 0.0;
   }
   ::ShipEntity* ship_target = oo::ToShip(target);
@@ -10532,60 +10624,64 @@ bool ShipEntity::hasProximityAlertIgnoringTarget(bool ignore_target) {
 // thinks is on target
 GLfloat ShipEntity::currentAimTolerance() {
   GLfloat basic_aim = aim_tolerance;
-  GLfloat best_cos = 0.99999;  // ~45m in 10km (track won't go better than 40)
+  // ~45m in 10km (track won't go better than 40)
+  GLfloat best_cos = static_cast<GLfloat>(0.99999);
   if (accuracy >= COMBAT_AI_ISNT_AWFUL) {
     // better general targeting
-    best_cos = 0.999999;  // ~14m in 10km (track won't go better than 10)
+    // ~14m in 10km (track won't go better than 10)
+    best_cos = static_cast<GLfloat>(0.999999);
     // if missing, aim better!
-    basic_aim /= 1.0 + (static_cast<GLfloat>(missedShots()) / 4.0);
+    basic_aim /=
+        static_cast<GLfloat>(1.0 + (static_cast<GLfloat>(missedShots()) / 4.0));
   }
   if (accuracy >= COMBAT_AI_TRACKS_CLOSER) {
     // deadly shots
-    best_cos = 0.9999999;  // ~4m in 10km (track won't go better than 4)
+    // ~4m in 10km (track won't go better than 4)
+    best_cos = static_cast<GLfloat>(0.9999999);
     // and start with extremely good aim circle
-    basic_aim /= 5.0;
+    basic_aim /= static_cast<GLfloat>(5.0);
   }
-  if (currentWeaponFacing == OOWeaponFacing::kAft &&
-      accuracy < COMBAT_AI_ISNT_AWFUL) {  // bad shots with aft lasers
-    basic_aim *= 1.3;
-  } else if (currentWeaponFacing == OOWeaponFacing::kPort ||
-             currentWeaponFacing ==
-                 OOWeaponFacing::kStarboard) {  // everyone a bit worse with
-                                                // side
-                                                // lasers
-    if (accuracy < COMBAT_AI_ISNT_AWFUL) {      // especially these
-      basic_aim *= 1.3 + randf();
+  // bad shots with aft lasers
+  if (currentWeaponFacing == oo::WeaponFacing::kAft &&
+      accuracy < COMBAT_AI_ISNT_AWFUL) {
+    basic_aim *= static_cast<GLfloat>(1.3);
+    // everyone a bit worse with side lasers
+  } else if (currentWeaponFacing == oo::WeaponFacing::kPort ||
+             currentWeaponFacing == oo::WeaponFacing::kStarboard) {
+    if (accuracy < COMBAT_AI_ISNT_AWFUL) {  // especially these
+      basic_aim *= static_cast<GLfloat>(1.3 + randf());
     } else {
-      basic_aim *= 1.3;
+      basic_aim *= static_cast<GLfloat>(1.3);
     }
   }
   // only apply glare if ship is not shadowed
   if (isSunlit) {
-    ::OOSunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+    ::oo::SunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
     if (sun) {
-      GLfloat sunGlareAngularSize =
+      GLfloat sunGlareAngularSize = static_cast<GLfloat>(
           atan((sun != nullptr ? sun->radius() : 0.0) /
                HPdistance(getPosition(),
                           (sun != nullptr ? sun->getPosition() : HPVector{}))) *
               SUN_GLARE_MULT_FACTOR +
-          (SUN_GLARE_ADD_FACTOR);
+          (SUN_GLARE_ADD_FACTOR));
       GLfloat glareLevel =
           lookingAtSunWithThresholdAngleCos(cos(sunGlareAngularSize)) *
           (1.0f - getSunGlareFilter());
       if (glareLevel > 0.1f) {
         // looking towards sun can seriously mess up aim (glareLevel 0..1)
-        basic_aim *= (1.0 + glareLevel * 3.0);
+        basic_aim *= static_cast<GLfloat>((1.0 + glareLevel * 3.0));
         //				OO_LOG("aim.debug", "Sun glare affecting
         // aim: {:f} for {}", glareLevel, oo::DescriptionOf(self));
         if (glareLevel > 0.5f) {
           // strong glare makes precise targeting impossible
-          best_cos = 0.99999;
+          best_cos = static_cast<GLfloat>(0.99999);
         }
       }
     }
   }
 
-  GLfloat max_cos = sqrt(1 - (basic_aim * basic_aim / 100000000.0));
+  GLfloat max_cos =
+      static_cast<GLfloat>(sqrt(1 - (basic_aim * basic_aim / 100000000.0)));
 
   if (max_cos < best_cos) {
     return max_cos;
@@ -10596,37 +10692,36 @@ GLfloat ShipEntity::currentAimTolerance() {
 // much simpler than player version
 GLfloat ShipEntity::lookingAtSunWithThresholdAngleCos(
     GLfloat thresholdAngleCos) {
-  ::OOSunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+  ::oo::SunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
   GLfloat measuredCos = 999.0f, measuredCosAbs;
   GLfloat sunBrightness = 0.0f;
   Vector relativePosition, unitRelativePosition;
 
-  if (EXPECT_NOT(!sun)) return 0.0f;
+  if (!sun) [[unlikely]]
+    return 0.0f;
 
   relativePosition = HPVectorToVector(HPvector_subtract(
       getPosition(), (sun != nullptr ? sun->getPosition() : HPVector{})));
   unitRelativePosition = vector_normal_or_zbasis(relativePosition);
   switch (currentWeaponFacing) {
-    case OOWeaponFacing::kForward:
+    case oo::WeaponFacing::kForward:
       measuredCos = -dot_product(unitRelativePosition, v_forward);
       break;
-    case OOWeaponFacing::kAft:
+    case oo::WeaponFacing::kAft:
       measuredCos = +dot_product(unitRelativePosition, v_forward);
       break;
-    case OOWeaponFacing::kPort:
+    case oo::WeaponFacing::kPort:
       measuredCos = +dot_product(unitRelativePosition, v_right);
       break;
-    case OOWeaponFacing::kStarboard:
+    case oo::WeaponFacing::kStarboard:
       measuredCos = -dot_product(unitRelativePosition, v_right);
       break;
     default:
       break;
   }
   measuredCosAbs = fabs(measuredCos);
-  if (thresholdAngleCos <= measuredCosAbs &&
-      measuredCosAbs <=
-          1.0f)  // angle from viewpoint to sun <= desired threshold
-  {
+  if (thresholdAngleCos <= measuredCosAbs && measuredCosAbs <= 1.0f) {
+    // angle from viewpoint to sun <= desired threshold
     sunBrightness =
         (measuredCos - thresholdAngleCos) / (1.0f - thresholdAngleCos);
     if (sunBrightness < 0.0f) sunBrightness = 0.0f;
@@ -10634,7 +10729,8 @@ GLfloat ShipEntity::lookingAtSunWithThresholdAngleCos(
   return sunBrightness * sunBrightness * sunBrightness;
 }
 
-bool ShipEntity::onTarget(OOWeaponFacing direction, OOWeaponType weapon_type) {
+bool ShipEntity::onTarget(oo::WeaponFacing direction,
+                          oo::WeaponType weapon_type) {
   // initialize dq to a value that would normally return NO; dq is handled
   // inside the defaultless switch(direction) statement and should alaways be
   // recalculated anyway. Initialization here needed to silence compiler warning
@@ -10648,11 +10744,11 @@ bool ShipEntity::onTarget(OOWeaponFacing direction, OOWeaponType weapon_type) {
 
   Entity* target = primaryTarget();
   if (target == nullptr) return false;
-  if (oo::EntityStatus(target) == OOEntityStatus::kDead) return false;
+  if (oo::EntityStatusOf(target) == oo::EntityStatus::kDead) return false;
 
   if (isSunlit && (target->isSunlit == false) && (randf() < 0.75)) {
-    return false;  // 3/4 of the time you can't see from a lit place into a
-                   // darker place
+    // 3/4 of the time you can't see from a lit place into a darker place
+    return false;
   }
   radius = target->collision_radius;
   rel_pos =
@@ -10661,27 +10757,27 @@ bool ShipEntity::onTarget(OOWeaponFacing direction, OOWeaponType weapon_type) {
   urp = vector_normal_or_zbasis(rel_pos);
 
   switch (direction) {
-    case OOWeaponFacing::kForward:
-      dq = +dot_product(urp, v_forward);  // cosine of angle between v_forward
-                                          // and unit relative position
+    case oo::WeaponFacing::kForward:
+      // cosine of angle between v_forward and unit relative position
+      dq = +dot_product(urp, v_forward);
       break;
 
-    case OOWeaponFacing::kAft:
-      dq = -dot_product(urp, v_forward);  // cosine of angle between v_forward
-                                          // and unit relative position
+    case oo::WeaponFacing::kAft:
+      // cosine of angle between v_forward and unit relative position
+      dq = -dot_product(urp, v_forward);
       break;
 
-    case OOWeaponFacing::kPort:
-      dq = -dot_product(urp, v_right);  // cosine of angle between v_right and
-                                        // unit relative position
+    case oo::WeaponFacing::kPort:
+      // cosine of angle between v_right and unit relative position
+      dq = -dot_product(urp, v_right);
       break;
 
-    case OOWeaponFacing::kStarboard:
-      dq = +dot_product(urp, v_right);  // cosine of angle between v_right and
-                                        // unit relative position
+    case oo::WeaponFacing::kStarboard:
+      // cosine of angle between v_right and unit relative position
+      dq = +dot_product(urp, v_right);
       break;
 
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kNone:
       break;
   }
 
@@ -10693,32 +10789,32 @@ bool ShipEntity::onTarget(OOWeaponFacing direction, OOWeaponType weapon_type) {
   // cosine of 1/3 of half angle subtended by target (mostly they'll
   // fire sooner anyway due to currentAimTolerance, but this should
   // almost always be a solid hit)
-  astq = sqrt(1.0 - radius * radius / (d2 * 9));
+  astq = static_cast<GLfloat>(sqrt(1.0 - radius * radius / (d2 * 9)));
 
   return (fabs(dq) >= astq);
 }
 
-bool ShipEntity::fireWeapon(OOWeaponType weapon_type, OOWeaponFacing direction,
-                            double range) {
+bool ShipEntity::fireWeapon(oo::WeaponType weapon_type,
+                            oo::WeaponFacing direction, double range) {
   weapon_temp = 0.0;
   switch (direction) {
-    case OOWeaponFacing::kForward:
+    case oo::WeaponFacing::kForward:
       weapon_temp = forward_weapon_temp;
       break;
 
-    case OOWeaponFacing::kAft:
+    case oo::WeaponFacing::kAft:
       weapon_temp = aft_weapon_temp;
       break;
 
-    case OOWeaponFacing::kPort:
+    case oo::WeaponFacing::kPort:
       weapon_temp = port_weapon_temp;
       break;
 
-    case OOWeaponFacing::kStarboard:
+    case oo::WeaponFacing::kStarboard:
       weapon_temp = starboard_weapon_temp;
       break;
 
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kNone:
       break;
   }
   if (weapon_temp / NPC_MAX_WEAPON_TEMP >= WEAPON_COOLING_CUTOUT) return false;
@@ -10729,11 +10825,13 @@ bool ShipEntity::fireWeapon(OOWeaponType weapon_type, OOWeaponFacing direction,
     multiplier = laserPortOffset(direction).size();
   }
 
-  if (energy <= weapon_energy_use * multiplier) return false;
+  if (energy <= weapon_energy_use * static_cast<GLfloat>(multiplier))
+    return false;
   if (shotTime() < weapon_recharge_rate) return false;
-  if (!(weapon_type != nullptr ? weapon_type->isTurretLaser()
-                               : false)) {  // thargoid laser may just pick
-                                            // secondary target in this case
+  if (!(weapon_type != nullptr
+            ? weapon_type->isTurretLaser()
+            // thargoid laser may just pick secondary target in this case
+            : false)) {
     if (range > randf() * weaponRange * (accuracy + 7.5)) return false;
     if (range > weaponRange) return false;
   }
@@ -10754,30 +10852,34 @@ bool ShipEntity::fireWeapon(OOWeaponType weapon_type, OOWeaponFacing direction,
   }
 
   if (fired) {
-    energy -= weapon_energy_use * multiplier;
+    energy -= weapon_energy_use * static_cast<GLfloat>(multiplier);
     switch (direction) {
-      case OOWeaponFacing::kForward:
-        forward_weapon_temp += weapon_shot_temperature * multiplier;
+      case oo::WeaponFacing::kForward:
+        forward_weapon_temp +=
+            weapon_shot_temperature * static_cast<GLfloat>(multiplier);
         break;
 
-      case OOWeaponFacing::kAft:
-        aft_weapon_temp += weapon_shot_temperature * multiplier;
+      case oo::WeaponFacing::kAft:
+        aft_weapon_temp +=
+            weapon_shot_temperature * static_cast<GLfloat>(multiplier);
         break;
 
-      case OOWeaponFacing::kPort:
-        port_weapon_temp += weapon_shot_temperature * multiplier;
+      case oo::WeaponFacing::kPort:
+        port_weapon_temp +=
+            weapon_shot_temperature * static_cast<GLfloat>(multiplier);
         break;
 
-      case OOWeaponFacing::kStarboard:
-        starboard_weapon_temp += weapon_shot_temperature * multiplier;
+      case oo::WeaponFacing::kStarboard:
+        starboard_weapon_temp +=
+            weapon_shot_temperature * static_cast<GLfloat>(multiplier);
         break;
 
-      case OOWeaponFacing::kNone:
+      case oo::WeaponFacing::kNone:
         break;
     }
   }
 
-  if (direction == OOWeaponFacing::kForward) {
+  if (direction == oo::WeaponFacing::kForward) {
     // can we fire lasers from our subentities?
     for (const auto& se : shipSubEntities()) {
       if ((oo::ToShip(se.get()) != nullptr
@@ -10798,25 +10900,25 @@ bool ShipEntity::fireWeapon(OOWeaponType weapon_type, OOWeaponFacing direction,
 bool ShipEntity::fireMainWeapon(double range) {
   // set the values from forward_weapon_type.
   // OXPs can override the default front laser energy damage.
-  currentWeaponFacing = OOWeaponFacing::kForward;
+  currentWeaponFacing = oo::WeaponFacing::kForward;
   setWeaponDataFromType(forward_weapon_type);
 
   //  weapon damage override no longer effective
   //	weapon_damage = weapon_damage_override;
 
   bool result =
-      fireWeapon(forward_weapon_type, OOWeaponFacing::kForward, range);
+      fireWeapon(forward_weapon_type, oo::WeaponFacing::kForward, range);
   if (isWeaponNone(forward_weapon_type)) {
     // need to check subentities to avoid AI oddities
     // will already have fired them by now, though
-    OOWeaponType weapon_type = nullptr;
+    oo::WeaponType weapon_type = nullptr;
     bool hasTurrets = false;
     for (const auto& sub : shipSubEntities()) {
       if (!isWeaponNone(weapon_type)) break;
       ::ShipEntity* se = oo::ToShip(sub.get());
       weapon_type = se->forward_weapon_type;
       weapon_temp = se->forward_weapon_temp;
-      if (se->behaviour == OOBehaviour::kTrackAsTurret) {
+      if (se->behaviour == oo::Behaviour::kTrackAsTurret) {
         hasTurrets = true;
       }
     }
@@ -10839,37 +10941,36 @@ bool ShipEntity::fireMainWeapon(double range) {
 
 bool ShipEntity::fireAftWeapon(double range) {
   // set the values from aft_weapon_type.
-  currentWeaponFacing = OOWeaponFacing::kAft;
+  currentWeaponFacing = oo::WeaponFacing::kAft;
   setWeaponDataFromType(aft_weapon_type);
 
-  return fireWeapon(aft_weapon_type, OOWeaponFacing::kAft, range);
+  return fireWeapon(aft_weapon_type, oo::WeaponFacing::kAft, range);
 }
 
 bool ShipEntity::firePortWeapon(double range) {
   // set the values from port_weapon_type.
-  currentWeaponFacing = OOWeaponFacing::kPort;
+  currentWeaponFacing = oo::WeaponFacing::kPort;
   setWeaponDataFromType(port_weapon_type);
 
-  return fireWeapon(port_weapon_type, OOWeaponFacing::kPort, range);
+  return fireWeapon(port_weapon_type, oo::WeaponFacing::kPort, range);
 }
 
 bool ShipEntity::fireStarboardWeapon(double range) {
   // set the values from starboard_weapon_type.
-  currentWeaponFacing = OOWeaponFacing::kStarboard;
+  currentWeaponFacing = oo::WeaponFacing::kStarboard;
   setWeaponDataFromType(starboard_weapon_type);
 
-  return fireWeapon(starboard_weapon_type, OOWeaponFacing::kStarboard, range);
+  return fireWeapon(starboard_weapon_type, oo::WeaponFacing::kStarboard, range);
 }
 
-OOTimeDelta ShipEntity::shotTime() { return shot_time; }
+oo::TimeDelta ShipEntity::shotTime() { return shot_time; }
 
 void ShipEntity::resetShotTime() { shot_time = 0.0; }
 
 bool ShipEntity::fireTurretCannon(double range) {
   if (shotTime() < weapon_recharge_rate) return false;
-  if (range > weaponRange *
-                  1.01)  // 1% more than max range - open up just slightly early
-    return false;
+  // 1% more than max range - open up just slightly early
+  if (range > weaponRange * 1.01) return false;
   ::ShipEntity* root = oo::ToShip(rootShipEntity());
   if ((root != nullptr ? root->getIsPlayer() : false) &&
       !(PLAYER != nullptr ? PLAYER->weaponsOnline() : false))
@@ -10885,58 +10986,56 @@ bool ShipEntity::fireTurretCannon(double range) {
   HPVector origin = getPosition();
 
   Entity* last = nullptr;
-  Entity* father = oo::LiveEntity(
-      oo::share(parentEntity()));  // null once its object has gone, as the
-                                   // object read +0 was nil
-  OOMatrix r_mat;
+  // null once its object has gone, as the object read +0 was nil
+  Entity* father = oo::LiveEntity(oo::share(parentEntity()));
+  oo::Matrix r_mat;
 
   vel = vector_forward_from_quaternion(orientation);  // Facing
   // adjust velocity and position vectors to absolute coordinates
-  while ((father) && (father != last) &&
-         (father != nullptr))  // (Entity *)NO_TARGET
-  {
+  while ((father) && (father != last) && (father != nullptr)) {
+    // (Entity *)NO_TARGET
     r_mat = father->drawRotationMatrix();
-    origin = HPvector_add(OOHPVectorMultiplyMatrix(origin, r_mat),
+    origin = HPvector_add(oo::HPVectorMultiplyMatrix(origin, r_mat),
                           father->getPosition());
-    vel = OOVectorMultiplyMatrix(vel, r_mat);
+    vel = oo::VectorMultiplyMatrix(vel, r_mat);
     last = father;
     if (!oo::EntityIsSubEntity(last)) break;
     father = oo::LiveOwner(father);  // [father owner]
   }
 
+  // Start just outside collision sphere
   origin = HPvector_add(
       origin, vectorToHPVector(vector_multiply_scalar(
-                  vel, collision_radius +
-                           0.5)));  // Start just outside collision sphere
+                  vel, static_cast<oo::Scalar>(collision_radius + 0.5))));
   vel = vector_multiply_scalar(vel, TURRET_SHOT_SPEED);  // Shot velocity
 
-  Entity* shot = oo::MadeEntity(OOPlasmaShotEntity::shotWithPosition(
+  Entity* shot = oo::MadeEntity(oo::PlasmaShotEntity::shotWithPosition(
       origin, vel, weapon_damage, weaponRange / TURRET_SHOT_SPEED,
       laser_color.get()));
 
   if (UNIVERSE != nullptr) UNIVERSE->addEntity(shot);
-  shot->setOwner(
-      rootShipEntity());  // has to be done AFTER adding shot to the UNIVERSE
+  // has to be done AFTER adding shot to the UNIVERSE
+  shot->setOwner(rootShipEntity());
 
   resetShotTime();
   return true;
 }
 
-void ShipEntity::setLaserColor(::OOColor* color) {
+void ShipEntity::setLaserColor(::oo::Color* color) {
   if (color) {
     laser_color = oo::share(color);
   }
 }
 
-void ShipEntity::setExhaustEmissiveColor(::OOColor* color) {
+void ShipEntity::setExhaustEmissiveColor(::oo::Color* color) {
   if (color) {
     exhaust_emissive_color = oo::share(color);
   }
 }
 
-::OOColor* ShipEntity::laserColor() { return laser_color.get(); }
+::oo::Color* ShipEntity::laserColor() { return laser_color.get(); }
 
-::OOColor* ShipEntity::exhaustEmissiveColor() {
+::oo::Color* ShipEntity::exhaustEmissiveColor() {
   return exhaust_emissive_color.get();
 }
 
@@ -10968,18 +11067,18 @@ bool ShipEntity::fireSubentityLaserShot(double range) {
         ((parent != nullptr ? parent->getEnergy() : 0.0f) - weapon_energy_use));
 
   GLfloat hitAtRange = weaponRange;
-  OOWeaponFacing direction = OOWeaponFacing::kForward;
+  oo::WeaponFacing direction = oo::WeaponFacing::kForward;
   ::ShipEntity* victim =
       (UNIVERSE != nullptr ? UNIVERSE->firstShipHitByLaserFromShip(
                                  this, direction, kZeroVector, &hitAtRange)
                            : nullptr);
   setShipHitByLaser(victim);
 
-  const std::shared_ptr<OOLaserShotEntity> shot =
-      OOLaserShotEntity::laserFromShip(this, direction, kZeroVector);
+  const std::shared_ptr<oo::LaserShotEntity> shot =
+      oo::LaserShotEntity::laserFromShip(this, direction, kZeroVector);
   Entity* shotObjC = oo::MadeEntity(shot);  // the shot, given its object
   shot->setColor(laser_color.get());
-  shot->setScanClass(OOScanClass::kNoDraw);
+  shot->setScanClass(oo::ScanClass::kNoDraw);
 
   if (victim != nullptr) {
     adjustMissedShots(-1);
@@ -10996,8 +11095,8 @@ bool ShipEntity::fireSubentityLaserShot(double range) {
       if (victim != nullptr)
         victim->takeEnergyDamage(
             0.01 * weapon_damage, this, parent,
-            (weaponTypeForFacing(OOWeaponFacing::kForward, true) != nullptr
-                 ? weaponTypeForFacing(OOWeaponFacing::kForward, true)
+            (weaponTypeForFacing(oo::WeaponFacing::kForward, true) != nullptr
+                 ? weaponTypeForFacing(oo::WeaponFacing::kForward, true)
                        ->identifier()
                  : std::optional<std::string>())
                 .value_or(std::string()));
@@ -11008,8 +11107,8 @@ bool ShipEntity::fireSubentityLaserShot(double range) {
       if (victim != nullptr)
         victim->takeEnergyDamage(
             weapon_damage, this, parent,
-            (weaponTypeForFacing(OOWeaponFacing::kForward, true) != nullptr
-                 ? weaponTypeForFacing(OOWeaponFacing::kForward, true)
+            (weaponTypeForFacing(oo::WeaponFacing::kForward, true) != nullptr
+                 ? weaponTypeForFacing(oo::WeaponFacing::kForward, true)
                        ->identifier()
                  : std::optional<std::string>())
                 .value_or(std::string()));  // a very palpable hit
@@ -11036,9 +11135,8 @@ bool ShipEntity::fireSubentityLaserShot(double range) {
       Vector victimDirection = vector_normal(HPVectorToVector(HPvector_subtract(
           (victim != nullptr ? victim->getPosition() : HPVector{}),
           (parent != nullptr ? parent->getPosition() : HPVector{}))));
-      if (dot_product(shotDirection, victimDirection) >
-          0.995)  // Within 84.26 degrees
-      {
+      if (dot_product(shotDirection, victimDirection) > 0.995) {
+        // Within 84.26 degrees
         if (getIsPlayer()) {
           if (PLAYER != nullptr) PLAYER->addRoleForAggression(victim);
         }
@@ -11073,7 +11171,7 @@ bool ShipEntity::fireDirectLaserDefensiveShot() {
   for (const auto& targetRef : defenseTargets()) {
     Entity* target = targetRef.get();  // the snapshot keeps its object
     // can't fire defensively at cloaked ships
-    if (target->getScanClass() == OOScanClass::kNoDraw ||
+    if (target->getScanClass() == oo::ScanClass::kNoDraw ||
         (oo::ToShip(target) != nullptr ? oo::ToShip(target)->isCloaked()
                                        : false) ||
         target->getEnergy() <= 0.0) {
@@ -11099,13 +11197,12 @@ bool ShipEntity::fireDirectLaserShotAt(Entity* my_target) {
 
   Quaternion q_laser = quaternion_rotation_between(r_pos, kBasisZVector);
 
-  GLfloat acc_factor = (10.0 - accuracy) * 0.001;
+  GLfloat acc_factor = static_cast<GLfloat>((10.0 - accuracy) * 0.001);
 
-  q_laser.x +=
-      acc_factor * (randf() - 0.5);  // randomise aim a little (+/- 0.005 at
-                                     // accuracy 0, never miss at accuracy 10)
-  q_laser.y += acc_factor * (randf() - 0.5);
-  q_laser.z += acc_factor * (randf() - 0.5);
+  // randomise aim a little (+/- 0.005 at accuracy 0, never miss at accuracy 10)
+  q_laser.x += static_cast<oo::Scalar>(acc_factor * (randf() - 0.5));
+  q_laser.y += static_cast<oo::Scalar>(acc_factor * (randf() - 0.5));
+  q_laser.z += static_cast<oo::Scalar>(acc_factor * (randf() - 0.5));
   quaternion_normalize(&q_laser);
 
   Quaternion q_save = orientation;  // save rotation
@@ -11114,7 +11211,7 @@ bool ShipEntity::fireDirectLaserShotAt(Entity* my_target) {
   ::ShipEntity* victim =
       (UNIVERSE != nullptr
            ? UNIVERSE->firstShipHitByLaserFromShip(
-                 this, OOWeaponFacing::kForward, kZeroVector, &hit_at_range)
+                 this, oo::WeaponFacing::kForward, kZeroVector, &hit_at_range)
            : nullptr);
   setShipHitByLaser(victim);
   orientation = q_save;  // restore rotation
@@ -11122,12 +11219,12 @@ bool ShipEntity::fireDirectLaserShotAt(Entity* my_target) {
   Vector vel = vector_multiply_scalar(v_forward, flightSpeed);
 
   // do special effects laser line
-  const std::shared_ptr<OOLaserShotEntity> shot =
-      OOLaserShotEntity::laserFromShip(this, OOWeaponFacing::kForward,
-                                       kZeroVector);
+  const std::shared_ptr<oo::LaserShotEntity> shot =
+      oo::LaserShotEntity::laserFromShip(this, oo::WeaponFacing::kForward,
+                                         kZeroVector);
   Entity* shotObjC = oo::MadeEntity(shot);  // the shot, given its object
   shot->setColor(laser_color.get());
-  shot->setScanClass(OOScanClass::kNoDraw);
+  shot->setScanClass(oo::ScanClass::kNoDraw);
   shot->setPosition(position);
   shot->setOrientation(q_laser);
   shot->setVelocity(vel);
@@ -11141,8 +11238,8 @@ bool ShipEntity::fireDirectLaserShotAt(Entity* my_target) {
       if (victim != nullptr)
         victim->takeEnergyDamage(
             0.01 * weapon_damage, this, this,
-            (weaponTypeForFacing(OOWeaponFacing::kForward, true) != nullptr
-                 ? weaponTypeForFacing(OOWeaponFacing::kForward, true)
+            (weaponTypeForFacing(oo::WeaponFacing::kForward, true) != nullptr
+                 ? weaponTypeForFacing(oo::WeaponFacing::kForward, true)
                        ->identifier()
                  : std::optional<std::string>())
                 .value_or(std::string()));
@@ -11153,8 +11250,8 @@ bool ShipEntity::fireDirectLaserShotAt(Entity* my_target) {
       if (victim != nullptr)
         victim->takeEnergyDamage(
             weapon_damage, this, this,
-            (weaponTypeForFacing(OOWeaponFacing::kForward, true) != nullptr
-                 ? weaponTypeForFacing(OOWeaponFacing::kForward, true)
+            (weaponTypeForFacing(oo::WeaponFacing::kForward, true) != nullptr
+                 ? weaponTypeForFacing(oo::WeaponFacing::kForward, true)
                        ->identifier()
                  : std::optional<std::string>())
                 .value_or(std::string()));  // a very palpable hit
@@ -11177,40 +11274,40 @@ bool ShipEntity::fireDirectLaserShotAt(Entity* my_target) {
   return true;
 }
 
-std::vector<Vector> ShipEntity::laserPortOffset(OOWeaponFacing direction) {
+std::vector<Vector> ShipEntity::laserPortOffset(oo::WeaponFacing direction) {
   std::vector<Vector> laserPortOffset;
   switch (direction) {
-    case OOWeaponFacing::kForward:
-    case OOWeaponFacing::kNone:
+    case oo::WeaponFacing::kForward:
+    case oo::WeaponFacing::kNone:
       laserPortOffset = forwardWeaponOffset;
       break;
 
-    case OOWeaponFacing::kAft:
+    case oo::WeaponFacing::kAft:
       laserPortOffset = aftWeaponOffset;
       break;
 
-    case OOWeaponFacing::kPort:
+    case oo::WeaponFacing::kPort:
       laserPortOffset = portWeaponOffset;
       break;
 
-    case OOWeaponFacing::kStarboard:
+    case oo::WeaponFacing::kStarboard:
       laserPortOffset = starboardWeaponOffset;
       break;
   }
   return laserPortOffset;
 }
 
-bool ShipEntity::fireLaserShotInDirection(OOWeaponFacing direction,
+bool ShipEntity::fireLaserShotInDirection(oo::WeaponFacing direction,
                                           const std::string& weaponIdentifier) {
   double range_limit2 = weaponRange * weaponRange;
   GLfloat hit_at_range;
   std::size_t i, barrels;
   Vector vel = vector_multiply_scalar(v_forward, flightSpeed);
   const std::vector<Vector> laserPortOffsets = laserPortOffset(direction);
-  std::shared_ptr<OOLaserShotEntity> shot;
+  std::shared_ptr<oo::LaserShotEntity> shot;
 
   barrels = laserPortOffsets.size();
-  std::vector<std::shared_ptr<OOLaserShotEntity>> shotEntities;
+  std::vector<std::shared_ptr<oo::LaserShotEntity>> shotEntities;
   shotEntities.reserve(barrels);
 
   GLfloat effective_damage = weapon_damage;
@@ -11231,14 +11328,14 @@ bool ShipEntity::fireLaserShotInDirection(OOWeaponFacing direction,
              : nullptr);
     setShipHitByLaser(victim);
 
-    shot = OOLaserShotEntity::laserFromShip(this, direction, laserPortOffset);
+    shot = oo::LaserShotEntity::laserFromShip(this, direction, laserPortOffset);
     Entity* shotObjC = oo::MadeEntity(shot);  // the shot, given its object
     if (getIsPlayer()) {
       shotEntities.emplace_back(shot);
     }
 
     shot->setColor(laser_color.get());
-    shot->setScanClass(OOScanClass::kNoDraw);
+    shot->setScanClass(oo::ScanClass::kNoDraw);
     shot->setVelocity(vel);
 
     if (victim != nullptr) {
@@ -11288,9 +11385,8 @@ bool ShipEntity::fireLaserShotInDirection(OOWeaponFacing direction,
       // shot missed
       if (!isCloaked()) {
         victim = oo::ToShip(primaryTarget());
-        if ((victim != nullptr ? victim->getIsShip()
-                               : false))  // it might not be - fixes crash bug
-        {
+        if ((victim != nullptr ? victim->getIsShip() : false)) {
+          // it might not be - fixes crash bug
           /* player currently gets a bit of an advantage here if
            * they ambush without having their target actually
            * targeted. Though in those circumstances they
@@ -11365,17 +11461,18 @@ void ShipEntity::throwSparks() {
 
   float w = boundingBox.max.x - boundingBox.min.x;
   float h = boundingBox.max.y - boundingBox.min.y;
-  float m = (w < h) ? 0.25 * w : 0.25 * h;
+  float m =
+      (w < h) ? static_cast<float>(0.25 * w) : static_cast<float>(0.25 * h);
 
   float sz = m * (1 + randf() + randf());  // half minimum dimension on average
 
   Vector vel = vector_multiply_scalar(
       HPVectorToVector(HPvector_subtract(origin, position)), 2.0);
 
-  std::shared_ptr<OOColor> color =
-      OOColor::colorWithHue(0.08 + 0.17 * randf(), 1.0, 1.0, 1.0);
+  std::shared_ptr<oo::Color> color = oo::Color::colorWithHue(
+      static_cast<float>(0.08 + 0.17 * randf()), 1.0, 1.0, 1.0);
 
-  Entity* spark = oo::MadeEntity(OOSparkEntity::sparkWithPosition(
+  Entity* spark = oo::MadeEntity(oo::SparkEntity::sparkWithPosition(
       origin, vel, 2.0 + 3.0 * randf(), sz, color.get()));
 
   spark->setOwner(this);
@@ -11386,7 +11483,7 @@ void ShipEntity::throwSparks() {
 
 void ShipEntity::considerFiringMissile(double delta_t) {
   int missile_chance = 0;
-  int rhs = 3.2 / delta_t;
+  int rhs = static_cast<int>(3.2 / delta_t);
   if (rhs) missile_chance = 1 + (ranrot_rand() % rhs);
 
   double hurt_factor = 16 * pow(energy / maxEnergy, 4.0);
@@ -11404,13 +11501,12 @@ Vector ShipEntity::missileLaunchPosition() {
 
   // custom launching position
   start = VectorForKey(shipinfoDictionary, "missile_launch_position", start);
-  if (EXPECT_NOT(_scaleFactor != 1.0)) {
+  if (_scaleFactor != 1.0) [[unlikely]] {
     start = vector_multiply_scalar(start, _scaleFactor);
   }
 
-  if (start.x == 0.0f && start.y == 0.0f &&
-      start.z <= 0.0f)  // The kZeroVector as start is illegal also.
-  {
+  if (start.x == 0.0f && start.y == 0.0f && start.z <= 0.0f) {
+    // The kZeroVector as start is illegal also.
     OO_LOG("ship.missileLaunch.invalidPosition",
            "***** ERROR: The missile_launch_position defines a position {} "
            "behind the {}. In future versions such missiles may explode on "
@@ -11448,8 +11544,9 @@ Vector ShipEntity::missileLaunchPosition() {
 
   double throw_speed = 250.0f;
 
+  // no missile lock!
   if ((missiles <= 0) || (target == nullptr) ||
-      (target->getScanClass() == OOScanClass::kNoDraw))  // no missile lock!
+      (target->getScanClass() == oo::ScanClass::kNoDraw))
     return nullptr;
 
   if (target->getIsShip()) {
@@ -11472,30 +11569,34 @@ Vector ShipEntity::missileLaunchPosition() {
   unsigned i;
   if (!identifier.has_value()) {
     // use a random missile from the list
-    i = floor(randf() * static_cast<double>(missiles));
+    i = static_cast<unsigned int>(
+        floor(randf() * static_cast<double>(missiles)));
     identifier = (missile_list[i] != nullptr ? missile_list[i]->identifier()
                                              : std::optional<std::string>());
     missile = (UNIVERSE != nullptr
                    ? UNIVERSE->newShipWithRole(identifier.value_or(""))
                    : nullptr);
-    if (EXPECT_NOT(missile == nullptr))  // invalid missile role.
-    {
+    if (missile == nullptr) [[unlikely]] {
+      // invalid missile role.
       // remove that invalid missile role from the missiles list.
       while (++i < missiles) missile_list[i - 1] = missile_list[i];
       missiles--;
     }
-  } else
+  } else {
     missile = (UNIVERSE != nullptr ? UNIVERSE->newShipWithRole(*identifier)
                                    : nullptr);
+  }
 
-  if (EXPECT_NOT(missile == nullptr)) return nullptr;
+  if (missile == nullptr) [[unlikely]]
+    return nullptr;
 
   // By definition, the player will always have the specified missile.
   // What if the NPC didn't actually have the specified missile to begin with?
   if (!isPlayer &&
       !removeExternalStore(
           (identifier.has_value()
-               ? OOEquipmentType::equipmentTypeWithIdentifier(*identifier).get()
+               ? oo::EquipmentType::equipmentTypeWithIdentifier(*identifier)
+                     .get()
                : nullptr))) {
     missile.reset();
     return nullptr;
@@ -11512,37 +11613,39 @@ Vector ShipEntity::missileLaunchPosition() {
          (start.y < boundingBox.max.y + mcr) &&
          (start.z > boundingBox.min.z - mcr) &&
          (start.z < boundingBox.max.z + mcr)) {
-    start = vector_add(start, vector_multiply_scalar(v_eject, mcr));
+    start = vector_add(
+        start, vector_multiply_scalar(v_eject, static_cast<oo::Scalar>(mcr)));
   }
 
   vel = vector_add(
-      vel, vector_multiply_scalar(v_forward, flightSpeed + throw_speed));
+      vel, vector_multiply_scalar(
+               v_forward, static_cast<oo::Scalar>(flightSpeed + throw_speed)));
 
   Quaternion q1 = normalOrientation();
   HPVector origin = HPvector_add(
       position, vectorToHPVector(quaternion_rotate_vector(q1, start)));
 
   if (isPlayer) {
-    if (missile != nullptr) missile->setScanClass(OOScanClass::kMissile);
+    if (missile != nullptr) missile->setScanClass(oo::ScanClass::kMissile);
   }
 
   // special cases
 
   // We don't want real missiles in a group. Missiles could become escorts when
   // the group is also used as escortGroup.
-  if ((missile != nullptr ? missile->getScanClass() : OOScanClass{}) ==
-      OOScanClass::kThargoid) {
+  if ((missile != nullptr ? missile->getScanClass() : oo::ScanClass{}) ==
+      oo::ScanClass::kThargoid) {
     if (group() == nullptr)
-      setGroup(OOShipGroup::groupWithName("thargoid group")
+      setGroup(oo::ShipGroup::groupWithName("thargoid group")
                    .get());  // the ship keeps it
 
     ::ShipEntity* thisGroupLeader =
         (_group != nullptr ? _group->leader() : nullptr);
 
-    if ((thisGroupLeader != nullptr ? thisGroupLeader->escortGroup()
-                                    : static_cast<OOShipGroup*>(nullptr)) !=
-        _group.get())  // avoid adding tharons to escort groups
-    {
+    if ((thisGroupLeader != nullptr
+             ? thisGroupLeader->escortGroup()
+             : static_cast<oo::ShipGroup*>(nullptr)) != _group.get()) {
+      // avoid adding tharons to escort groups
       if (missile != nullptr) missile->setGroup(group());
     }
   }
@@ -11564,13 +11667,13 @@ Vector ShipEntity::missileLaunchPosition() {
   if (missile != nullptr) missile->setSpeed(150.0f);
   if (missile != nullptr) missile->setDistanceTravelled(0.0f);
   if (missile != nullptr) missile->resetShotTime();
+  // set minimum launchtime for the next missile.
   missile_launch_time =
-      (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) +
-      missile_load_time;  // set minimum launchtime for the next missile.
+      (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) + missile_load_time;
 
   if (UNIVERSE != nullptr)
-    UNIVERSE->addEntity(
-        missile.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
+    // OOEntityStatus::kInFlight, AI state GLOBAL
+    UNIVERSE->addEntity(missile.get());
   // missile lives on after UNIVERSE addEntity; the creator's reference goes
   // with missile
   if ((missile != nullptr ? missile->getIsMissile() : false) &&
@@ -11595,18 +11698,20 @@ Vector ShipEntity::missileLaunchPosition() {
 }
 
 bool ShipEntity::isMissileFlagSet() {
-  return isMissile;  // were we created using fireMissile? (for tracking
-                     // submunitions and preventing collisions at launch)
+  // were we created using fireMissile? (for tracking submunitions and
+  // preventing collisions at launch)
+  return isMissile;
 }
 
 void ShipEntity::setIsMissileFlag(bool newValue) {
-  isMissile = !!newValue;  // set the isMissile flag, used for tracking
-                           // submunitions and preventing collisions at launch.
+  // set the isMissile flag, used for tracking submunitions and preventing
+  // collisions at launch.
+  isMissile = !!newValue;
 }
 
-OOTimeDelta ShipEntity::missileLoadTime() { return missile_load_time; }
+oo::TimeDelta ShipEntity::missileLoadTime() { return missile_load_time; }
 
-void ShipEntity::setMissileLoadTime(OOTimeDelta newMissileLoadTime) {
+void ShipEntity::setMissileLoadTime(oo::TimeDelta newMissileLoadTime) {
   missile_load_time = fmax(0.0, newMissileLoadTime);
 }
 
@@ -11631,7 +11736,7 @@ bool ShipEntity::fireECM() {
   if (!hasECM()) return false;
 
   if (UNIVERSE != nullptr)
-    UNIVERSE->addEntity(oo::MadeEntity(OOECMBlastEntity::initFromShip(this)));
+    UNIVERSE->addEntity(oo::MadeEntity(oo::ECMBlastEntity::initFromShip(this)));
   return true;
 }
 
@@ -11671,39 +11776,42 @@ bool ShipEntity::launchCascadeMine() {
   double random_pitch = randf() - 0.5;  //  -0.5 to +0.5
   quaternion_set_random(&random_direction);
 
-  rpos = HPvector_subtract(
-      getPosition(),
-      vectorToHPVector(vector_multiply_scalar(v_forward, start)));
+  rpos = HPvector_subtract(getPosition(),
+                           vectorToHPVector(vector_multiply_scalar(
+                               v_forward, static_cast<oo::Scalar>(start))));
 
   double eject_speed = -800.0;
-  vel = vector_multiply_scalar(v_forward, getFlightSpeed() + eject_speed);
+  vel = vector_multiply_scalar(
+      v_forward, static_cast<oo::Scalar>(getFlightSpeed() + eject_speed));
   eject_speed *= 0.5 * (randf() - 0.5);  //  -0.25x .. +0.25x
-  vel = vector_add(vel, vector_multiply_scalar(v_up, eject_speed));
+  vel = vector_add(
+      vel, vector_multiply_scalar(v_up, static_cast<oo::Scalar>(eject_speed)));
   eject_speed *= 0.5 * (randf() - 0.5);  //  -0.0625x .. +0.0625x
-  vel = vector_add(vel, vector_multiply_scalar(v_right, eject_speed));
+  vel = vector_add(vel, vector_multiply_scalar(
+                            v_right, static_cast<oo::Scalar>(eject_speed)));
 
   if (bomb != nullptr) bomb->setPosition(rpos);
   if (bomb != nullptr) bomb->setOrientation(random_direction);
   if (bomb != nullptr) bomb->setRoll(random_roll);
   if (bomb != nullptr) bomb->setPitch(random_pitch);
   if (bomb != nullptr) bomb->setVelocity(vel);
-  if (bomb != nullptr) bomb->setScanClass(OOScanClass::kMine);
+  if (bomb != nullptr) bomb->setScanClass(oo::ScanClass::kMine);
   if (bomb != nullptr) bomb->setEnergy(5.0);  // 5 second countdown
-  if (bomb != nullptr) bomb->setBehaviour(OOBehaviour::kEnergyBombCountdown);
+  if (bomb != nullptr) bomb->setBehaviour(oo::Behaviour::kEnergyBombCountdown);
   if (bomb != nullptr) bomb->setOwner(this);
   if (UNIVERSE != nullptr)
-    UNIVERSE->addEntity(
-        bomb.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
+    // OOEntityStatus::kInFlight, AI state GLOBAL
+    UNIVERSE->addEntity(bomb.get());
   // The creator's reference goes with bomb, which is still read below.
 
   if (cloaking_device_active && cloakPassive) {
     deactivateCloakingDevice();
   }
 
-  if (this != PLAYER)  // get the heck out of here
-  {
+  if (this != PLAYER) {
+    // get the heck out of here
     addTarget(bomb.get());
-    setBehaviour(OOBehaviour::kFleeTarget);
+    setBehaviour(oo::Behaviour::kFleeTarget);
     frustration = 0.0;
   }
   return true;
@@ -11713,8 +11821,8 @@ bool ShipEntity::launchCascadeMine() {
   ::ShipEntity* result = nullptr;
   ::ShipEntity* mainPod = nullptr;
   unsigned n_pods, i;
-  std::optional<std::vector<oo::EntityHold>>
-      passengers;  // only with more than one pod, as before
+  // only with more than one pod, as before
+  std::optional<std::vector<oo::EntityHold>> passengers;
 
   /*
           CHANGE: both player & NPCs can now launch escape pods in interstellar
@@ -11726,11 +11834,11 @@ bool ShipEntity::launchCascadeMine() {
   if (n_pods > 65) n_pods = 65;  // maximum of 64 passengers.
   if (n_pods > 1) passengers.emplace().reserve(n_pods - 1);
 
-  if (crew)  // transfer crew
-  {
+  if (crew) {
+    // transfer crew
     // make sure crew inherit any legalStatus
     for (i = 0; i < crew->size(); i++) {
-      ::OOCharacter* ch = (*crew)[i].get();
+      ::oo::Character* ch = (*crew)[i].get();
       ch->setLegalStatus(legalStatus() | ch->legalStatus());
     }
     mainPod = launchPodWithCrew(*crew);
@@ -11744,8 +11852,9 @@ bool ShipEntity::launchCascadeMine() {
   // launch other pods (passengers)
   for (i = 1; i < n_pods; i++) {
     ::ShipEntity* passenger = nullptr;
-    passenger = launchPodWithCrew(std::vector<std::shared_ptr<OOCharacter>>{
-        OOCharacter::randomCharacterWithRole("passenger", gen_rnd_number())});
+    passenger = launchPodWithCrew(std::vector<std::shared_ptr<oo::Character>>{
+        oo::Character::randomCharacterWithRole(
+            "passenger", static_cast<oo::SystemID>(gen_rnd_number()))});
     if (passengers.has_value()) passengers->emplace_back(oo::Hold(passenger));
   }
 
@@ -11771,8 +11880,8 @@ void ShipEntity::dumpCargo() { dumpCargoItem(std::nullopt); }
 
   if ((cargo.size() > 0) &&
       ((UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) - cargo_dump_time >
-       0.5))  // space them 0.5s or 10m apart
-  {
+       0.5)) {
+    // space them 0.5s or 10m apart
     if (!preferred.has_value()) {
       jetto = oo::ToShip(oo::AutoreleaseHold(cargo[0].get()));
     } else {
@@ -11793,16 +11902,16 @@ void ShipEntity::dumpCargo() { dumpCargoItem(std::nullopt); }
       }
     }
     if (jetto != nullptr) {
-      dumpItem(jetto);  // OOScanClass::kCargo, OOEntityStatus::kInFlight, AI
-                        // state GLOBAL
-      cargo.erase(cargo.begin() + i);
-      broadcastAIMessage("CARGO_DUMPED");  // goes only to 16 nearby ships in
-                                           // range, but that should be enough.
-      unsigned i;
+      // OOScanClass::kCargo, OOEntityStatus::kInFlight, AI state GLOBAL
+      dumpItem(jetto);
+      cargo.erase(cargo.begin() + static_cast<std::ptrdiff_t>(i));
+      // goes only to 16 nearby ships in range, but that should be enough.
+      broadcastAIMessage("CARGO_DUMPED");
+      unsigned shipIndex;
       // only send script event to powered entities
       checkScannerIgnoringUnpowered();
-      for (i = 0; i < n_scanned_ships; i++) {
-        ::ShipEntity* other = scanned_ships[i];
+      for (shipIndex = 0; shipIndex < n_scanned_ships; shipIndex++) {
+        ::ShipEntity* other = scanned_ships[shipIndex];
         if (other != nullptr)
           other->doScriptEvent(OOJSID("cargoDumpedNearby"), jetto, this);
       }
@@ -11812,8 +11921,8 @@ void ShipEntity::dumpCargo() { dumpCargoItem(std::nullopt); }
   return jetto;
 }
 
-OOCargoType ShipEntity::dumpItem(::ShipEntity* cargoObj) {
-  if (!cargoObj) return static_cast<OOCargoType>(0);
+oo::CargoType ShipEntity::dumpItem(::ShipEntity* cargoObj) {
+  if (!cargoObj) return static_cast<oo::CargoType>(0);
 
   ::ShipEntity* jetto =
       (UNIVERSE != nullptr ? UNIVERSE->reifyCargoPod(cargoObj) : nullptr);
@@ -11825,12 +11934,11 @@ OOCargoType ShipEntity::dumpItem(::ShipEntity* cargoObj) {
   // players get to see their old ship sailing forth, while NPCs run away more
   // efficiently! cargo is ejected at higher speed from any ship
   double eject_speed =
-      EXPECT_NOT(
-          (jetto != nullptr
-               ? jetto->getCrew()
-               : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
-              .has_value() &&
-          (jetto != nullptr ? jetto->getIsPlayer() : false))
+      ((jetto != nullptr
+            ? jetto->getCrew()
+            : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
+           .has_value() &&
+       (jetto != nullptr ? jetto->getIsPlayer() : false))
           ? 20.0
           : 100.0;
   double eject_reaction =
@@ -11844,9 +11952,10 @@ OOCargoType ShipEntity::dumpItem(::ShipEntity* cargoObj) {
   double jetto_pitch = 0;
 
   // default launching position
-  start.x = 0.0;                      // in the middle
-  start.y = 0.0;                      //
-  start.z = boundingBox.min.z - jcr;  // 1m behind of bounding box
+  start.x = 0.0;  // in the middle
+  start.y = 0.0;  //
+  // 1m behind of bounding box
+  start.z = static_cast<oo::Scalar>(boundingBox.min.z - jcr);
 
   // custom launching position
   start = VectorForKey(shipinfoDictionary, "aft_eject_position", start);
@@ -11860,7 +11969,8 @@ OOCargoType ShipEntity::dumpItem(::ShipEntity* cargoObj) {
          (start.y < boundingBox.max.y + jcr) &&
          (start.z > boundingBox.min.z - jcr) &&
          (start.z < boundingBox.max.z + jcr)) {
-    start = vector_add(start, vector_multiply_scalar(v_eject, jcr));
+    start = vector_add(
+        start, vector_multiply_scalar(v_eject, static_cast<oo::Scalar>(jcr)));
   }
 
   v_eject = quaternion_rotate_vector(normalOrientation(), start);
@@ -11868,21 +11978,23 @@ OOCargoType ShipEntity::dumpItem(::ShipEntity* cargoObj) {
   v_eject = vector_normal(v_eject);
   v_eject_normal = v_eject;
 
-  v_eject.x += (randf() - randf()) / eject_speed;
-  v_eject.y += (randf() - randf()) / eject_speed;
-  v_eject.z += (randf() - randf()) / eject_speed;
+  v_eject.x += static_cast<oo::Scalar>((randf() - randf()) / eject_speed);
+  v_eject.y += static_cast<oo::Scalar>((randf() - randf()) / eject_speed);
+  v_eject.z += static_cast<oo::Scalar>((randf() - randf()) / eject_speed);
 
-  vel = vector_add(vector_multiply_scalar(v_forward, flightSpeed),
-                   vector_multiply_scalar(v_eject, eject_speed));
-  velocity =
-      vector_add(velocity, vector_multiply_scalar(v_eject, eject_reaction));
+  vel = vector_add(
+      vector_multiply_scalar(v_forward, flightSpeed),
+      vector_multiply_scalar(v_eject, static_cast<oo::Scalar>(eject_speed)));
+  velocity = vector_add(
+      velocity,
+      vector_multiply_scalar(v_eject, static_cast<oo::Scalar>(eject_reaction)));
 
   if (jetto != nullptr) jetto->setPosition(rpos);
   if ((jetto != nullptr
            ? jetto->getCrew()
-           : std::optional<std::vector<std::shared_ptr<OOCharacter>>>())
-          .has_value())  // jetto has a crew, so assume it is an escape pod.
-  {
+           : std::optional<std::vector<std::shared_ptr<oo::Character>>>())
+          .has_value()) {
+    // jetto has a crew, so assume it is an escape pod.
     // orient the pod away from the ship to avoid colliding with it.
     jetto_orientation =
         quaternion_rotation_between(v_eject_normal, kBasisZVector);
@@ -11897,16 +12009,14 @@ OOCargoType ShipEntity::dumpItem(::ShipEntity* cargoObj) {
   if (jetto != nullptr) jetto->setRoll(jetto_roll);
   if (jetto != nullptr) jetto->setPitch(jetto_pitch);
   if (jetto != nullptr) jetto->setVelocity(vel);
-  if (jetto != nullptr) jetto->setScanClass(OOScanClass::kCargo);
+  if (jetto != nullptr) jetto->setScanClass(oo::ScanClass::kCargo);
   if (jetto != nullptr) jetto->setTemperature(randomEjectaTemperature());
   if (UNIVERSE != nullptr)
     UNIVERSE->addEntity(jetto);  // OOEntityStatus::kInFlight, AI state GLOBAL
 
   jettoAI = (jetto != nullptr ? jetto->getAI() : static_cast<::AI*>(nullptr));
-  if ((jettoAI != nullptr
-           ? jettoAI->hasSuspendedStateMachines()
-           : false))  // check if this was previous scooped cargo.
-  {
+  if ((jettoAI != nullptr ? jettoAI->hasSuspendedStateMachines() : false)) {
+    // check if this was previous scooped cargo.
     if (jetto != nullptr)
       jetto->setThrust((jetto != nullptr ? jetto->maxThrust()
                                          : 0.0f));  // restore old thrust.
@@ -11918,7 +12028,7 @@ OOCargoType ShipEntity::dumpItem(::ShipEntity* cargoObj) {
   doScriptEvent(OOJSID("shipDumpedCargo"), jetto);
 
   cargo_dump_time = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
-  return static_cast<OOCargoType>(result);
+  return static_cast<oo::CargoType>(result);
 }
 
 // Collisions, velocity, tractoring and scooping. Members of the C++ ship.
@@ -11932,16 +12042,16 @@ void ShipEntity::manageCollisions() {
   while (!collidingEntities.empty()) {
     // EMMSTRAN: investigate if doing this backwards would be more efficient.
     // (Not entirely obvious, the vector is kinda funky.) -- Ahruman 2011-02-12
-    ent = oo::AutoreleaseHold(
-        collidingEntities.front().get());  // [[... retain] autorelease]
+    // [[... retain] autorelease]
+    ent = oo::AutoreleaseHold(collidingEntities.front().get());
     collidingEntities.erase(collidingEntities.begin());
     if (ent) {
       if (oo::EntityIsShip(ent)) {
         other_ship = oo::ToShip(ent);
         collideWithShip(other_ship);
       } else if (ent->isStellarObject()) {
-        getDestroyedBy(ent, ent->isSun() ? OOShipDamageType::kHitASun
-                                         : OOShipDamageType::kHitAPlanet);
+        getDestroyedBy(ent, ent->isSun() ? oo::ShipDamageType::kHitASun
+                                         : oo::ShipDamageType::kHitAPlanet);
         if (this == PLAYER)  // kept alive: a holder that is never deleted
           (void)new oo::EntityHold(oo::Hold(this));
       } else if (ent->getIsWormhole()) {
@@ -12008,18 +12118,18 @@ bool ShipEntity::collideWithShip(::ShipEntity* other) {
 
   v = vector_subtract(vel1b, v);
 
-  GLfloat v2b =
-      dot_product(v, loc);  // velocity of other along loc before collision
+  // velocity of other along loc before collision
+  GLfloat v2b = dot_product(v, loc);
 
-  GLfloat v1a = sqrt(v2b * v2b * m2 /
-                     m1);  // velocity of self along loc after elastic collision
+  // velocity of self along loc after elastic collision
+  GLfloat v1a = sqrt(v2b * v2b * m2 / m1);
   if (v2b < 0.0f) v1a = -v1a;  // in same direction as v2b
 
   // are they moving apart at over 1m/s already?
   if (v2b < 0.0f) {
-    if (v2b < -1.0f)
+    if (v2b < -1.0f) {
       return false;
-    else {
+    } else {
       position = HPvector_subtract(position, hploc);  // adjust self position
       v = kZeroVector;  // go for the 1m/s solution
     }
@@ -12033,9 +12143,9 @@ bool ShipEntity::collideWithShip(::ShipEntity* other) {
   Vector vel1a = vector_multiply_scalar(loc, -v1a);
   Vector vel2a = vector_multiply_scalar(loc, v2b);
 
-  if (magnitude2(v) <= 0.1)  // virtually no relative velocity - we must provide
-                             // at least 1m/s to avoid conjoined objects
-  {
+  if (magnitude2(v) <= 0.1) {
+    // virtually no relative velocity - we must provide
+    // at least 1m/s to avoid conjoined objects
     vel1a = vector_multiply_scalar(loc, -1);
     vel2a = loc;
   }
@@ -12043,8 +12153,8 @@ bool ShipEntity::collideWithShip(::ShipEntity* other) {
   // apply change in velocity
   if (otherParent != nullptr) {
     if (otherParent != nullptr)
-      otherParent->adjustVelocity(
-          vel2a);  // move the otherParent not the subentity
+      // move the otherParent not the subentity
+      otherParent->adjustVelocity(vel2a);
   } else {
     if (other != nullptr) other->adjustVelocity(vel2a);
   }
@@ -12058,8 +12168,8 @@ bool ShipEntity::collideWithShip(::ShipEntity* other) {
 
   if (dam1 > 0.05) {
     takeScrapeDamage(dam1, other);
-    if (selfDestroyed)  // inelastic! - take xplosion velocity damage instead
-    {
+    if (selfDestroyed) {
+      // inelastic! - take xplosion velocity damage instead
       vel2a = vector_multiply_scalar(vel2a, -1);
       if (other != nullptr) other->adjustVelocity(vel2a);
     }
@@ -12073,16 +12183,17 @@ bool ShipEntity::collideWithShip(::ShipEntity* other) {
       if (other != nullptr) other->takeScrapeDamage(dam2, this);
     }
 
-    if (otherDestroyed)  // inelastic! - take explosion velocity damage instead
-    {
+    if (otherDestroyed) {
+      // inelastic! - take explosion velocity damage instead
       vel1a = vector_multiply_scalar(vel1a, -1);
       adjustVelocity(vel1a);
     }
   }
 
   if (!selfDestroyed && !otherDestroyed) {
-    float t = 10.0 * (UNIVERSE != nullptr ? UNIVERSE->getTimeDelta()
-                                          : 0.0);  // 10 ticks
+    float t = static_cast<float>(10.0 * (UNIVERSE != nullptr
+                                             ? UNIVERSE->getTimeDelta()
+                                             : 0.0));  // 10 ticks
 
     HPVector pos1a = HPvector_add(
         getPosition(), vectorToHPVector(vector_multiply_scalar(loc, t * v1a)));
@@ -12100,10 +12211,11 @@ bool ShipEntity::collideWithShip(::ShipEntity* other) {
   if (std::vector<oo::EntityHold>* colliding =
           (other != nullptr
                ? other->getCollidingEntities()
-               : static_cast<std::vector<oo::EntityHold>*>(nullptr)))
+               : static_cast<std::vector<oo::EntityHold>*>(nullptr))) {
     std::erase_if(*colliding, [this](const oo::EntityHold& e) {
       return e.get() == this;
     });  // -removeObject:
+  }
 
   doScriptEvent(OOJSID("shipCollided"), other, "COLLISION");
   if (other != nullptr)
@@ -12117,7 +12229,7 @@ Vector ShipEntity::thrustVector() {
 }
 
 Vector ShipEntity::getVelocity() {
-  return vector_add(OOEntityWithDrawable::getVelocity(),
+  return vector_add(oo::EntityWithDrawable::getVelocity(),
                     thrustVector());  // [super velocity]
 }
 
@@ -12138,12 +12250,12 @@ bool ShipEntity::canScoop(::ShipEntity* other) {
   if (other == nullptr) return false;
   if (!hasCargoScoop()) return false;
   if (cargo.size() >= maxAvailableCargoSpace()) return false;
-  if (scanClass == OOScanClass::kCargo)
+  if (scanClass == oo::ScanClass::kCargo)
     return false;  // we have no power so we can't scoop
-  if ((other != nullptr ? other->getScanClass() : OOScanClass{}) !=
-      OOScanClass::kCargo)
+  if ((other != nullptr ? other->getScanClass() : oo::ScanClass{}) !=
+      oo::ScanClass::kCargo)
     return false;
-  if (other != nullptr && other->cargoType() == OOCargoType::kNotCargo)
+  if (other != nullptr && other->cargoType() == oo::CargoType::kNotCargo)
     return false;
 
   if ((other != nullptr ? other->getIsStation() : false)) return false;
@@ -12154,19 +12266,19 @@ bool ShipEntity::canScoop(::ShipEntity* other) {
   if (dot_product(v_forward, HPVectorToVector(loc)) < 0.0f)
     return false;  // Must be in front of us
   if (getIsPlayer() && dot_product(v_up, HPVectorToVector(loc)) > 0.0f)
-    return false;  // player has to scoop on underside, give more flexibility to
-                   // NPCs
+    // player has to scoop on underside, give more flexibility to NPCs
+    return false;
 
   return true;
 }
 
 void ShipEntity::getTractoredBy(::ShipEntity* other) {
-  if (status() == OOEntityStatus::kBeingScooped)
+  if (status() == oo::EntityStatus::kBeingScooped)
     return;  // both cargo and ship call this. Act only once.
   desired_speed = 0.0;
   setAITo("nullAI.plist");  // prevent AI from changing status or behaviour.
-  behaviour = OOBehaviour::kTractored;
-  setStatus(OOEntityStatus::kBeingScooped);
+  behaviour = oo::Behaviour::kTractored;
+  setStatus(oo::EntityStatus::kBeingScooped);
   addTarget(other);
   setOwner(other);
   // should we make this an all rather than first 16? - CIM
@@ -12200,24 +12312,23 @@ void ShipEntity::scoopUpProcess(::ShipEntity* other, bool procEvents,
   if (other == nullptr) return;
 
   std::optional<std::string> co_type;
-  OOCargoQuantity co_amount;
+  oo::CargoQuantity co_amount;
 
   // don't even think of trying to scoop if the cargo hold is already full
   if (max_cargo && cargo.size() >= maxAvailableCargoSpace()) {
-    if (other != nullptr) other->setStatus(OOEntityStatus::kInFlight);
+    if (other != nullptr) other->setStatus(oo::EntityStatus::kInFlight);
     return;
   }
 
-  switch (other != nullptr ? other->cargoType()
-                           : OOCargoType{})  // (a message to nil answered 0)
-  {
-    case OOCargoType::kRandom:
+  switch (other != nullptr ? other->cargoType() : oo::CargoType{}) {
+    // (a message to nil answered 0)
+    case oo::CargoType::kRandom:
       co_type = (other != nullptr ? other->commodityType()
                                   : std::optional<std::string>());
       co_amount = (other != nullptr ? other->commodityAmount() : 0);
       break;
 
-    case OOCargoType::kScriptedItem: {
+    case oo::CargoType::kScriptedItem: {
       // scripting
       ::PlayerEntity* player = PLAYER;
       if (player != nullptr) player->setScriptTarget(this);
@@ -12280,20 +12391,22 @@ void ShipEntity::scoopUpProcess(::ShipEntity* other, bool procEvents,
     if (co_type.has_value()) {
       if (other != nullptr) other->setCommodity(*co_type, co_amount);
     }  // belt and braces setting this! (nil changed nothing)
-    cargo_flag = OOCargoFlag::kCanisters;
+    cargo_flag = oo::CargoFlag::kCanisters;
 
     if (isPlayer) {
-      const std::optional<std::vector<std::shared_ptr<OOCharacter>>> otherCrew =
-          (other != nullptr
-               ? other->getCrew()
-               : std::optional<std::vector<std::shared_ptr<OOCharacter>>>());
+      const std::optional<std::vector<std::shared_ptr<oo::Character>>>
+          otherCrew =
+              (other != nullptr
+                   ? other->getCrew()
+                   : std::optional<
+                         std::vector<std::shared_ptr<oo::Character>>>());
       if (otherCrew.has_value()) {
         if ((other != nullptr ? other->showScoopMessage() : false) &&
             procMessages) {
           if (UNIVERSE != nullptr) UNIVERSE->clearPreviousMessage();
           unsigned i;
           for (i = 0; i < otherCrew->size(); i++) {
-            ::OOCharacter* rescuee = (*otherCrew)[i].get();
+            ::oo::Character* rescuee = (*otherCrew)[i].get();
             const std::optional<std::string> characterName = rescuee->name();
             if (rescuee->legalStatus()) {
               if (UNIVERSE != nullptr)
@@ -12329,11 +12442,10 @@ void ShipEntity::scoopUpProcess(::ShipEntity* other, bool procEvents,
         }
       }
     }
-    cargo.insert(
-        cargo.begin(),
-        oo::Hold(
-            other));  // places most recently scooped object at eject position
-    if (other != nullptr) other->setStatus(OOEntityStatus::kInHold);
+    cargo.insert(cargo.begin(),
+                 // places most recently scooped object at eject position
+                 oo::Hold(other));
+    if (other != nullptr) other->setStatus(oo::EntityStatus::kInHold);
     if (other != nullptr) other->performTumble();
     if (shipAI != nullptr) shipAI->message("CARGO_SCOOPED");
     if (max_cargo && cargo.size() >= maxAvailableCargoSpace()) {
@@ -12347,11 +12459,10 @@ void ShipEntity::scoopUpProcess(::ShipEntity* other, bool procEvents,
 
   // if shipScoopedOther does something strange to the object, we must
   // then remove it from the hold, or it will be over-retained
-  if ((other != nullptr ? other->status() : OOEntityStatus{}) !=
-      OOEntityStatus::kInHold) {
-    if (other != nullptr &&
-        (oo::FindHold(cargo, other) != cargo.end()))  // the list holds no null
-    {
+  if ((other != nullptr ? other->status() : oo::EntityStatus{}) !=
+      oo::EntityStatus::kInHold) {
+    if (other != nullptr && (oo::FindHold(cargo, other) != cargo.end())) {
+      // the list holds no null
       oo::EraseHold(cargo, other);
     }
   }
@@ -12359,10 +12470,11 @@ void ShipEntity::scoopUpProcess(::ShipEntity* other, bool procEvents,
   if (std::vector<oo::EntityHold>* colliding =
           (other != nullptr
                ? other->getCollidingEntities()
-               : static_cast<std::vector<oo::EntityHold>*>(nullptr)))
+               : static_cast<std::vector<oo::EntityHold>*>(nullptr))) {
     std::erase_if(*colliding, [this](const oo::EntityHold& e) {
       return e.get() == this;
     });  // -removeObject:, so it can't be scooped twice!
+  }
   // make sure other ships trying to scoop it lose it
   // probably already happened, but some may have acquired it
   // after the scooping started, and they might get stuck in a scooping
@@ -12391,37 +12503,39 @@ bool ShipEntity::cascadeIfAppropriateWithDamageAmount(double amount,
                                                       Entity* /* owner */) {
   bool cascade = false;
   switch (getScanClass()) {
-    case OOScanClass::kWormhole:
-    case OOScanClass::kRock:
-    case OOScanClass::kCargo:
-    case OOScanClass::kVisualEffect:
-    case OOScanClass::kBuoy:
+    case oo::ScanClass::kWormhole:
+    case oo::ScanClass::kRock:
+    case oo::ScanClass::kCargo:
+    case oo::ScanClass::kVisualEffect:
+    case oo::ScanClass::kBuoy:
       // does not normally cascade
       if ((fuel > MIN_FUEL) || isStation) {
         // we have fuel onboard so we can still go pop, or we are a station
         // which can
-      } else
+      } else {
         break;
+      }
+      [[fallthrough]];
 
-    case OOScanClass::kStation:
-    case OOScanClass::kMine:
-    case OOScanClass::kPlayer:
-    case OOScanClass::kPolice:
-    case OOScanClass::kMilitary:
-    case OOScanClass::kThargoid:
-    case OOScanClass::kMissile:
-    case OOScanClass::kNotSet:
-    case OOScanClass::kNoDraw:
-    case OOScanClass::kNeutral:
-    case OOScanClass::kTarget:
+    case oo::ScanClass::kStation:
+    case oo::ScanClass::kMine:
+    case oo::ScanClass::kPlayer:
+    case oo::ScanClass::kPolice:
+    case oo::ScanClass::kMilitary:
+    case oo::ScanClass::kThargoid:
+    case oo::ScanClass::kMissile:
+    case oo::ScanClass::kNotSet:
+    case oo::ScanClass::kNoDraw:
+    case oo::ScanClass::kNeutral:
+    case oo::ScanClass::kTarget:
       // ...start a chain reaction, if we're dying and have a non-trivial amount
       // of energy.
       if (energy < amount && energy > 10 && countsAsKill()) {
-        cascade = true;  // confirm we're cascading, then try to add our cascade
-                         // to UNIVERSE.
+        // confirm we're cascading, then try to add our cascade to UNIVERSE.
+        cascade = true;
         if (UNIVERSE != nullptr)
           UNIVERSE->addEntity(oo::MadeEntity(
-              OOQuiriumCascadeEntity::quiriumCascadeFromShip(this)));
+              oo::QuiriumCascadeEntity::quiriumCascadeFromShip(this)));
       }
       break;
       // no default thanks, we want the compiler to tell us if we missed a case.
@@ -12432,23 +12546,25 @@ bool ShipEntity::cascadeIfAppropriateWithDamageAmount(double amount,
 void ShipEntity::takeEnergyDamage(double amount, Entity* entPart,
                                   Entity* otherPart,
                                   const std::string& /* weaponIdentifier */) {
-  if (status() == OOEntityStatus::kDead) return;
+  if (status() == oo::EntityStatus::kDead) return;
   if (amount <= 0.0) return;
 
-  bool energyMine = OOEntityIsCascadeWeapon(entPart);
+  bool energyMine = oo::EntityIsCascadeWeapon(entPart);
   bool cascade = false;
   if (energyMine) {
-    cascade = cascadeIfAppropriateWithDamageAmount(
-        amount, oo::LiveOwner(entPart));  // [ent owner]'s C++ entity
+    // [ent owner]'s C++ entity
+    cascade =
+        cascadeIfAppropriateWithDamageAmount(amount, oo::LiveOwner(entPart));
   }
 
-  energy -= amount;
+  energy -= static_cast<GLfloat>(amount);
   /* Heat increase from energy impacts will never directly cause
    * overheating - too easy for missile hits to cause an uncredited
    * death by overheating - CIM */
   if (ship_temperature < SHIP_MAX_CABIN_TEMP) {
-    ship_temperature += amount * (mass > 400000 ? 200000 / mass : 0.5) /
-                        heatInsulation();  // SHIP_ENERGY_DAMAGE_TO_HEAT_FACTOR
+    // SHIP_ENERGY_DAMAGE_TO_HEAT_FACTOR
+    ship_temperature += static_cast<float>(
+        amount * (mass > 400000 ? 200000 / mass : 0.5) / heatInsulation());
     if (ship_temperature > SHIP_MAX_CABIN_TEMP) {
       ship_temperature = SHIP_MAX_CABIN_TEMP;
     }
@@ -12469,11 +12585,9 @@ void ShipEntity::takeEnergyDamage(double amount, Entity* entPart,
                                            : false) != false);
   }
 
-  if (hunter != nullptr &&
-      oo::LiveOwner(this) !=
-          hunter)  // our owner could be the same entity as the one responsible
-                   // for our taking damage in the case of submunitions
-  {
+  if (hunter != nullptr && oo::LiveOwner(this) != hunter) {
+    // our owner could be the same entity as the one responsible
+    // for our taking damage in the case of submunitions
     if ((hunter != nullptr ? hunter->isCloaked() : false)) {
       doScriptEvent(OOJSID("shipBeingAttackedByCloaked"),
                     "ATTACKED_BY_CLOAKED");
@@ -12504,13 +12618,13 @@ void ShipEntity::takeEnergyDamage(double amount, Entity* entPart,
       respondToAttackFrom(entPart, hunter);
     }
 
-    ::OOShipGroup* group = this->group();
+    ::oo::ShipGroup* group = this->group();
     // JSAIs manage group notifications themselves
     if (!hasNewAI()) {
       // additionally, tell our group we've been attacked
       if (group != nullptr &&
           group != (hunter != nullptr ? hunter->group()
-                                      : static_cast<OOShipGroup*>(nullptr)) &&
+                                      : static_cast<oo::ShipGroup*>(nullptr)) &&
           !(iAmTheLaw || uAreTheLaw)) {
         if (isTrader() || isEscort()) {
           ::ShipEntity* groupLeader =
@@ -12529,9 +12643,8 @@ void ShipEntity::takeEnergyDamage(double amount, Entity* entPart,
                (group != nullptr ? group->memberArray()
                                  : std::vector<oo::EntityHold>())) {
             ::ShipEntity* otherPirate = oo::ToShip(otherPirateRef.get());
-            if (otherPirate != this &&
-                randf() < 0.5)  // 50% chance they'll help
-            {
+            if (otherPirate != this && randf() < 0.5) {
+              // 50% chance they'll help
               if (otherPirate != nullptr) otherPirate->setFoundTarget(hunter);
               if (otherPirate != nullptr)
                 otherPirate->setPrimaryAggressor(hunter);
@@ -12561,20 +12674,20 @@ void ShipEntity::takeEnergyDamage(double amount, Entity* entPart,
       // JSAI's can choose not to do this for friendly fire purposes
       if (!hasNewAI()) {
         if (hunter != nullptr)
-          hunter->markAsOffender(64, OOLegalStatusReason::kAttackedPolice);
+          hunter->markAsOffender(64, oo::LegalStatusReason::kAttackedPolice);
       }
     }
 
     if ((group != nullptr &&
          (hunter != nullptr ? hunter->group()
-                            : static_cast<OOShipGroup*>(nullptr)) == group) ||
+                            : static_cast<oo::ShipGroup*>(nullptr)) == group) ||
         (iAmTheLaw && uAreTheLaw)) {
       // avoid shooting each other
-      if ((hunter != nullptr ? hunter->getBehaviour() : OOBehaviour{}) ==
-          OOBehaviour::kAttackFlyToTarget)  // avoid me please!
-      {
+      if ((hunter != nullptr ? hunter->getBehaviour() : oo::Behaviour{}) ==
+          oo::Behaviour::kAttackFlyToTarget) {
+        // avoid me please!
         if (hunter != nullptr)
-          hunter->setBehaviour(OOBehaviour::kAttackFlyFromTarget);
+          hunter->setBehaviour(oo::Behaviour::kAttackFlyFromTarget);
         if (hunter != nullptr)
           hunter->setDesiredSpeed(
               (hunter != nullptr ? hunter->getMaxFlightSpeed() : 0.0f));
@@ -12582,17 +12695,18 @@ void ShipEntity::takeEnergyDamage(double amount, Entity* entPart,
     }
   }
 
-  OOShipDamageType damageType = OOShipDamageType::kEnergy;
+  oo::ShipDamageType damageType = oo::ShipDamageType::kEnergy;
   if (suppressExplosion)
-    damageType = OOShipDamageType::kRemoved;
+    damageType = oo::ShipDamageType::kRemoved;
   else if (energyMine)
-    damageType = OOShipDamageType::kCascadeWeapon;
+    damageType = oo::ShipDamageType::kCascadeWeapon;
 
   if (!suppressExplosion) {
     noteTakingDamage(amount, otherPart, damageType);
     if (cascade)
-      energy = 0.0;  // explicit set energy to zero in case an oxp raised the
-                     // energy in previous line.
+      // explicit set energy to zero in case an oxp raised the energy in
+      // previous line.
+      energy = 0.0;
   }
 
   // die if I'm out of energy
@@ -12610,9 +12724,8 @@ void ShipEntity::takeEnergyDamage(double amount, Entity* entPart,
       doScriptEvent(OOJSID("shipEnergyIsLow"), "ENERGY_LOW");
     }
     if ((energy < maxEnergy * 0.125 || (energy < 64 && energy < amount * 2)) &&
-        hasEscapePod() &&
-        (ranrot_rand() & 3) == 0)  // 25% chance he gets to an escape pod
-    {
+        hasEscapePod() && (ranrot_rand() & 3) == 0) {
+      // 25% chance he gets to an escape pod
       abandonShip();
     }
   }
@@ -12634,10 +12747,9 @@ bool ShipEntity::abandonShip() {
     return OK;
   }
 
-  if (EXPECT(launchEscapeCapsule() !=
-             nullptr))  // oo::ToShip(NO_TARGET)	// -launchEscapeCapsule
-                        // takes care of everything for the player
-  {
+  if (launchEscapeCapsule() != nullptr) [[likely]] {
+    // oo::ToShip(NO_TARGET)	// -launchEscapeCapsule
+    // takes care of everything for the player
     if (!getIsPlayer()) {
       OK = true;
       // if multiple items providing escape pod, remove all of them (NPC
@@ -12647,17 +12759,17 @@ bool ShipEntity::abandonShip() {
             equipmentItemProviding("EQ_ESCAPE_POD").value_or(std::string()));
       }
       setAITo("nullAI.plist");
-      behaviour = OOBehaviour::kIdle;
+      behaviour = oo::Behaviour::kIdle;
       frustration = 0.0;
-      setScanClass(OOScanClass::kCargo);  // we're unmanned now!
-      thrust = thrust * 0.5;
+      setScanClass(oo::ScanClass::kCargo);  // we're unmanned now!
+      thrust = static_cast<GLfloat>(thrust * 0.5);
       if (thrust > 5) thrust = 5;  // 5 is the thrust of an escape-capsule
       desired_speed = 0.0;
       if (group()) setGroup(nullptr);  // remove self from group.
       if (!getIsSubEntity() && owner())
         setOwner(nullptr);  // unset owner, but not if we are a subent
       if (hasEscorts()) {
-        ::OOShipGroup* escortGroup = this->escortGroup();
+        ::oo::ShipGroup* escortGroup = this->escortGroup();
         // Note: works on escortArray rather than escortEnumerator because
         // escorts may be mutated.
         for (const auto& escortRef : escortArray()) {
@@ -12665,7 +12777,7 @@ bool ShipEntity::abandonShip() {
           // act individually now!
           if ((escort != nullptr
                    ? escort->group()
-                   : static_cast<OOShipGroup*>(nullptr)) == escortGroup) {
+                   : static_cast<oo::ShipGroup*>(nullptr)) == escortGroup) {
             if (escort != nullptr) escort->setGroup(nullptr);
           }
           if (oo::LiveOwner(escort) == this) {
@@ -12677,14 +12789,13 @@ bool ShipEntity::abandonShip() {
         _escortGroup = nullptr;
       }
     }
-  } else if (EXPECT(getIsSubEntity())) {
+  } else if (getIsSubEntity()) [[likely]] {
     // may still have launched passenger pods even if no crew
     // if multiple items providing escape pod, remove all of them (NPC process)
     while (hasEquipmentItemProviding("EQ_ESCAPE_POD")) {
       removeEquipmentItem(
           equipmentItemProviding("EQ_ESCAPE_POD").value_or(std::string()));
     }
-
   } else {
     // this shouldn't happen any more!
     OO_LOG("ShipEntity.abandonShip.notPossible",
@@ -12695,16 +12806,16 @@ bool ShipEntity::abandonShip() {
 }
 
 void ShipEntity::takeScrapeDamage(double amount, Entity* ent) {
-  if (status() == OOEntityStatus::kDead) return;
+  if (status() == oo::EntityStatus::kDead) return;
 
-  if (status() == OOEntityStatus::kLaunching ||
-      oo::EntityStatus(ent) == OOEntityStatus::kLaunching) {
+  if (status() == oo::EntityStatus::kLaunching ||
+      oo::EntityStatusOf(ent) == oo::EntityStatus::kLaunching) {
     // no collisions during launches please
     return;
   }
 
-  energy -= amount;
-  noteTakingDamage(amount, ent, OOShipDamageType::kScrape);
+  energy -= static_cast<GLfloat>(amount);
+  noteTakingDamage(amount, ent, oo::ShipDamageType::kScrape);
 
   // oops we hit too hard!!!
   if (energy <= 0.0) {
@@ -12723,7 +12834,7 @@ void ShipEntity::takeScrapeDamage(double amount, Entity* ent) {
       if (oo::ToShip(ent) != nullptr)
         oo::ToShip(ent)->noteTargetDestroyed(this);
     }
-    getDestroyedBy(ent, OOShipDamageType::kScrape);
+    getDestroyedBy(ent, oo::ShipDamageType::kScrape);
   } else {
     // warn if I'm low on energy
     if (energy < maxEnergy * 0.25) {
@@ -12733,7 +12844,7 @@ void ShipEntity::takeScrapeDamage(double amount, Entity* ent) {
 }
 
 void ShipEntity::takeHeatDamage(double amount) {
-  if (status() == OOEntityStatus::kDead) return;
+  if (status() == oo::EntityStatus::kDead) return;
 
   if (getIsSubEntity()) {
     ::ShipEntity* owner = oo::ToShip(this->owner());
@@ -12742,14 +12853,14 @@ void ShipEntity::takeHeatDamage(double amount) {
     }
   }
 
-  energy -= amount;
+  energy -= static_cast<GLfloat>(amount);
   throw_sparks = true;
 
-  noteTakingDamage(amount, nullptr, OOShipDamageType::kHeat);
+  noteTakingDamage(amount, nullptr, oo::ShipDamageType::kHeat);
 
   // oops we're burning up!
   if (energy <= 0.0) {
-    getDestroyedBy(nullptr, OOShipDamageType::kHeat);
+    getDestroyedBy(nullptr, oo::ShipDamageType::kHeat);
   } else {
     // warn if I'm low on energy
     if (energy < maxEnergy * 0.25) {
@@ -12783,7 +12894,7 @@ void ShipEntity::enterWormhole(::WormholeEntity* w_hole) {
 
 void ShipEntity::enterWormhole(::WormholeEntity* w_hole, bool /* replacing */) {
   if (w_hole == nullptr) return;
-  if (status() == OOEntityStatus::kEnteringWitchspace) {
+  if (status() == oo::EntityStatus::kEnteringWitchspace) {
     return;  // has already entered a different wormhole
   }
   // Replacement ships now handled by system repopulator
@@ -12794,10 +12905,9 @@ void ShipEntity::enterWormhole(::WormholeEntity* w_hole, bool /* replacing */) {
   addTarget(w_hole);
   setFoundTarget(w_hole);
   if (shipAI != nullptr)
-    shipAI->reactToMessage(
-        "WITCHSPACE OKAY",
-        "performHyperSpaceExit");  // must be a reaction, the ship is about to
-                                   // disappear
+    shipAI->reactToMessage("WITCHSPACE OKAY",
+                           // must be a reaction, the ship is about to disappear
+                           "performHyperSpaceExit");
 
   // CIM 2012.07.22 above only covers those cases where ship expected to leave
   if (escortArray().size() > 1) {
@@ -12871,44 +12981,47 @@ bool ShipEntity::witchspaceLeavingEffects() {
   // others slow down - CIM
   // will be overridden if left witchspace via a genuine wormhole
   velocity = kZeroVector;
-  if (!(UNIVERSE != nullptr ? UNIVERSE->addEntity(this)
-                            : false))  // AI and status get initialised here
-  {
+  if (!(UNIVERSE != nullptr ? UNIVERSE->addEntity(this) : false)) {
+    // AI and status get initialised here
     return false;
   }
-  setStatus(OOEntityStatus::kExitingWitchspace);
+  setStatus(oo::EntityStatus::kExitingWitchspace);
   if (shipAI != nullptr) shipAI->message("EXITED_WITCHSPACE");
 
   if (UNIVERSE != nullptr) UNIVERSE->addWitchspaceJumpEffectForShip(this);
-  setStatus(OOEntityStatus::kInFlight);
+  setStatus(oo::EntityStatus::kInFlight);
   return true;
 }
 
 void ShipEntity::markAsOffender(int offence_value) {
-  markAsOffender(offence_value, OOLegalStatusReason::kUnknown);
+  markAsOffender(offence_value, oo::LegalStatusReason::kUnknown);
 }
 
-void ShipEntity::markAsOffender(int offence_value, OOLegalStatusReason reason) {
+void ShipEntity::markAsOffender(int offence_value,
+                                oo::LegalStatusReason reason) {
   if (!isPolice() && !isCloaked() &&
       this != (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr)) {
     if (getIsSubEntity()) {
       if (oo::ToShip(parentEntity()) != nullptr)
         oo::ToShip(parentEntity())->markAsOffender(offence_value, reason);
     } else {
-      if ((scanClass == OOScanClass::kThargoid ||
-           scanClass == OOScanClass::kStation) &&
-          reason != OOLegalStatusReason::kSetup &&
-          reason != OOLegalStatusReason::kByScript) {
+      if ((scanClass == oo::ScanClass::kThargoid ||
+           scanClass == oo::ScanClass::kStation) &&
+          reason != oo::LegalStatusReason::kSetup &&
+          reason != oo::LegalStatusReason::kByScript) {
         return;  // no non-scripted bounties for thargoids and stations
       }
 
       JSContext* context = OOJSAcquireContext();
 
-      OOJSVal amountVal =
-          OOJSValueFromDouble(context, (bounty | offence_value) - bounty);
+      OOJSVal amountVal = OOJSValueFromDouble(
+          context,
+          static_cast<double>(
+              (bounty | static_cast<oo::CreditsQuantity>(offence_value)) -
+              bounty));
 
-      bounty |= offence_value;  // can't set the new bounty until the size of
-                                // the change is known
+      // can't set the new bounty until the size of the change is known
+      bounty |= static_cast<oo::CreditsQuantity>(offence_value);
 
       OOJSVal reasonVal = OOJSValueFromLegalStatusReason(context, reason);
 
@@ -12925,7 +13038,7 @@ void ShipEntity::switchLightsOn() {
 
   const std::vector<oo::EntityHold> subs = subEntities;
   for (const auto& se : subs) {
-    if (OOFlasherEntity* flasher = dynamic_cast<OOFlasherEntity*>(se.get()))
+    if (oo::FlasherEntity* flasher = dynamic_cast<oo::FlasherEntity*>(se.get()))
       flasher->setActive(true);
   }
   for (const auto& sub : shipSubEntities()) {
@@ -12940,7 +13053,7 @@ void ShipEntity::switchLightsOff() {
 
   const std::vector<oo::EntityHold> subs = subEntities;
   for (const auto& se : subs) {
-    if (OOFlasherEntity* flasher = dynamic_cast<OOFlasherEntity*>(se.get()))
+    if (oo::FlasherEntity* flasher = dynamic_cast<oo::FlasherEntity*>(se.get()))
       flasher->setActive(false);
   }
   for (const auto& sub : shipSubEntities()) {
@@ -12961,26 +13074,23 @@ void ShipEntity::setEscortDestination(HPVector dest) {
 }
 
 bool ShipEntity::canAcceptEscort(::ShipEntity* potentialEscort) {
-  if (!dockingInstructions.isNull())  // we are busy with docking.
-  {
+  if (!dockingInstructions.isNull()) {
+    // we are busy with docking.
     return false;
   }
-  if (scanClass !=
-      (potentialEscort != nullptr
-           ? potentialEscort->getScanClass()
-           : OOScanClass{}))  // this makes sure that wingman can only select
-                              // police, thargons only thargoids.
-  {
+  if (scanClass != (potentialEscort != nullptr ? potentialEscort->getScanClass()
+                                               : oo::ScanClass{})) {
+    // this makes sure that wingman can only select
+    // police, thargons only thargoids.
     return false;
   }
   if (getBounty() == 0 &&
-      (potentialEscort != nullptr ? potentialEscort->getBounty() : 0) !=
-          0)  // clean mothers can only accept clean escorts
-  {
+      (potentialEscort != nullptr ? potentialEscort->getBounty() : 0) != 0) {
+    // clean mothers can only accept clean escorts
     return false;
   }
-  if (!isEscort())  // self is NOT wingman or escort or thargon
-  {
+  if (!isEscort()) {
+    // self is NOT wingman or escort or thargon
     return (potentialEscort != nullptr
                 ? potentialEscort->isEscort()
                 : false);  // is wingman or escort or thargon
@@ -12993,7 +13103,7 @@ bool ShipEntity::acceptAsEscort(::ShipEntity* other_ship) {
   if (this == other_ship) return false;
 
   // no longer in flight, probably entered wormhole without telling escorts.
-  if (status() != OOEntityStatus::kInFlight) return false;
+  if (status() != oo::EntityStatus::kInFlight) return false;
 
   // increased stack depth at which it can accept escorts to avoid rejections at
   // this stage. doesn't seem to have any adverse effect for now. - Kaks.
@@ -13006,7 +13116,7 @@ bool ShipEntity::acceptAsEscort(::ShipEntity* other_ship) {
   }
 
   if (canAcceptEscort(other_ship)) {
-    ::OOShipGroup* escortGroup = this->escortGroup();
+    ::oo::ShipGroup* escortGroup = this->escortGroup();
 
     if ((escortGroup != nullptr ? escortGroup->containsShip(other_ship)
                                 : false))
@@ -13022,9 +13132,9 @@ bool ShipEntity::acceptAsEscort(::ShipEntity* other_ship) {
     }
 
     std::size_t maxEscorts = _maxEscortCount;  // never bigger than MAX_ESCORTS.
+    // always 0 or higher.
     std::size_t escortCount =
-        (escortGroup != nullptr ? escortGroup->count() : 0) -
-        1;  // always 0 or higher.
+        (escortGroup != nullptr ? escortGroup->count() : 0) - 1;
 
     if (escortCount < maxEscorts) {
       if (other_ship != nullptr) other_ship->setGroup(escortGroup);
@@ -13038,9 +13148,9 @@ bool ShipEntity::acceptAsEscort(::ShipEntity* other_ship) {
            cruiseSpeed) &&
           ((other_ship != nullptr ? other_ship->getMaxFlightSpeed() : 0.0f) >
            cruiseSpeed * 0.3)) {
-        cruiseSpeed =
+        cruiseSpeed = static_cast<GLfloat>(
             (other_ship != nullptr ? other_ship->getMaxFlightSpeed() : 0.0f) *
-            0.99;
+            0.99);
       }
 
       OO_LOG("ship.escort.accept", "{} accepting escort {}.",
@@ -13091,11 +13201,14 @@ void ShipEntity::refreshEscortPositions() {
       result = OOJSUndefinedValue();
       OK = (script != nullptr
                 ? script->callMethod(OOJSID("coordinatesForEscortPosition"),
-                                     context, args, sizeof args / sizeof *args,
-                                     &result)
+                                     context, args, std::size(args), &result)
                 : false);
 
-      if (OK) OK = JSValueToVector(context, result, &_escortPositions[i]);
+      if (OK) {
+        const std::optional<Vector> position = JSValueToVector(context, result);
+        OK = position.has_value();
+        if (OK) _escortPositions[i] = *position;
+      }
       OOJSFreeValue(context, result);
 
       if (!OK) _escortPositions[i] = kZeroVector;
@@ -13119,7 +13232,7 @@ HPVector ShipEntity::coordinatesForEscortPosition(unsigned idx) {
   // The _escortPositions array is always MAX_ESCORTS long.
   // Kludge: return the same last escort position if we have escorts above
   // MAX_ESCORTS...
-  idx = MIN(idx, static_cast<unsigned>(MAX_ESCORTS - 1));
+  idx = std::min(idx, static_cast<unsigned>(MAX_ESCORTS - 1));
 
   return HPvector_add(position,
                       vectorToHPVector(quaternion_rotate_vector(
@@ -13135,10 +13248,10 @@ void ShipEntity::deployEscorts() {
 
   if (primaryTarget() == nullptr || _escortGroup == nullptr) return;
 
-  ::OOShipGroup* escortGroup = this->escortGroup();
+  ::oo::ShipGroup* escortGroup = this->escortGroup();
+  // escorts minus leader.
   std::size_t escortCount =
-      (escortGroup != nullptr ? escortGroup->count() : 0) -
-      1;  // escorts minus leader.
+      (escortGroup != nullptr ? escortGroup->count() : 0) - 1;
   if (escortCount == 0) return;
 
   if (group() == nullptr) setGroup(escortGroup);
@@ -13170,7 +13283,8 @@ void ShipEntity::deployEscorts() {
   escortCount = idleEscorts.size();
   if (escortCount == 0) return;
 
-  deployCount = ranrot_rand() % escortCount + 1;
+  deployCount = static_cast<unsigned>(
+      static_cast<std::size_t>(ranrot_rand()) % escortCount + 1);
 
   // Deploy deployCount idle escorts.
   target = oo::ToShip(primaryTarget());
@@ -13191,21 +13305,22 @@ void ShipEntity::deployEscorts() {
 void ShipEntity::dockEscorts() {
   if (!hasEscorts()) return;
 
-  ::OOShipGroup* escortGroup = this->escortGroup();
+  ::oo::ShipGroup* escortGroup = this->escortGroup();
   ::ShipEntity* target = oo::ToShip(primaryTarget());
   unsigned i = 0;
   // Note: works on escortArray rather than escortEnumerator because escorts may
   // be mutated.
   for (const auto& escortRef : escortArray()) {
     ::ShipEntity* escort = oo::ToShip(escortRef.get());
-    float delay = i++ * 3.0 + 1.5;  // send them off at three second intervals
+    // send them off at three second intervals
+    float delay = static_cast<float>(i++ * 3.0 + 1.5);
     ::AI* ai =
         (escort != nullptr ? escort->getAI() : static_cast<::AI*>(nullptr));
 
     // act individually now!
     if ((escort != nullptr
              ? escort->group()
-             : static_cast<OOShipGroup*>(nullptr)) == escortGroup) {
+             : static_cast<oo::ShipGroup*>(nullptr)) == escortGroup) {
       if (escort != nullptr) escort->setGroup(nullptr);
     }
     if (oo::LiveOwner(escort) == this) {
@@ -13240,24 +13355,25 @@ void ShipEntity::setTargetToNearestStationIncludingHostiles(
 
   /*- selects the nearest station it can find -*/
   if (!UNIVERSE) return;
-  int ent_count = UNIVERSE->n_entities;
-  Entity** uni_entities =
-      UNIVERSE->sortedEntities;  // grab the public sorted list
-  std::vector<Entity*> my_entities(ent_count);
+  int ent_count = static_cast<int>(UNIVERSE->n_entities);
+  // grab the public sorted list
+  Entity** uni_entities = UNIVERSE->sortedEntities;
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
   std::vector<oo::EntityHold> my_holds;  // each one's object, held
   int i;
   int station_count = 0;
   for (i = 0; i < ent_count; i++)
     if (uni_entities[i]->isStation)
-      my_entities[station_count++] =
-          oo::HoldIn(my_holds, uni_entities[i]);  //	retained
+      // retained
+      my_entities[static_cast<std::size_t>(station_count++)] =
+          oo::HoldIn(my_holds, uni_entities[i]);
   //
   ::StationEntity *thing = nullptr, *station = nullptr;
   double range2,
-      nearest2 = SCANNER_MAX_RANGE2 *
-                 1000000.0;  // 1000x typical scanner range (25600 km), squared.
+      // 1000x typical scanner range (25600 km), squared.
+      nearest2 = SCANNER_MAX_RANGE2 * 1000000.0;
   for (i = 0; i < station_count; i++) {
-    thing = oo::ToStation(my_entities[i]);
+    thing = oo::ToStation(my_entities[static_cast<std::size_t>(i)]);
     range2 = HPdistance2(position, thing->position);
     if (range2 < nearest2 &&
         (includeHostiles ||
@@ -13315,7 +13431,7 @@ void ShipEntity::setTargetToSystemStation() {
 // Landing, docking abort, broadcasts and comms, fines, AI messages, spawning,
 // close contacts, salvage. Members of the C++ ship.
 
-void ShipEntity::landOnPlanet(::OOPlanetEntity* planet) {
+void ShipEntity::landOnPlanet(::oo::PlanetEntity* planet) {
   if (planet && isShuttle()) {
     if (planet != nullptr) planet->welcomeShuttle(this);
   }
@@ -13365,13 +13481,13 @@ void ShipEntity::broadcastHitByLaserFrom(::ShipEntity* aggressor_ship) {
   if (getBounty()) return;
   if (!aggressor_ship) return;
 
-  if ((scanClass == OOScanClass::kNeutral) ||
-      (scanClass == OOScanClass::kStation) ||
-      (scanClass == OOScanClass::kBuoy) ||
-      (scanClass == OOScanClass::kPolice) ||
-      (scanClass == OOScanClass::kMilitary) ||
-      (scanClass == OOScanClass::kPlayer))  // only for active ships...
-  {
+  if ((scanClass == oo::ScanClass::kNeutral) ||
+      (scanClass == oo::ScanClass::kStation) ||
+      (scanClass == oo::ScanClass::kBuoy) ||
+      (scanClass == oo::ScanClass::kPolice) ||
+      (scanClass == oo::ScanClass::kMilitary) ||
+      (scanClass == oo::ScanClass::kPlayer)) {
+    // only for active ships...
     AuthorityPredicateParameter param = {
         this, (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr),
         withinStationAegis()};
@@ -13401,17 +13517,20 @@ void ShipEntity::sendMessage(const std::string& message_text,
       (other_ship != nullptr ? other_ship->getPosition() : HPVector{}));
   if (d2 > scannerRange * scannerRange) return;  // out of comms range
 
-  const std::string expandedMessage =
-      ExpandedText(message_text);  // consistent with broadcast message.
+  // consistent with broadcast message.
+  const std::string expandedMessage = ExpandedText(message_text);
 
   if (other_ship->isPlayer) {
     setCommsMessageColor();
     static_cast<PlayerEntity*>(other_ship)
         ->receiveCommsMessage(expandedMessage, this);
     messageTime = 6.0;
-    if (UNIVERSE != nullptr) UNIVERSE->resetCommsLogColor();
-  } else if (other_ship != nullptr)
+    if (UNIVERSE != nullptr) {
+      UNIVERSE->resetCommsLogColor();
+    }
+  } else if (other_ship != nullptr) {
     other_ship->receiveCommsMessage(expandedMessage, this);
+  }
 }
 
 void ShipEntity::sendExpandedMessage(const std::string& message_text,
@@ -13430,14 +13549,7 @@ void ShipEntity::sendExpandedMessage(const std::string& message_text,
     return;
   }
 
-  Random_Seed very_random_seed;
-  very_random_seed.a = rand() & 255;
-  very_random_seed.b = rand() & 255;
-  very_random_seed.c = rand() & 255;
-  very_random_seed.d = rand() & 255;
-  very_random_seed.e = rand() & 255;
-  very_random_seed.f = rand() & 255;
-  seed_RNG_only_for_planet_description(very_random_seed);
+  seed_RNG_only_for_planet_description(oo::RandomDescriptionSeed());
 
   // The specials dictionary as +dictionaryWithObjectsAndKeys: built it: it
   // ended at the first nil.
@@ -13450,10 +13562,11 @@ void ShipEntity::sendExpandedMessage(const std::string& message_text,
                                : std::optional<std::string>());
     if (targetName.has_value()) specials["[target:name]"] = *targetName;
   }
-  const std::optional<std::string> expandedMessage = OOExpandDescriptionString(
-      OOStringExpanderDefaultRandomSeed(), message_text,
-      oo::PList(std::move(specials)), oo::PList(), std::nullopt,
-      OOExpandOptions::kNone);
+  const std::optional<std::string> expandedMessage =
+      oo::ExpandDescriptionString(oo::StringExpanderDefaultRandomSeed(),
+                                  message_text, oo::PList(std::move(specials)),
+                                  oo::PList(), std::nullopt,
+                                  oo::ExpandOptions::kNone);
 
   if (expandedMessage.has_value())
     sendMessage(*expandedMessage, other_ship, false);  // nil was not sent
@@ -13473,12 +13586,12 @@ void ShipEntity::broadcastAIMessage(const std::string& ai_message) {
 
 void ShipEntity::broadcastMessage(const std::string& message_text,
                                   bool unpilotedOverride) {
-  const std::string expandedMessage =
-      ExpandedText(message_text);  // consistent with broadcast message.
+  // consistent with broadcast message.
+  const std::string expandedMessage = ExpandedText(message_text);
 
   if (!crew && !unpilotedOverride)
-    return;  // nobody to send the signal and no override for unpiloted craft is
-             // set
+    // nobody to send the signal and no override for unpiloted craft is set
+    return;
 
   checkScanner();
   unsigned i;
@@ -13489,8 +13602,8 @@ void ShipEntity::broadcastMessage(const std::string& message_text,
     }
   }
 
-  ::PlayerEntity* player = PLAYER;  // make sure that the player always receives
-                                    // a message when in range
+  // make sure that the player always receives a message when in range
+  ::PlayerEntity* player = PLAYER;
   // SCANNER_MAX_RANGE2 because it's the player's scanner range
   // which is important
   if (HPdistance2(position,
@@ -13506,11 +13619,11 @@ void ShipEntity::broadcastMessage(const std::string& message_text,
 void ShipEntity::setCommsMessageColor() {
   float hue = 0.0625f * (universalID & 15);
   UNIVERSE->commLogGUI()->setTextColor(
-      OOColor::colorWithHue(hue, 0.375f, 1.0f, 1.0f).get());
-  if (scanClass == OOScanClass::kThargoid)
-    UNIVERSE->commLogGUI()->setTextColor(OOColor::greenColor().get());
-  if (scanClass == OOScanClass::kPolice)
-    UNIVERSE->commLogGUI()->setTextColor(OOColor::cyanColor().get());
+      oo::Color::colorWithHue(hue, 0.375f, 1.0f, 1.0f).get());
+  if (scanClass == oo::ScanClass::kThargoid)
+    UNIVERSE->commLogGUI()->setTextColor(oo::Color::greenColor().get());
+  if (scanClass == oo::ScanClass::kPolice)
+    UNIVERSE->commLogGUI()->setTextColor(oo::Color::cyanColor().get());
 }
 
 void ShipEntity::receiveCommsMessage(const std::string& message_text,
@@ -13522,14 +13635,7 @@ void ShipEntity::receiveCommsMessage(const std::string& message_text,
 
 void ShipEntity::commsMessage(const std::string& valueString,
                               bool unpilotedOverride) {
-  Random_Seed very_random_seed;
-  very_random_seed.a = rand() & 255;
-  very_random_seed.b = rand() & 255;
-  very_random_seed.c = rand() & 255;
-  very_random_seed.d = rand() & 255;
-  very_random_seed.e = rand() & 255;
-  very_random_seed.f = rand() & 255;
-  seed_RNG_only_for_planet_description(very_random_seed);
+  seed_RNG_only_for_planet_description(oo::RandomDescriptionSeed());
 
   broadcastMessage(valueString, unpilotedOverride);
 }
@@ -13544,40 +13650,46 @@ bool ShipEntity::markForFines() {
 
 bool ShipEntity::isMining() {
   return (
-      (behaviour == OOBehaviour::kAttackMiningTarget) &&
+      (behaviour == oo::Behaviour::kAttackMiningTarget) &&
       ((forward_weapon_type != nullptr ? forward_weapon_type->isMiningLaser()
                                        : false)));
 }
 
 void ShipEntity::interpretAIMessage(const std::string& ms) {
-  if (oo::str::hasPrefix(ms, std::string(AIMS_AGGRESSOR_SWITCHED_TARGET))) {
+  if (oo::str::hasPrefix(ms, AIMS_AGGRESSOR_SWITCHED_TARGET)) {
     // if I'm under attack send a thank-you message to the rescuer
     //
     const std::vector<std::string> tokens = oo::str::tokens(ms);
     if (tokens.size() < 3)
       return;  // (-objectAtIndex: raised on a short message; never sent)
-    int switcher_id =
-        oo::str::intValue(tokens[1]);  // Attacker that switched targets.
+    // Attacker that switched targets.
+    int switcher_id = oo::str::intValue(tokens[1]);
     Entity* switcher =
-        (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(switcher_id)
+        (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(
+                                   static_cast<oo::UniversalID>(switcher_id))
                              : nullptr);  // the C++ entity
-    int rescuer_id =
-        oo::str::intValue(tokens[2]);  // New primary target of attacker.
+    // New primary target of attacker.
+    int rescuer_id = oo::str::intValue(tokens[2]);
     Entity* rescuer =
-        (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(rescuer_id)
+        (UNIVERSE != nullptr ? UNIVERSE->entityForUniversalID(
+                                   static_cast<oo::UniversalID>(rescuer_id))
                              : nullptr);
     if ((switcher == primaryAggressor()) && (switcher == primaryTarget()) &&
         (switcher) && (rescuer) && (rescuer->isShip) &&
-        (thankedShip() != rescuer) && (scanClass != OOScanClass::kThargoid)) {
+        (thankedShip() != rescuer) && (scanClass != oo::ScanClass::kThargoid)) {
       ::ShipEntity* rescueShip = oo::ToShip(rescuer);
       //			ShipEntity* switchingShip =
       //(ShipEntity*)switcher;
-      if (scanClass == OOScanClass::kPolice) {
+      if (scanClass == oo::ScanClass::kPolice) {
         sendExpandedMessage("[police-thanks-for-assist]", rescueShip);
         if (rescueShip != nullptr)
           rescueShip->setBounty(
-              (rescueShip != nullptr ? rescueShip->getBounty() : 0) * 0.80,
-              OOLegalStatusReason::kAssistingPolice);  // lower bounty by 20%
+              static_cast<oo::CreditsQuantity>(
+                  (rescueShip != nullptr
+                       ? static_cast<double>(rescueShip->getBounty())
+                       : 0) *
+                  0.80),
+              oo::LegalStatusReason::kAssistingPolice);  // lower bounty by 20%
       } else {
         sendExpandedMessage("[thanks-for-assist]", rescueShip);
       }
@@ -13608,7 +13720,7 @@ void ShipEntity::spawn(const std::string& roles_number) {
   const std::string& roleString = tokens[0];
   const std::string& numberString = tokens[1];
 
-  number = oo::str::intValue(numberString);
+  number = static_cast<std::size_t>(oo::str::intValue(numberString));
 
   spawnShipsWithRole(roleString, number);
 }
@@ -13625,32 +13737,33 @@ int ShipEntity::checkShipsInVicinityForWitchJumpExit() {
 
   int result = NO_TARGET;
 
-  GLfloat k = 0.1;
+  GLfloat k = static_cast<GLfloat>(0.1);
 
-  int ent_count = UNIVERSE->n_entities;
-  Entity** uni_entities =
-      UNIVERSE->sortedEntities;  // grab the public sorted list
-  std::vector<::ShipEntity*> my_entities(ent_count);
+  int ent_count = static_cast<int>(UNIVERSE->n_entities);
+  // grab the public sorted list
+  Entity** uni_entities = UNIVERSE->sortedEntities;
+  std::vector<::ShipEntity*> my_entities(static_cast<std::size_t>(ent_count));
   std::vector<oo::EntityHold> my_holds;  // each one's object, held
   int i;
 
   int ship_count = 0;
   for (i = 0; i < ent_count; i++)
     if ((uni_entities[i]->isShip) && (uni_entities[i] != this))
-      my_entities[ship_count++] =
-          oo::HoldIn(my_holds, oo::ToShip(uni_entities[i]));  //	retained
+      // retained
+      my_entities[static_cast<std::size_t>(ship_count++)] =
+          oo::HoldIn(my_holds, oo::ToShip(uni_entities[i]));
   //
   for (i = 0; (i < ship_count) && (result == NO_TARGET); i++) {
-    ::ShipEntity* ship = my_entities[i];
+    ::ShipEntity* ship = my_entities[static_cast<std::size_t>(i)];
     HPVector delta = HPvector_between(position, ship->position);
-    GLfloat d2 = HPmagnitude2(delta);
+    GLfloat d2 = static_cast<GLfloat>(HPmagnitude2(delta));
     if (!(ship != nullptr ? ship->getIsPlayer() : false) ||
         !(PLAYER != nullptr ? PLAYER->isDocked()
                             : false)) {  // player doesn't block if docked
+      // if you go off (typical) scanner from a blocker - it ceases to block
       if ((k * (ship != nullptr ? ship->getMass() : 0.0f) > d2) &&
-          (d2 < SCANNER_MAX_RANGE2))  // if you go off (typical) scanner from a
-                                      // blocker - it ceases to block
-        result = (ship != nullptr ? ship->getUniversalID() : OOUniversalID{});
+          (d2 < SCANNER_MAX_RANGE2))
+        result = (ship != nullptr ? ship->getUniversalID() : oo::UniversalID{});
     }
   }
   my_holds.clear();  //		released
@@ -13672,7 +13785,7 @@ void ShipEntity::setTrackCloseContacts(bool value) {
 // The role set's description: "(null)" for none, else
 // <OORoleSet 0x...>{roles} (OODescription.h).
 namespace {
-std::string RoleSetDescription(::OORoleSet* roleSet) {
+std::string RoleSetDescription(::oo::RoleSet* roleSet) {
   if (roleSet == nullptr) return "(null)";
   std::string result =
       std::format("<OORoleSet {}>", oo::str::pointerDescription(roleSet));
@@ -13692,7 +13805,7 @@ void ShipEntity::dumpSelfState() {
   std::vector<std::string> flags;
   std::string flagsString;
 
-  OOEntityWithDrawable::dumpSelfState();  // [super dumpSelfState]
+  oo::EntityWithDrawable::dumpSelfState();  // [super dumpSelfState]
 
   OO_LOG("dumpState.shipEntity", "Type: {}", shipDataKey().value_or("(null)"));
   OO_LOG("dumpState.shipEntity", "Name: {}", name.value_or("(null)"));
@@ -13706,7 +13819,7 @@ void ShipEntity::dumpSelfState() {
          (script != nullptr) ? script->description() : std::string("(null)"));
   OO_LOG("dumpState.shipEntity", "Subentity count: {}", subEntityCount());
   OO_LOG("dumpState.shipEntity", "Behaviour: {}",
-         OOStringFromBehaviour(behaviour));
+         oo::StringFromBehaviour(behaviour));
   Entity* target = primaryTarget();
   OO_LOG("dumpState.shipEntity", "Target: {}",
          target != nullptr ? oo::EntityDescription(target)
@@ -13727,15 +13840,15 @@ void ShipEntity::dumpSelfState() {
 
   if (shipAI != nullptr && oo::log::willDisplay("dumpState.shipEntity.ai")) {
     OO_LOG("dumpState.shipEntity.ai", "{}", "AI:");
-    OOLogPushIndent();
-    OOLogIndent();
+    oo::LogPushIndent();
+    oo::LogIndent();
     try {
       if (shipAI != nullptr) shipAI->dumpState();
     } catch (...) {
       if (!oo::CurrentOOException()) throw;
-    }  // was @catch (id exception) {}: the game's exceptions only
-       // (oo::Exception)
-    OOLogPopIndent();
+    }
+    // was @catch (id exception) {}: the game's exceptions only (oo::Exception)
+    oo::LogPopIndent();
   }
   OO_LOG("dumpState.shipEntity", "Accuracy: {:g}", accuracy);
   OO_LOG("dumpState.shipEntity", "Jink position: {}", VectorDescription(jink));
@@ -13787,9 +13900,9 @@ oo::PList ShipEntity::getScriptInfo() {
 }
 
 void ShipEntity::overrideScriptInfo(const oo::PList& override) {
-  if (scriptInfo.isNull())
+  if (scriptInfo.isNull()) {
     scriptInfo = override;
-  else if (!override.isNull()) {
+  } else if (!override.isNull()) {
     // both are dictionaries: a copy with the override's entries added,
     // replacing duplicates
     oo::PList::Dict newInfo = *scriptInfo.getIf<oo::PList::Dict>();
@@ -13801,7 +13914,7 @@ void ShipEntity::overrideScriptInfo(const oo::PList& override) {
 
 Entity* ShipEntity::entityForShaderProperties() { return rootShipEntity(); }
 
-void ShipEntity::setDemoShip(OOScalar rate) {
+void ShipEntity::setDemoShip(oo::Scalar rate) {
   demoStartOrientation = orientation;
   demoRate = rate;
   isDemoShip = true;
@@ -13811,9 +13924,11 @@ void ShipEntity::setDemoShip(OOScalar rate) {
 
 bool ShipEntity::getIsDemoShip() { return isDemoShip; }
 
-void ShipEntity::setDemoStartTime(OOTimeAbsolute time) { demoStartTime = time; }
+void ShipEntity::setDemoStartTime(oo::TimeAbsolute time) {
+  demoStartTime = time;
+}
 
-OOTimeAbsolute ShipEntity::getDemoStartTime() { return demoStartTime; }
+oo::TimeAbsolute ShipEntity::getDemoStartTime() { return demoStartTime; }
 
 // *** Script event dispatch.
 void ShipEntity::doScriptEvent(OOJSPropID message) {
@@ -13876,7 +13991,7 @@ void ShipEntity::doScriptEvent(OOJSPropID message, OOJSVal* argv, int argc) {
 void ShipEntity::doScriptEvent(OOJSPropID message, JSContext* context,
                                OOJSVal* argv, int argc) {
   // This method is a bottleneck so that PlayerEntity can override at one point.
-  if (OOGameObserver* observer = ::GameController::currentObserver()) {
+  if (oo::GameObserver* observer = ::GameController::currentObserver()) {
     observer->shipEvent(UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0, this,
                         OOStringFromJSID(message).value_or(""));
   }
@@ -13910,22 +14025,22 @@ void ShipEntity::doScriptEvent(OOJSPropID scriptEvent, Entity* argument,
 
 // exposed for shaders; fake alert level
 // since NPCs don't have torus drive, they're never at condition green
-OOAlertCondition ShipEntity::alertCondition() {
-  if (status() == OOEntityStatus::kDocked) {
-    return OOAlertCondition::kDocked;
+oo::AlertCondition ShipEntity::alertCondition() {
+  if (status() == oo::EntityStatus::kDocked) {
+    return oo::AlertCondition::kDocked;
   }
   if (hasHostileTarget() || energy < maxEnergy / 4) {
-    return OOAlertCondition::kRed;
+    return oo::AlertCondition::kRed;
   }
-  return OOAlertCondition::kYellow;
+  return oo::AlertCondition::kYellow;
 }
 
-OOAlertCondition ShipEntity::realAlertCondition() {
-  if (status() == OOEntityStatus::kDocked) {
-    return OOAlertCondition::kDocked;
+oo::AlertCondition ShipEntity::realAlertCondition() {
+  if (status() == oo::EntityStatus::kDocked) {
+    return oo::AlertCondition::kDocked;
   }
   if (hasHostileTarget()) {
-    return OOAlertCondition::kRed;
+    return oo::AlertCondition::kRed;
   } else {
     ::ShipEntity* ship = nullptr;
     double scanrange2 = scannerRange * scannerRange;
@@ -13936,7 +14051,7 @@ OOAlertCondition ShipEntity::realAlertCondition() {
            (PLAYER != nullptr ? PLAYER->weaponsOnline() : false))) {
         if (HPdistance2((ship != nullptr ? ship->getPosition() : HPVector{}),
                         position) < scanrange2) {
-          return OOAlertCondition::kRed;
+          return oo::AlertCondition::kRed;
         }
       }
     }
@@ -13950,13 +14065,13 @@ OOAlertCondition ShipEntity::realAlertCondition() {
              (PLAYER != nullptr ? PLAYER->weaponsOnline() : false))) {
           if (HPdistance2((ship != nullptr ? ship->getPosition() : HPVector{}),
                           position) < scanrange2 * 1.5625) {
-            return OOAlertCondition::kRed;
+            return oo::AlertCondition::kRed;
           }
         }
       }
     }
     if (_group) {
-      OOShipGroupCursor cursor(_group.get());
+      oo::ShipGroupCursor cursor(_group.get());
       ::ShipEntity* batch[16];
       for (std::size_t count = ShipGroupCursorBatch(cursor, batch); count != 0;
            count = ShipGroupCursorBatch(cursor, batch)) {
@@ -13968,14 +14083,14 @@ OOAlertCondition ShipEntity::realAlertCondition() {
             if (HPdistance2(
                     (ship != nullptr ? ship->getPosition() : HPVector{}),
                     position) < scanrange2) {
-              return OOAlertCondition::kRed;
+              return oo::AlertCondition::kRed;
             }
           }
         }
       }
     }
     if (_escortGroup && _group != _escortGroup) {
-      OOShipGroupCursor cursor(_escortGroup.get());
+      oo::ShipGroupCursor cursor(_escortGroup.get());
       ::ShipEntity* batch[16];
       for (std::size_t count = ShipGroupCursorBatch(cursor, batch); count != 0;
            count = ShipGroupCursorBatch(cursor, batch)) {
@@ -13987,14 +14102,14 @@ OOAlertCondition ShipEntity::realAlertCondition() {
             if (HPdistance2(
                     (ship != nullptr ? ship->getPosition() : HPVector{}),
                     position) < scanrange2) {
-              return OOAlertCondition::kRed;
+              return oo::AlertCondition::kRed;
             }
           }
         }
       }
     }
   }
-  return OOAlertCondition::kYellow;
+  return oo::AlertCondition::kYellow;
 }
 
 // Exposed to AI and scripts.
@@ -14006,7 +14121,7 @@ std::optional<std::string> ShipEntity::descriptionForObjDump() {
   // result.
   std::string desc = std::format(
       "{} mass {:g}",
-      OOEntityWithDrawable::descriptionForObjDump().value_or("(null)"),
+      oo::EntityWithDrawable::descriptionForObjDump().value_or("(null)"),
       getMass());
   if (!getIsPlayer()) {
     desc =
@@ -14024,7 +14139,9 @@ std::optional<std::string> ShipEntity::descriptionForObjDump() {
    target's class is asked of the runtime, and its kind of entity of the
    entity's C++ part (getIsShip(), getIsVisualEffect()).
 */
-oo::PList OODefaultShipShaderMacros() {
+namespace oo {
+
+oo::PList DefaultShipShaderMacros() {
   // "ship-prefix-macros" of the material defaults, read once; an empty
   // dictionary if it is not one.
   static const oo::PList macros = [] {
@@ -14038,10 +14155,14 @@ oo::PList OODefaultShipShaderMacros() {
   return macros;
 }
 
+}  // namespace oo
+
 // is this the right place for this function now? - CIM
 // The target is the C++ entity; every entity's object was a kind of Entity.
-bool OOUniformBindingPermitted(const std::string& propertyName,
-                               Entity* bindingTarget) {
+namespace oo {
+
+bool UniformBindingPermitted(const std::string& propertyName,
+                             Entity* bindingTarget) {
   // the whitelists, read once (membership only)
   static const oo::PList wlDict = ResourceManager::whitelistDictionary();
   static const std::set<std::string> entityWhitelist =
@@ -14073,11 +14194,13 @@ bool OOUniformBindingPermitted(const std::string& propertyName,
   return false;
 }
 
-GLfloat getWeaponRangeFromType(OOWeaponType weapon_type) {
+}  // namespace oo
+
+GLfloat getWeaponRangeFromType(oo::WeaponType weapon_type) {
   // [nil weaponRange] answered 0.
   return weapon_type != nullptr ? weapon_type->weaponRange() : 0.0f;
 }
 
-bool isWeaponNone(OOWeaponType weapon) {
+bool isWeaponNone(oo::WeaponType weapon) {
   return weapon == nullptr || (weapon->identifier() == "EQ_WEAPON_NONE");
 }

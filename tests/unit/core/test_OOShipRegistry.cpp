@@ -19,17 +19,18 @@
 #include <string>
 #include <vector>
 
-#include "OOCacheManager.h"
-#include "OODebugStandards.h"
-#include "OODescription.h"
+#include <gtest/gtest.h>
+
+#include "CacheManager.h"
+#include "DebugStandards.h"
+#include "Description.h"
 #include "OOJSEngineCore.h"
 #include "OOJSPropID.h"
 #include "OOLegacyScriptWhitelist.h"
-#include "OOMaths.h"
-#include "OOProbabilitySet.h"
-#include "OOShipRegistry.h"
-#include "OOStringParsing.h"
-#include "oo_test.hpp"
+#include "Maths.h"
+#include "ProbabilitySet.h"
+#include "ShipRegistry.h"
+#include "StringParsing.h"
 #include "oofnd/PListParsing.hpp"
 
 // Link stubs: what OOShipRegistry.mm and OOCacheManager.mm reference whose
@@ -39,12 +40,12 @@
 class Universe;
 class PlayerEntity;
 PlayerEntity* gOOPlayer = nullptr;
-#include "OOEntityEnums.h"  // IWYU pragma: keep
+#include "EntityEnums.h"  // IWYU pragma: keep
 class Entity {
  public:
-  OOEntityStatus status();
+  oo::EntityStatus status();
 };
-OOEntityStatus Entity::status() { std::abort(); }
+oo::EntityStatus Entity::status() { std::abort(); }
 Universe* gSharedUniverse = nullptr;
 
 // UNIVERSE stays nil here, so the registry's guarded call never reaches it; the
@@ -63,32 +64,41 @@ oo::PList OOSanitizeLegacyScriptConditions(const oo::PList&,
                                            const std::optional<std::string>&) {
   std::abort();
 }
-bool ScanVectorFromString(const std::optional<std::string>&, Vector*) {
+std::optional<Vector> ScanVectorFromString(const std::optional<std::string>&) {
   std::abort();
 }
-bool ScanHPVectorFromString(const std::optional<std::string>&, HPVector*) {
+std::optional<HPVector> ScanHPVectorFromString(const std::optional<std::string>&) {
   std::abort();
 }
-bool ScanQuaternionFromString(const std::optional<std::string>&,
-                                  Quaternion*) {
+std::optional<Quaternion> ScanQuaternionFromString(const std::optional<std::string>&) {
   std::abort();
 }
-void OOStandardsDeprecated(const std::string&) { std::abort(); }
-void OOStandardsError(const std::string&) { std::abort(); }
+namespace oo {
+
+void StandardsDeprecated(const std::string&) { std::abort(); }
+void StandardsError(const std::string&) { std::abort(); }
 
 // Fakes the registry does call: standards are not enforced (the default), and
 // the ship library's category names are a fixed table (the real one expands
 // descriptions.plist through Universe).
-bool OOEnforceStandards(void) { return false; }
-std::string OOShipLibraryCategoryPlural(const std::string& category) {
+bool EnforceStandards(void) { return false; }
+
+}  // namespace oo
+
+namespace oo {
+
+std::string ShipLibraryCategoryPlural(const std::string& category) {
   if (category == "ship") return "Ships";
   if (category == "station") return "Stations";
   return "";
 }
 
+}  // namespace oo
+
+
 // OOCacheManager.mm calls the asynchronous work manager for its flush, which
 // the test never does (a C++ stand-in).
-OOAsyncWorkManager* OOAsyncWorkManager::sharedAsyncWorkManager() {
+oo::AsyncWorkManager* oo::AsyncWorkManager::sharedAsyncWorkManager() {
   std::abort();
 }
 
@@ -175,7 +185,7 @@ oo::PList FileNamed(const std::string& name) {
 // with the stand-in's answers.
 oo::PList ResourceManager::dictionaryFromFilesNamed(
     const std::string& fileName, const std::optional<std::string>& folderName,
-    OOResourceMergeMode mergeMode, bool useCache) {
+    oo::ResourceMergeMode mergeMode, bool useCache) {
   (void)folderName;
   (void)mergeMode;
   (void)useCache;
@@ -209,27 +219,25 @@ std::string Text(const oo::PList& plist) {
   return plist.isNull() ? "(null)" : oo::DescriptionOf(plist);
 }
 
-bool Pinned(const char* what, const std::string& actual,
+void Pinned(const char* what, const std::string& actual,
             const std::string& expected) {
-  if (OO_CHECK_EQ(actual, expected)) return true;
-  std::fprintf(stderr, "  %s got: %s\n", what, actual.c_str());
-  return false;
+  EXPECT_EQ(actual, expected) << what;
 }
 
 }  // namespace
 
-OO_TEST(sharedRegistryLoadsOnce) {
-  OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
-  OO_CHECK(registry != nullptr);
-  OO_CHECK(OOShipRegistry::sharedRegistry() == registry);
+TEST(OOShipRegistry, sharedRegistryLoadsOnce) {
+  oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
+  EXPECT_TRUE(registry != nullptr);
+  EXPECT_TRUE(oo::ShipRegistry::sharedRegistry() == registry);
   Pinned("files", Join(sFilesRead),
          "shipdata.plist shipdata-overrides.plist shipyard.plist "
          "shipyard-overrides.plist effectdata.plist shiplibrary.plist "
          "shiplibrary.plist");
 }
 
-OO_TEST(looksUpShipsEffectsAndShipyards) {
-  OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+TEST(OOShipRegistry, looksUpShipsEffectsAndShipyards) {
+  oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   Pinned("ship keys", Join(registry->shipKeys()),
          "adder cobra3-player coriolis-station");
   Pinned("adder", Text(registry->shipInfoForKey("adder")),
@@ -258,8 +266,8 @@ OO_TEST(looksUpShipsEffectsAndShipyards) {
          "name = \"Coriolis Station\"; ship = \"coriolis-station\"; }))");
 }
 
-OO_TEST(answersRoles) {
-  OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+TEST(OOShipRegistry, answersRoles) {
+  oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   Pinned("roles", Join(registry->shipRoles()),
          "[adder] [cobra3-player] [coriolis-station] coriolis hunter player "
          "station trader");
@@ -267,11 +275,11 @@ OO_TEST(answersRoles) {
          "adder cobra3-player");
   Pinned("hunters", Join(registry->shipKeysWithRole("hunter")), "adder");
   Pinned("none", Join(registry->shipKeysWithRole("pirate")), "");
-  OO_CHECK(registry->probabilitySetForRole("pirate") == nullptr);
-  OOProbabilitySet* traders = registry->probabilitySetForRole("trader");
-  OO_CHECK(traders != nullptr);
+  EXPECT_TRUE(registry->probabilitySetForRole("pirate") == nullptr);
+  oo::ProbabilitySet* traders = registry->probabilitySetForRole("trader");
+  EXPECT_TRUE(traders != nullptr);
   if (traders != nullptr) {
-    OO_CHECK_EQ(traders->count(), 2u);
+    EXPECT_EQ(traders->count(), 2u);
     Pinned("trader weights",
            std::to_string(traders->weightForObject(oo::PList("adder"))) + " " +
                std::to_string(
@@ -286,21 +294,21 @@ OO_TEST(answersRoles) {
          "(nullopt)");
 }
 
-OO_TEST(replacesAnEntry) {
-  OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+TEST(OOShipRegistry, replacesAnEntry) {
+  oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   registry->setShipInfoForKey("viper", Parse("{ name = Viper; }"));
   Pinned("viper", Text(registry->shipInfoForKey("viper")), "{name = Viper; }");
   Pinned("ship keys", Join(registry->shipKeys()),
          "adder cobra3-player coriolis-station viper");
 }
 
-OO_TEST(reloadMakesANewRegistryFromTheCache) {
-  OOShipRegistry* before = OOShipRegistry::sharedRegistry();
+TEST(OOShipRegistry, reloadMakesANewRegistryFromTheCache) {
+  oo::ShipRegistry* before = oo::ShipRegistry::sharedRegistry();
   sFilesRead.clear();
-  OOShipRegistry::reload();
-  OOShipRegistry* after = OOShipRegistry::sharedRegistry();
-  OO_CHECK(after != nullptr);
-  OO_CHECK(after != before);
+  oo::ShipRegistry::reload();
+  oo::ShipRegistry* after = oo::ShipRegistry::sharedRegistry();
+  EXPECT_TRUE(after != nullptr);
+  EXPECT_TRUE(after != before);
   Pinned("files", Join(sFilesRead), "shiplibrary.plist shiplibrary.plist");
   Pinned("ship keys", Join(after->shipKeys()),
          "adder cobra3-player coriolis-station");
@@ -317,11 +325,11 @@ OO_TEST(reloadMakesANewRegistryFromTheCache) {
 // Subentity declarations (the loader's canonicalisation and validation): a
 // fresh load of the subentity data set, the registry's cache cleared first so
 // that +reload reads the files again.
-OO_TEST(canonicalizesSubentityDeclarations) {
+TEST(OOShipRegistry, canonicalizesSubentityDeclarations) {
   sSubentityData = true;
-  OOCacheManager::sharedCache()->clearCache("ship registry");
-  OOShipRegistry::reload();
-  OOShipRegistry* registry = OOShipRegistry::sharedRegistry();
+  oo::CacheManager::sharedCache()->clearCache("ship registry");
+  oo::ShipRegistry::reload();
+  oo::ShipRegistry* registry = oo::ShipRegistry::sharedRegistry();
   Pinned("ship keys", Join(registry->shipKeys()),
          "cobra3-player dock mothership turret wreck");
   Pinned(
@@ -352,5 +360,3 @@ OO_TEST(canonicalizesSubentityDeclarations) {
          "[cobra3-player] [dock] [mothership] [turret] [wreck] player trader");
   sSubentityData = false;
 }
-
-OO_TEST_MAIN()

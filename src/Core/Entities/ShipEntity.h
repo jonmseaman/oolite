@@ -30,128 +30,138 @@
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
-#include "OOEntityWithDrawable.h"
+#include "EntityWithDrawable.h"
 #include "OOJSPropID.h"
-#include "OOPlanetEntity.h"
-#include "OORoleSet.h"
 #include "Octree.h"
+#include "PlanetEntity.h"
+#include "RoleSet.h"
 #include "oofnd/PList.hpp"
 #include "oofnd/WeakSet.hpp"
 
 class StationEntity;
-class OOMesh;
+
+namespace oo {
+
+class Mesh;
+
+}  // namespace oo
+
 #include "OOScript.h"  // std::shared_ptr<OOScript> members and results
 class WormholeEntity;
-#include "AI.h"               // shipAI is std::shared_ptr
-#include "OOCharacter.h"      // the crew is std::shared_ptr
-#include "OOColor.h"          // the colours are std::shared_ptr members
-#include "OOEquipmentType.h"  // OOWeaponType is a C++ pointer
-#include "OOPolygonSprite.h"  // OOHUDBeaconIcon: the beacon drawable is std::shared_ptr
-#include "OOShipGroup.h"  // the groups are std::shared_ptr
-class OOFlasherEntity;
-class OOExhaustPlumeEntity;  // Universe.h's, for the members of
-                             // ShipEntityAI.cpp's scans.
-typedef bool (*EntityFilterPredicate)(Entity* entity, void* parameter);
+#include "AI.h"             // shipAI is std::shared_ptr
+#include "Character.h"      // the crew is std::shared_ptr
+#include "Color.h"          // the colours are std::shared_ptr members
+#include "EquipmentType.h"  // OOWeaponType is a C++ pointer
+#include "PolygonSprite.h"  // OOHUDBeaconIcon: the beacon drawable is std::shared_ptr
+#include "ShipGroup.h"  // the groups are std::shared_ptr
 
-#define MAX_TARGETS 24
-#define RAIDER_MAX_CARGO 5
-#define MERCHANTMAN_MAX_CARGO 125
+namespace oo {
 
-#define PIRATES_PREFER_PLAYER true
+class FlasherEntity;
+class ExhaustPlumeEntity;
 
-#define TURRET_MINIMUM_COS 0.20f
+}  // namespace oo
 
-#define SHIP_THRUST_FACTOR 5.0f
-#define AFTERBURNER_BURNRATE 0.25f
+// Universe.h's, for the members of ShipEntityAI.cpp's scans.
 
-#define CLOAKING_DEVICE_ENERGY_RATE 12.8f
-#define CLOAKING_DEVICE_MIN_ENERGY 128
-#define CLOAKING_DEVICE_START_ENERGY 0.75f
+using EntityFilterPredicate = bool (*)(Entity* entity, void* parameter);
 
-#define MILITARY_JAMMER_ENERGY_RATE 3
-#define MILITARY_JAMMER_MIN_ENERGY 128
+inline constexpr int MAX_TARGETS = 24;
+inline constexpr int RAIDER_MAX_CARGO = 5;
+inline constexpr int MERCHANTMAN_MAX_CARGO = 125;
 
-#define COMBAT_IN_RANGE_FACTOR 0.035f
-#define COMBAT_BROADSIDE_IN_RANGE_FACTOR 0.020f
-#define COMBAT_OUT_RANGE_FACTOR 0.500f
-#define COMBAT_BROADSIDE_RANGE_FACTOR 0.900f
-#define COMBAT_WEAPON_RANGE_FACTOR 1.200f
-#define COMBAT_JINK_OFFSET 500.0f
+inline constexpr auto PIRATES_PREFER_PLAYER = true;
 
-#define SHIP_COOLING_FACTOR 0.1f
+inline constexpr float TURRET_MINIMUM_COS = 0.20f;
+
+inline constexpr float SHIP_THRUST_FACTOR = 5.0f;
+inline constexpr float AFTERBURNER_BURNRATE = 0.25f;
+
+inline constexpr float CLOAKING_DEVICE_ENERGY_RATE = 12.8f;
+inline constexpr int CLOAKING_DEVICE_MIN_ENERGY = 128;
+inline constexpr float CLOAKING_DEVICE_START_ENERGY = 0.75f;
+
+inline constexpr int MILITARY_JAMMER_ENERGY_RATE = 3;
+inline constexpr int MILITARY_JAMMER_MIN_ENERGY = 128;
+
+inline constexpr float COMBAT_IN_RANGE_FACTOR = 0.035f;
+inline constexpr float COMBAT_BROADSIDE_IN_RANGE_FACTOR = 0.020f;
+inline constexpr float COMBAT_OUT_RANGE_FACTOR = 0.500f;
+inline constexpr float COMBAT_BROADSIDE_RANGE_FACTOR = 0.900f;
+inline constexpr float COMBAT_WEAPON_RANGE_FACTOR = 1.200f;
+inline constexpr float COMBAT_JINK_OFFSET = 500.0f;
+
+inline constexpr float SHIP_COOLING_FACTOR = 0.1f;
 // heat taken from energy damage depends on mass
 // but limit maximum rate since masses vary so much
 // Cobra III ~=215000
-#define SHIP_ENERGY_DAMAGE_TO_HEAT_FACTOR \
-  (mass > 400000 ? 200000 / mass : 0.5)  // the ShipEntity member mass
-#define SHIP_INSULATION_FACTOR 0.00175f
-#define SHIP_MAX_CABIN_TEMP 256.0f
-#define SHIP_MIN_CABIN_TEMP 60.0f
-#define EJECTA_TEMP_FACTOR 0.85f
-#define DEFAULT_HYPERSPACE_SPIN_TIME 15.0f
+// the ShipEntity member mass
+#define SHIP_ENERGY_DAMAGE_TO_HEAT_FACTOR (mass > 400000 ? 200000 / mass : 0.5)
+inline constexpr float SHIP_INSULATION_FACTOR = 0.00175f;
+inline constexpr float SHIP_MAX_CABIN_TEMP = 256.0f;
+inline constexpr float SHIP_MIN_CABIN_TEMP = 60.0f;
+inline constexpr float EJECTA_TEMP_FACTOR = 0.85f;
+inline constexpr float DEFAULT_HYPERSPACE_SPIN_TIME = 15.0f;
 
-#define SUN_TEMPERATURE 1250.0f
+inline constexpr float SUN_TEMPERATURE = 1250.0f;
 
-#define MAX_ESCORTS 16
-#define ESCORT_SPACING_FACTOR 3.0
+inline constexpr int MAX_ESCORTS = 16;
+inline constexpr double ESCORT_SPACING_FACTOR = 3.0;
 
-#define SHIPENTITY_MAX_MISSILES 32
+inline constexpr int SHIPENTITY_MAX_MISSILES = 32;
 
-#define TURRET_TYPICAL_ENERGY 25.0f
+inline constexpr float TURRET_TYPICAL_ENERGY = 25.0f;
 #define TURRET_SHOT_SPEED 2000.0f
 #define TURRET_SHOT_DURATION 3.0
-#define TURRET_SHOT_RANGE (TURRET_SHOT_SPEED * TURRET_SHOT_DURATION)
+inline constexpr auto TURRET_SHOT_RANGE =
+    (TURRET_SHOT_SPEED * TURRET_SHOT_DURATION);
 #define TURRET_SHOT_FREQUENCY \
   (TURRET_SHOT_DURATION * TURRET_SHOT_DURATION * TURRET_SHOT_DURATION / 100.0)
 
 #define NPC_PLASMA_SPEED 1500.0f
 #define MAIN_PLASMA_DURATION 5.0
-#define NPC_PLASMA_RANGE (MAIN_PLASMA_DURATION * NPC_PLASMA_SPEED)
+inline constexpr auto NPC_PLASMA_RANGE =
+    (MAIN_PLASMA_DURATION * NPC_PLASMA_SPEED);
 
 #define PLAYER_PLASMA_SPEED 1000.0f
-#define PLAYER_PLASMA_RANGE (MAIN_PLASMA_DURATION * PLAYER_PLASMA_SPEED)
+inline constexpr auto PLAYER_PLASMA_RANGE =
+    (MAIN_PLASMA_DURATION * PLAYER_PLASMA_SPEED);
 
-#define TRACTOR_FORCE 2500.0f
+inline constexpr float TRACTOR_FORCE = 2500.0f;
 
 inline constexpr std::string_view AIMS_AGGRESSOR_SWITCHED_TARGET =
     "AGGRESSOR_SWITCHED_TARGET";
 
 // number of vessels considered when scanning around
-#define MAX_SCAN_NUMBER 32
+inline constexpr int MAX_SCAN_NUMBER = 32;
 
-#define BASELINE_SHIELD_LEVEL 128.0f  // Max shield level with no boosters.
-#define INITIAL_SHOT_TIME 100.0
+// Max shield level with no boosters.
+inline constexpr float BASELINE_SHIELD_LEVEL = 128.0f;
+inline constexpr double INITIAL_SHOT_TIME = 100.0;
 
-#define MIN_FUEL 0  // minimum fuel required for afterburner use
+inline constexpr int MIN_FUEL = 0;  // minimum fuel required for afterburner use
 #ifdef OO_DUMP_PLANETINFO
 // debugging planetinfo needs rapid jumping
-#define MAX_JUMP_RANGE 150.0
+inline constexpr double MAX_JUMP_RANGE = 150.0;
 #else
-#define MAX_JUMP_RANGE 7.0  // the 7 ly limit
+inline constexpr double MAX_JUMP_RANGE = 7.0;  // the 7 ly limit
 #endif
 
-#define ENTITY_PERSONALITY_MAX 0x7FFFU
-#define ENTITY_PERSONALITY_INVALID 0xFFFFU
+inline constexpr unsigned ENTITY_PERSONALITY_MAX = 0x7FFFU;
+inline constexpr unsigned ENTITY_PERSONALITY_INVALID = 0xFFFFU;
 
-#define WEAPON_COOLING_FACTOR 6.0f
+inline constexpr float WEAPON_COOLING_FACTOR = 6.0f;
 #define NPC_MAX_WEAPON_TEMP 256.0f
 #define WEAPON_COOLING_CUTOUT 0.85f
 
@@ -159,30 +169,31 @@ inline constexpr std::string_view AIMS_AGGRESSOR_SWITCHED_TARGET =
 #define COMBAT_AI_WEAPON_TEMP_USABLE WEAPON_COOLING_CUTOUT* NPC_MAX_WEAPON_TEMP
 // factor determining how close to target AI has to be to be confident in aim
 // higher factor makes confident at longer ranges
-#define COMBAT_AI_CONFIDENCE_FACTOR 1250000.0f
-#define COMBAT_AI_ISNT_AWFUL 0.0f
+inline constexpr float COMBAT_AI_CONFIDENCE_FACTOR = 1250000.0f;
+inline constexpr float COMBAT_AI_ISNT_AWFUL = 0.0f;
 // removes OOBehaviour::kAttackFlyToTargetSix/TWELVE (unless thargoid)
-#define COMBAT_AI_IS_SMART 5.0f
+inline constexpr float COMBAT_AI_IS_SMART = 5.0f;
 // adds BEHAVIOUR_(FLEE_)EVASIVE_ACTION
-#define COMBAT_AI_FLEES_BETTER 6.0f
+inline constexpr float COMBAT_AI_FLEES_BETTER = 6.0f;
 // adds OOBehaviour::kAttackBreakOffTarget
-#define COMBAT_AI_DOGFIGHTER 6.5f
+inline constexpr float COMBAT_AI_DOGFIGHTER = 6.5f;
 // adds OOBehaviour::kAttackSlowDogfight
-#define COMBAT_AI_TRACKS_CLOSER 7.5f
-#define COMBAT_AI_USES_SNIPING 8.5f
+inline constexpr float COMBAT_AI_TRACKS_CLOSER = 7.5f;
+inline constexpr float COMBAT_AI_USES_SNIPING = 8.5f;
 // adds OOBehaviour::kAttackSniper
-#define COMBAT_AI_FLEES_BETTER_2 9.0f
+inline constexpr float COMBAT_AI_FLEES_BETTER_2 = 9.0f;
 // AI reacts to changes in target path in about 1.5 seconds.
-#define COMBAT_AI_STANDARD_REACTION_TIME 1.5f
+inline constexpr float COMBAT_AI_STANDARD_REACTION_TIME = 1.5f;
 
 #define MAX_LANDING_SPEED 50.0
-#define MAX_LANDING_SPEED2 (MAX_LANDING_SPEED * MAX_LANDING_SPEED)
+inline constexpr auto MAX_LANDING_SPEED2 =
+    (MAX_LANDING_SPEED * MAX_LANDING_SPEED);
 
-#define MAX_COS \
-  0.995  // cos(5 degrees) is close enough in most cases for navigation
-#define MAX_COS2 (MAX_COS * MAX_COS)
+// cos(5 degrees) is close enough in most cases for navigation
+#define MAX_COS 0.995
+inline constexpr auto MAX_COS2 = (MAX_COS * MAX_COS);
 
-#include "OOBehaviour.h"
+#include "Behaviour.h"
 
 /*typedef enum
 {
@@ -195,9 +206,11 @@ inline constexpr std::string_view AIMS_AGGRESSOR_SWITCHED_TARGET =
         WEAPON_THARGOID_LASER			= 10,
         WEAPON_UNDEFINED
         } OOWeaponType; */
-typedef OOEquipmentType* OOWeaponType;
+namespace oo {
 
-enum class OOAlertCondition : std::int32_t {
+using WeaponType = oo::EquipmentType*;
+
+enum class AlertCondition : std::int32_t {
   // Alert conditions are used by player and station entities.
   // NOTE: numerical values are available to scripts and shaders.
   kDocked = 0,
@@ -205,24 +218,33 @@ enum class OOAlertCondition : std::int32_t {
   kYellow = 2,
   kRed = 3
 };
-static_assert(oo::ToUnderlying(OOAlertCondition::kDocked) == 0);
-static_assert(oo::ToUnderlying(OOAlertCondition::kGreen) == 1);
-static_assert(oo::ToUnderlying(OOAlertCondition::kYellow) == 2);
-static_assert(oo::ToUnderlying(OOAlertCondition::kRed) == 3);
+
+}  // namespace oo
+
+static_assert(oo::ToUnderlying(oo::AlertCondition::kDocked) == 0);
+static_assert(oo::ToUnderlying(oo::AlertCondition::kGreen) == 1);
+static_assert(oo::ToUnderlying(oo::AlertCondition::kYellow) == 2);
+static_assert(oo::ToUnderlying(oo::AlertCondition::kRed) == 3);
 
 // OOShipDamageType (plain header).
-#include "OOEntityEnums.h"
+#include "EntityEnums.h"
 
-struct OOShipSaveContext;     // ShipEntityLoadRestore.h
+namespace oo {
+
+struct ShipSaveContext;
+
+}  // namespace oo
+
+// ShipEntityLoadRestore.h
 struct ShipEntityTestAccess;  // the unit tests' reader of the private members
 
 /*	The ship's state and members.
 
         Every data member is zero-initialised.
 */
-class ShipEntity : public OOEntityWithDrawable,
-                   public cxx::OOSubEntityInterface  // <OOSubEntity>
-{
+class ShipEntity : public oo::EntityWithDrawable,
+                   public cxx::OOSubEntityInterface {
+  // <OOSubEntity>
  public:
   /*	-initWithKey:definition:'s body between [super init] and the set-up
      from the dictionary. initShipSetUp() runs it, and then the set-up. Run
@@ -265,8 +287,8 @@ class ShipEntity : public OOEntityWithDrawable,
   // subentity lists, AI scripts.
   virtual bool setUpOneStandardSubentity(
       const oo::PList& subentDict,
-      bool asTurret);  // virtual: a test seam (test_StationEntity's station
-                       // overrides it)
+      // virtual: a test seam (test_StationEntity's station overrides it)
+      bool asTurret);
   bool isTemplateCargoPod();
   void setUpCargoType(const std::string& cargoString);
   void removeScript();
@@ -278,8 +300,8 @@ class ShipEntity : public OOEntityWithDrawable,
   void setSunGlareFilter(GLfloat newValue);
   GLfloat getAccuracy();
   void setAccuracy(GLfloat new_accuracy);
-  ::OOMesh* mesh();
-  void setMesh(::OOMesh* mesh);
+  ::oo::Mesh* mesh();
+  void setMesh(::oo::Mesh* mesh);
   BoundingBox getTotalBoundingBox();
   virtual Vector forwardVector();
   Vector upVector();
@@ -301,8 +323,8 @@ class ShipEntity : public OOEntityWithDrawable,
   void setSubEntityTakingDamage(::ShipEntity* sub);
   ::OOScript* shipScript();
   ::OOScript* shipAIScript();
-  OOTimeAbsolute shipAIScriptWakeTime();
-  void setAIScriptWakeTime(OOTimeAbsolute t);
+  oo::TimeAbsolute shipAIScriptWakeTime();
+  void setAIScriptWakeTime(oo::TimeAbsolute t);
   std::optional<std::string> descriptionComponents() const override;
 
   // bounding boxes, octree hit tests, universe add / remove, beacons, boulders,
@@ -325,7 +347,7 @@ class ShipEntity : public OOEntityWithDrawable,
   void setBeaconLabel(const std::optional<std::string>& blabel);
   bool isVisible() override;
   bool isBeacon();
-  OOHUDBeaconIcon* beaconDrawable();  // borrowed
+  oo::HUDBeaconIcon* beaconDrawable();  // borrowed
   Entity* prevBeacon();
   virtual Entity* nextBeacon();
   Entity* nextBeaconEntity();  // nextBeacon(), null for none
@@ -340,7 +362,7 @@ class ShipEntity : public OOEntityWithDrawable,
 
   // escort creation, ship data key, weapon offsets, octree collision checks,
   // subentity geometry, escape-pod launch.
-  void setUpOneEscort(::ShipEntity* escorter, ::OOShipGroup* escortGroup,
+  void setUpOneEscort(::ShipEntity* escorter, ::oo::ShipGroup* escortGroup,
                       const std::string& escortRole, HPVector ex_pos,
                       uint8_t currentEscortCount);
   std::optional<std::string> shipDataKey();
@@ -356,28 +378,28 @@ class ShipEntity : public OOEntityWithDrawable,
   std::vector<Vector> getStarboardWeaponOffset();
   bool getIsFrangible();
   bool suppressFlightNotifications();
-  OOScanClass getScanClass() override;
+  oo::ScanClass getScanClass() override;
   bool canCollide() override;
   bool checkCloseCollisionWith(Entity* other) override;
   BoundingBox findSubentityBoundingBox();
   Triangle absoluteIJKForSubentity();
   void addSubentityToCollisionRadius(Entity* subent);
   ::ShipEntity* launchPodWithCrew(
-      const std::vector<std::shared_ptr<OOCharacter>>& podCrew);
+      const std::vector<std::shared_ptr<oo::Character>>& podCrew);
   bool validForAddToUniverse() override;
 
   // update:.
-  void update(OOTimeDelta delta_t) override;
+  void update(oo::TimeDelta delta_t) override;
 
   // behaviour dispatch, attack response, equipment queries.
-  void processBehaviour(OOTimeDelta delta_t);
+  void processBehaviour(oo::TimeDelta delta_t);
   void noteFrustration(const std::string& context);
   void respondToAttackFrom(Entity* from, Entity* other);
   bool hasOneEquipmentItem(const std::string& itemKey, bool includeWeapons,
                            bool loading);
   bool hasOneEquipmentItemIncludingMissiles(const std::string& itemKey,
                                             bool includeMissiles, bool loading);
-  virtual bool hasPrimaryWeapon(OOWeaponType weaponType);
+  virtual bool hasPrimaryWeapon(oo::WeaponType weaponType);
   std::size_t countEquipmentItem(const std::string& eqkey);
   bool hasEquipmentItem(const oo::PList& equipmentKeys, bool includeWeapons,
                         bool loading);
@@ -395,21 +417,23 @@ class ShipEntity : public OOEntityWithDrawable,
   // equipment validity and adding, weapon mounts, scripting lists.
   virtual bool canAddEquipment(const std::string& equipmentKeyIn,
                                const std::string& context);
-  OOWeaponFacingSet weaponFacings();
-  OOWeaponType weaponTypeIDForFacing(OOWeaponFacing facing, bool strict);
-  virtual ::OOEquipmentType* weaponTypeForFacing(OOWeaponFacing facing,
-                                                 bool strict);
-  virtual std::vector<std::shared_ptr<::OOEquipmentType>> missilesList();
+  oo::WeaponFacingSet weaponFacings();
+  oo::WeaponType weaponTypeIDForFacing(oo::WeaponFacing facing, bool strict);
+  virtual ::oo::EquipmentType* weaponTypeForFacing(oo::WeaponFacing facing,
+                                                   bool strict);
+  virtual std::vector<std::shared_ptr<::oo::EquipmentType>> missilesList();
   virtual oo::PList passengerListForScripting();
   virtual oo::PList parcelListForScripting();
   virtual oo::PList contractListForScripting();
-  ::OOEquipmentType* generateMissileEquipmentTypeFrom(const std::string& role);
-  std::vector<std::shared_ptr<::OOEquipmentType>> equipmentListForScripting();
+  ::oo::EquipmentType* generateMissileEquipmentTypeFrom(
+      const std::string& role);
+  std::vector<std::shared_ptr<::oo::EquipmentType>> equipmentListForScripting();
   bool equipmentValidToAdd(const std::string& equipmentKey,
                            const std::string& context);
   bool equipmentValidToAdd(const std::string& fullEquipmentKey, bool loading,
                            const std::string& context);
-  virtual bool setWeaponMount(OOWeaponFacing facing, const std::string& eqKey);
+  virtual bool setWeaponMount(oo::WeaponFacing facing,
+                              const std::string& eqKey);
   virtual bool addEquipmentItem(const std::string& equipmentKey,
                                 const std::string& context);
   virtual bool addEquipmentItem(const std::string& equipmentKeyIn,
@@ -421,12 +445,12 @@ class ShipEntity : public OOEntityWithDrawable,
   // equipment removal, missile selection, capacities and has-equipment
   // predicates, shields.
   virtual void removeEquipmentItem(const std::string& equipmentKey);
-  virtual bool removeExternalStore(::OOEquipmentType* eqType);
-  ::OOEquipmentType* verifiedMissileTypeFromRole(
+  virtual bool removeExternalStore(::oo::EquipmentType* eqType);
+  ::oo::EquipmentType* verifiedMissileTypeFromRole(
       const std::string& requestedRole);
-  ::OOEquipmentType* selectMissile();
+  ::oo::EquipmentType* selectMissile();
   void removeAllEquipment();
-  virtual OOCreditsQuantity removeMissiles();
+  virtual oo::CreditsQuantity removeMissiles();
   virtual std::size_t parcelCount();
   virtual std::size_t passengerCount();
   virtual std::size_t passengerCapacity();
@@ -523,18 +547,18 @@ class ShipEntity : public OOEntityWithDrawable,
   void drawSubEntityImmediate(bool immediate, bool translucent) override;
   GLfloat* scannerDisplayColorForShip(::ShipEntity* otherShip, bool isHostile,
                                       bool flash,
-                                      ::OOColor* scannerDisplayColor1,
-                                      ::OOColor* scannerDisplayColor2,
-                                      ::OOColor* scannerDisplayColorH1,
-                                      ::OOColor* scannerDisplayColorH2);
-  void setScannerDisplayColor1(::OOColor* color);
-  void setScannerDisplayColor2(::OOColor* color);
-  ::OOColor* scannerDisplayColor1();
-  ::OOColor* scannerDisplayColor2();
-  void setScannerDisplayColorHostile1(::OOColor* color);
-  void setScannerDisplayColorHostile2(::OOColor* color);
-  ::OOColor* scannerDisplayColorHostile1();
-  ::OOColor* scannerDisplayColorHostile2();
+                                      ::oo::Color* scannerDisplayColor1,
+                                      ::oo::Color* scannerDisplayColor2,
+                                      ::oo::Color* scannerDisplayColorH1,
+                                      ::oo::Color* scannerDisplayColorH2);
+  void setScannerDisplayColor1(::oo::Color* color);
+  void setScannerDisplayColor2(::oo::Color* color);
+  ::oo::Color* scannerDisplayColor1();
+  ::oo::Color* scannerDisplayColor2();
+  void setScannerDisplayColorHostile1(::oo::Color* color);
+  void setScannerDisplayColorHostile2(::oo::Color* color);
+  ::oo::Color* scannerDisplayColorHostile1();
+  ::oo::Color* scannerDisplayColorHostile2();
   bool isCloaked();
   bool getCloakPassive();
   void setCloaked(bool cloak);
@@ -555,14 +579,14 @@ class ShipEntity : public OOEntityWithDrawable,
   void resumePostProximityAlert();
   double getMessageTime();
   void setMessageTime(double value);
-  ::OOShipGroup* group();
-  void setGroup(::OOShipGroup* group);
-  ::OOShipGroup* escortGroup();
-  void setEscortGroup(::OOShipGroup* group);
+  ::oo::ShipGroup* group();
+  void setGroup(::oo::ShipGroup* group);
+  ::oo::ShipGroup* escortGroup();
+  void setEscortGroup(::oo::ShipGroup* group);
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  ::OOShipGroup* rawEscortGroup();
+  ::oo::ShipGroup* rawEscortGroup();
 #endif
-  ::OOShipGroup* stationGroup();
+  ::oo::ShipGroup* stationGroup();
   bool hasEscorts();
   std::vector<oo::EntityHold> escorts();
   std::vector<oo::EntityHold> escortArray();
@@ -580,8 +604,8 @@ class ShipEntity : public OOEntityWithDrawable,
   std::optional<std::string> getDisplayName();
   std::optional<std::string> scanDescriptionForScripting();
   std::optional<std::string> scanDescription();
-  virtual void setName(
-      const std::optional<std::string>& inName);  // PlayerEntity overrides
+  // PlayerEntity overrides
+  virtual void setName(const std::optional<std::string>& inName);
   void setShipUniqueName(const std::optional<std::string>& inName);
   void setShipClassName(const std::optional<std::string>& inName);
   void setDisplayName(const std::optional<std::string>& inName);
@@ -591,7 +615,7 @@ class ShipEntity : public OOEntityWithDrawable,
   // transition, nearest planet.
   std::optional<std::string> identFromShip(::ShipEntity* otherShip);
   bool hasRole(const std::string& role);
-  std::shared_ptr<::OORoleSet> getRoleSet();  // null where there is none
+  std::shared_ptr<::oo::RoleSet> getRoleSet();  // null where there is none
   void addRole(const std::string& role);
   void addRole(const std::string& role, float probability);
   void removeRole(const std::string& role);
@@ -621,13 +645,13 @@ class ShipEntity : public OOEntityWithDrawable,
   bool isHostileTo(Entity* entity);
   GLfloat getWeaponRange();
   void setWeaponRange(GLfloat value);
-  void setWeaponDataFromType(OOWeaponType weapon_type);
+  void setWeaponDataFromType(oo::WeaponType weapon_type);
   float energyRechargeRate();
   void setEnergyRechargeRate(GLfloat newValue);
   float weaponRechargeRate();
   void setWeaponRechargeRate(float value);
   void setWeaponEnergy(float value);
-  virtual OOWeaponFacing getCurrentWeaponFacing();
+  virtual oo::WeaponFacing getCurrentWeaponFacing();
   GLfloat getScannerRange();
   void setScannerRange(GLfloat value);
   Vector getReference();
@@ -635,25 +659,25 @@ class ShipEntity : public OOEntityWithDrawable,
   bool getReportAIMessages();
   void setReportAIMessages(bool yn);
   void transitionToAegisNone();
-  virtual ::OOPlanetEntity* findNearestPlanet();
+  virtual ::oo::PlanetEntity* findNearestPlanet();
   Entity* findNearestStellarBody();  // an OOStellarBody
-  ::OOPlanetEntity* findNearestPlanetExcludingMoons();
+  ::oo::PlanetEntity* findNearestPlanetExcludingMoons();
 
   // aegis, home and destination systems, status, crew, AI and ship script,
   // fuel.
-  OOAegisStatus checkForAegis();
+  oo::AegisStatus checkForAegis();
   void forceAegisCheck();
   bool withinStationAegis();
   Entity* lastAegisLock();  // a planet or sun, its C++ entity
   void setLastAegisLock(Entity* lastAegisLock);
-  OOSystemID homeSystem();
-  OOSystemID destinationSystem();
-  void setHomeSystem(OOSystemID s);
-  void setDestinationSystem(OOSystemID s);
-  void setStatus(OOEntityStatus stat) override;
+  oo::SystemID homeSystem();
+  oo::SystemID destinationSystem();
+  void setHomeSystem(oo::SystemID s);
+  void setDestinationSystem(oo::SystemID s);
+  void setStatus(oo::EntityStatus stat) override;
   void setLaunchDelay(double delay);
-  std::optional<std::vector<std::shared_ptr<OOCharacter>>> getCrew();
-  void setCrew(const std::optional<std::vector<std::shared_ptr<OOCharacter>>>&
+  std::optional<std::vector<std::shared_ptr<oo::Character>>> getCrew();
+  void setCrew(const std::optional<std::vector<std::shared_ptr<oo::Character>>>&
                    crewArray);
   void setSingleCrewWithRole(const std::string& crewRole);
   std::vector<oo::PList> crewForScripting();
@@ -665,9 +689,9 @@ class ShipEntity : public OOEntityWithDrawable,
   bool hasAutoWeapons();
   void setShipScript(const std::optional<std::string>& script_name);
   double getFrustration();
-  OOFuelQuantity getFuel();
-  void setFuel(OOFuelQuantity amount);
-  OOFuelQuantity fuelCapacity();
+  oo::FuelQuantity getFuel();
+  void setFuel(oo::FuelQuantity amount);
+  oo::FuelQuantity fuelCapacity();
   virtual GLfloat fuelChargeRate();  // PlayerEntity overrides
 
   // sticks, bounty and legal status, commodities and cargo, speed.
@@ -678,30 +702,31 @@ class ShipEntity : public OOEntityWithDrawable,
   void setYaw(double amount);
   void setThrust(double amount);
   void setThrustForDemo(float factor);
-  virtual void setBounty(OOCreditsQuantity amount);
-  virtual void setBounty(OOCreditsQuantity amount, OOLegalStatusReason reason);
-  virtual void setBounty(OOCreditsQuantity amount, const std::string& reason);
-  virtual OOCreditsQuantity getBounty();
+  virtual void setBounty(oo::CreditsQuantity amount);
+  virtual void setBounty(oo::CreditsQuantity amount,
+                         oo::LegalStatusReason reason);
+  virtual void setBounty(oo::CreditsQuantity amount, const std::string& reason);
+  virtual oo::CreditsQuantity getBounty();
   virtual int legalStatus();
-  void setCommodity(const std::string& co_type, OOCargoQuantity co_amount);
+  void setCommodity(const std::string& co_type, oo::CargoQuantity co_amount);
   void setCommodityForPod(const std::optional<std::string>& co_type,
-                          OOCargoQuantity co_amount);
+                          oo::CargoQuantity co_amount);
   std::optional<std::string> commodityType();
-  OOCargoQuantity commodityAmount();
-  OOCargoQuantity maxAvailableCargoSpace();
-  void setMaxAvailableCargoSpace(OOCargoQuantity newValue);
-  OOCargoQuantity availableCargoSpace();
-  virtual OOCargoQuantity cargoQuantityOnBoard();
-  OOCargoType cargoType();
+  oo::CargoQuantity commodityAmount();
+  oo::CargoQuantity maxAvailableCargoSpace();
+  void setMaxAvailableCargoSpace(oo::CargoQuantity newValue);
+  oo::CargoQuantity availableCargoSpace();
+  virtual oo::CargoQuantity cargoQuantityOnBoard();
+  oo::CargoType cargoType();
   std::vector<oo::EntityHold>* getCargo();
   std::size_t cargoCount();
   virtual oo::PList cargoListForScripting();
   void setCargo(const std::vector<oo::EntityHold>& some_cargo);
   bool addCargo(const std::vector<oo::EntityHold>& some_cargo);
-  bool removeCargo(const std::string& commodity, OOCargoQuantity amount);
+  bool removeCargo(const std::string& commodity, oo::CargoQuantity amount);
   bool showScoopMessage();
-  OOCargoFlag cargoFlag();
-  void setCargoFlag(OOCargoFlag flag);
+  oo::CargoFlag cargoFlag();
+  void setCargoFlag(oo::CargoFlag flag);
   void setSpeed(double amount);
   void setDesiredSpeed(double amount);
   double desiredSpeed();
@@ -746,11 +771,11 @@ class ShipEntity : public OOEntityWithDrawable,
   bool getIsHulk();
   void setHulk(bool isNowHulk);
   virtual void noteTakingDamage(double amount, Entity* entity,
-                                OOShipDamageType type);
-  void noteKilledBy(Entity* whom, OOShipDamageType type);
+                                oo::ShipDamageType type);
+  void noteKilledBy(Entity* whom, oo::ShipDamageType type);
 
   // destruction, rescaling, cargo debris, explosions, energy blast.
-  virtual void getDestroyedBy(Entity* whom, OOShipDamageType type);
+  virtual void getDestroyedBy(Entity* whom, oo::ShipDamageType type);
   void rescaleBy(GLfloat factor) override;
   void rescaleBy(GLfloat factor, bool writeToCache) override;
   void releaseCargoPodsDebris();
@@ -759,17 +784,18 @@ class ShipEntity : public OOEntityWithDrawable,
   virtual void becomeExplosion();
   virtual void becomeEnergyBlast();
   void broadcastEnergyBlastImminent();
-  void removeExhaust(OOExhaustPlumeEntity* exhaust);
+  void removeExhaust(oo::ExhaustPlumeEntity* exhaust);
 
   // subentity death, alignment offsets, large explosion, laser heat,
   // personality, scanner, remembered ships.
-  void removeFlasher(OOFlasherEntity* flasher);
+  void removeFlasher(oo::FlasherEntity* flasher);
   void subEntityDied(::ShipEntity* sub);
   void subEntityReallyDied(::ShipEntity* sub) override;
   Vector positionOffsetForAlignment(const std::string& align);
   virtual void becomeLargeExplosion(double factor);
   virtual void collectBountyFor(::ShipEntity* other);
-  OOComparisonResult compareBeaconCodeWith(Entity* other);  // an OOBeaconEntity
+  // an OOBeaconEntity
+  oo::ComparisonResult compareBeaconCodeWith(Entity* other);
   GLfloat weaponRecoveryTime();
   virtual GLfloat laserHeatLevel();
   virtual GLfloat laserHeatLevelAft();
@@ -816,8 +842,8 @@ class ShipEntity : public OOEntityWithDrawable,
   virtual void noteLostTarget();
   void noteLostTargetAndGoIdle();
   void noteTargetDestroyed(::ShipEntity* target);
-  OOBehaviour getBehaviour();
-  void setBehaviour(OOBehaviour cond);
+  oo::Behaviour getBehaviour();
+  void setBehaviour(oo::Behaviour cond);
   HPVector destination();
   HPVector getCoordinates();
   void setCoordinate(HPVector coord);
@@ -858,28 +884,28 @@ class ShipEntity : public OOEntityWithDrawable,
   // aim tolerance, sun glare, main weapons and turret fire, laser colours.
   GLfloat currentAimTolerance();
   virtual GLfloat lookingAtSunWithThresholdAngleCos(GLfloat thresholdAngleCos);
-  bool onTarget(OOWeaponFacing direction, OOWeaponType weapon_type);
-  bool fireWeapon(OOWeaponType weapon_type, OOWeaponFacing direction,
+  bool onTarget(oo::WeaponFacing direction, oo::WeaponType weapon_type);
+  bool fireWeapon(oo::WeaponType weapon_type, oo::WeaponFacing direction,
                   double range);
   bool fireMainWeapon(double range);
   bool fireAftWeapon(double range);
   bool firePortWeapon(double range);
   bool fireStarboardWeapon(double range);
-  OOTimeDelta shotTime();
+  oo::TimeDelta shotTime();
   void resetShotTime();
   bool fireTurretCannon(double range);
-  void setLaserColor(::OOColor* color);
-  void setExhaustEmissiveColor(::OOColor* color);
-  ::OOColor* laserColor();
-  ::OOColor* exhaustEmissiveColor();
+  void setLaserColor(::oo::Color* color);
+  void setExhaustEmissiveColor(::oo::Color* color);
+  ::oo::Color* laserColor();
+  ::oo::Color* exhaustEmissiveColor();
 
   // laser shots, missed shots, sparks, missile launch decision.
   bool fireSubentityLaserShot(double range);
   bool fireDirectLaserShot(double range);
   bool fireDirectLaserDefensiveShot();
   bool fireDirectLaserShotAt(Entity* my_target);
-  std::vector<Vector> laserPortOffset(OOWeaponFacing direction);
-  bool fireLaserShotInDirection(OOWeaponFacing direction,
+  std::vector<Vector> laserPortOffset(oo::WeaponFacing direction);
+  bool fireLaserShotInDirection(oo::WeaponFacing direction,
                                 const std::string& weaponIdentifier);
   void adjustMissedShots(int delta);
   int missedShots();
@@ -893,8 +919,8 @@ class ShipEntity : public OOEntityWithDrawable,
       const std::optional<std::string>& requestedIdentifier, Entity* target);
   bool isMissileFlagSet();
   void setIsMissileFlag(bool newValue);
-  OOTimeDelta missileLoadTime();
-  void setMissileLoadTime(OOTimeDelta newMissileLoadTime);
+  oo::TimeDelta missileLoadTime();
+  void setMissileLoadTime(oo::TimeDelta newMissileLoadTime);
   virtual void noticeECM();
   virtual bool fireECM();
   virtual bool activateCloakingDevice();
@@ -903,7 +929,7 @@ class ShipEntity : public OOEntityWithDrawable,
   virtual ::ShipEntity* launchEscapeCapsule();
   virtual void dumpCargo();
   ::ShipEntity* dumpCargoItem(const std::optional<std::string>& preferred);
-  OOCargoType dumpItem(::ShipEntity* cargoObj);
+  oo::CargoType dumpItem(::ShipEntity* cargoObj);
 
   // collisions, velocity, tractoring and scooping.
   void manageCollisions();
@@ -939,7 +965,7 @@ class ShipEntity : public OOEntityWithDrawable,
   // nearest stations.
   bool witchspaceLeavingEffects();
   virtual void markAsOffender(int offence_value);
-  virtual void markAsOffender(int offence_value, OOLegalStatusReason reason);
+  virtual void markAsOffender(int offence_value, oo::LegalStatusReason reason);
   void switchLightsOn();
   void switchLightsOff();
   bool lightsActive();
@@ -959,7 +985,7 @@ class ShipEntity : public OOEntityWithDrawable,
 
   // landing, docking abort, broadcasts and comms, fines, AI messages, spawning,
   // close contacts, salvage.
-  void landOnPlanet(::OOPlanetEntity* planet);
+  void landOnPlanet(::oo::PlanetEntity* planet);
   void abortDocking();
   oo::PList getDockingInstructions();
   void broadcastThargoidDestroyed();
@@ -995,10 +1021,10 @@ class ShipEntity : public OOEntityWithDrawable,
   oo::PList getScriptInfo();
   void overrideScriptInfo(const oo::PList& override);
   Entity* entityForShaderProperties();
-  void setDemoShip(OOScalar rate);
+  void setDemoShip(oo::Scalar rate);
   bool getIsDemoShip();
-  void setDemoStartTime(OOTimeAbsolute time);
-  OOTimeAbsolute getDemoStartTime();
+  void setDemoStartTime(oo::TimeAbsolute time);
+  oo::TimeAbsolute getDemoStartTime();
   virtual void doScriptEvent(OOJSPropID message);
   void doScriptEvent(
       OOJSPropID message,
@@ -1016,8 +1042,8 @@ class ShipEntity : public OOEntityWithDrawable,
   void doScriptEvent(OOJSPropID scriptEvent, const std::string& aiMessage);
   void doScriptEvent(OOJSPropID scriptEvent, Entity* argument,
                      const std::string& aiMessage);
-  virtual OOAlertCondition alertCondition();
-  virtual OOAlertCondition realAlertCondition();
+  virtual oo::AlertCondition alertCondition();
+  virtual oo::AlertCondition realAlertCondition();
   void doNothing();
 #ifdef OO_DEBUG_MONITOR_ENABLED
   std::optional<std::string> descriptionForObjDump() override;
@@ -1025,8 +1051,8 @@ class ShipEntity : public OOEntityWithDrawable,
 
   // Category ScriptMethods (ShipEntityScriptMethods.cpp): methods for use by
   // scripting mechanisms. std::nullopt ejects nothing, as nil did.
-  ::ShipEntity* ejectShipOfType(
-      const std::optional<std::string>& shipKey);  // Note: ship type, not role.
+  // Note: ship type, not role.
+  ::ShipEntity* ejectShipOfType(const std::optional<std::string>& shipKey);
   ::ShipEntity* ejectShipOfRole(const std::optional<std::string>& role);
   std::vector<oo::EntityHold> spawnShipsWithRole(const std::string& role,
                                                  std::size_t count);
@@ -1034,14 +1060,13 @@ class ShipEntity : public OOEntityWithDrawable,
   // Category LoadRestore (ShipEntityLoadRestore.cpp): saving and restoring
   // individual non-player ships. The context (nullptr for none) synchronises
   // the groups of ships saved together.
-  oo::PList savedShipDictionaryWithContext(OOShipSaveContext* context);
+  oo::PList savedShipDictionaryWithContext(oo::ShipSaveContext* context);
   static ::ShipEntity* shipRestoredFromDictionary(
       const oo::PList& dictionary, bool fallback,
-      OOShipSaveContext* context);  // autoreleased; nil if it can't
-  void simplifyShipdata(
-      oo::PList::Dict& data,
-      std::vector<std::string>*
-          deletes);  // the file's private category LoadRestoreInternal
+      oo::ShipSaveContext* context);  // autoreleased; nil if it can't
+  void simplifyShipdata(oo::PList::Dict& data,
+                        // the file's private category LoadRestoreInternal
+                        std::vector<std::string>* deletes);
 
   // ShipEntityAI.cpp: AI category, OOAIPrivate (ship and station) and the
   // station stubs.
@@ -1066,7 +1091,7 @@ class ShipEntity : public OOEntityWithDrawable,
   void performBuoyTumble();
   void performStop();
   void performTumble();
-  bool performHyperSpaceToSpecificSystem(OOSystemID systemID);
+  bool performHyperSpaceToSpecificSystem(oo::SystemID systemID);
   void requestDockingCoordinates();
   void recallDockingInstructions();
   void scanForNearestIncomingMissile();
@@ -1079,7 +1104,7 @@ class ShipEntity : public OOEntityWithDrawable,
   void broadcastDistressMessageWithDumping(bool dumpCargo);
   void checkFoundTarget();
   bool performHyperSpaceExitReplace(bool replace);
-  bool performHyperSpaceExitReplace(bool replace, OOSystemID systemID);
+  bool performHyperSpaceExitReplace(bool replace, oo::SystemID systemID);
   void scanForNearestShipWithPredicate(EntityFilterPredicate predicate,
                                        void* parameter);
   void scanForNearestShipWithNegatedPredicate(EntityFilterPredicate predicate,
@@ -1214,7 +1239,7 @@ class ShipEntity : public OOEntityWithDrawable,
   void performFlyRacepoints();
 
   // derived variables
-  OOTimeDelta shot_time = {};  // time elapsed since last shot was fired
+  oo::TimeDelta shot_time = {};  // time elapsed since last shot was fired
 
   // navigation
   Vector v_forward = {}, v_up = {},
@@ -1227,10 +1252,10 @@ class ShipEntity : public OOEntityWithDrawable,
   GLfloat desired_speed = {};  // speed at which to travel
   // next three used to set desired attitude, flightRoll etc. gradually catch up
   // to target
-  GLfloat stick_roll = {};     // stick roll
-  GLfloat stick_pitch = {};    // stick pitch
-  GLfloat stick_yaw = {};      // stick yaw
-  OOBehaviour behaviour = {};  // ship's behavioural state
+  GLfloat stick_roll = {};       // stick roll
+  GLfloat stick_pitch = {};      // stick pitch
+  GLfloat stick_yaw = {};        // stick yaw
+  oo::Behaviour behaviour = {};  // ship's behavioural state
 
   BoundingBox totalBoundingBox = {};  // records ship configuration
 
@@ -1242,29 +1267,29 @@ class ShipEntity : public OOEntityWithDrawable,
   // scripting
   std::shared_ptr<OOScript> script;
   std::shared_ptr<OOScript> aiScript;
-  OOTimeAbsolute aiScriptWakeTime = {};
+  oo::TimeAbsolute aiScriptWakeTime = {};
 
   // docking instructions
-  oo::PList dockingInstructions;  // null: none (was nil); the station is an
-                                  // Object node (a weak reference)
+  // null: none (was nil); the station is an Object node (a weak reference)
+  oo::PList dockingInstructions;
 
-  std::shared_ptr<OOColor> laser_color;
-  std::shared_ptr<OOColor> default_laser_color;
-  std::shared_ptr<OOColor> exhaust_emissive_color;
-  std::shared_ptr<OOColor> scanner_display_color1;
-  std::shared_ptr<OOColor> scanner_display_color2;
-  std::shared_ptr<OOColor> scanner_display_color_hostile1;
-  std::shared_ptr<OOColor> scanner_display_color_hostile2;
+  std::shared_ptr<oo::Color> laser_color;
+  std::shared_ptr<oo::Color> default_laser_color;
+  std::shared_ptr<oo::Color> exhaust_emissive_color;
+  std::shared_ptr<oo::Color> scanner_display_color1;
+  std::shared_ptr<oo::Color> scanner_display_color2;
+  std::shared_ptr<oo::Color> scanner_display_color_hostile1;
+  std::shared_ptr<oo::Color> scanner_display_color_hostile2;
 
   // per ship-type variables
   //
-  GLfloat maxFlightSpeed = {};  // top speed			(160.0 for
-                                // player)  (200.0 for fast raider)
-  GLfloat max_flight_roll =
-      {};  // maximum roll rate	(2.0 for player)	(3.0 for fast raider)
-  GLfloat max_flight_pitch =
-      {};  // maximum pitch rate   (1.0 for player)	(1.5 for fast raider)
-           // also radians/sec for (* turrets *)
+  // top speed (160.0 for player) (200.0 for fast raider)
+  GLfloat maxFlightSpeed = {};
+  // maximum roll rate (2.0 for player) (3.0 for fast raider)
+  GLfloat max_flight_roll = {};
+  // maximum pitch rate (1.0 for player) (1.5 for fast raider) also radians/sec
+  // for (* turrets *)
+  GLfloat max_flight_pitch = {};
   GLfloat max_flight_yaw = {};
   GLfloat cruiseSpeed = {};  // 80% of top speed
 
@@ -1279,34 +1304,35 @@ class ShipEntity : public OOEntityWithDrawable,
 
         pitching_over : 1 = 0,  // set to YES if executing a sharp loop
       rolling_over : 1 = 0,     // set to YES if executing a sharp roll
-      reportAIMessages : 1 =
-          0,  // normally NO, suppressing AI message reporting
+      // normally NO, suppressing AI message reporting
+      reportAIMessages : 1 = 0,
 
-      being_mined : 1 =
-          0,  // normally NO, set to Yes when fired on by mining laser
+        // normally NO, set to Yes when fired on by mining laser
+      being_mined : 1 = 0,
 
-      being_fined : 1 = 0,
+        being_fined : 1 = 0,
 
-        isHulk : 1 =
-            0,  // This is used to distinguish abandoned ships from cargo
-      trackCloseContacts : 1 = 0,
+        // This is used to distinguish abandoned ships from cargo
+      isHulk : 1 = 0, trackCloseContacts : 1 = 0,
         isNearPlanetSurface : 1 = 0,  // check for landing on planet
-      isFrangible : 1 =
-          0,  // frangible => subEntities can be damaged individually
-      cloaking_device_active : 1 = 0,  // cloaking_device
-      cloakPassive : 1 =
-          0,  // cloak deactivates when main weapons or missiles are fired
-      cloakAutomatic : 1 = 0,  // cloak activates itself automatic during attack
-      canFragment : 1 = 0,     // Can it break into wreckage?
-      isWreckage : 1 = 0,      // Is it wreckage?
-      _showDamage : 1 = 0,     // Show damage?
+      // frangible => subEntities can be damaged individually
+      isFrangible : 1 = 0,
+        cloaking_device_active : 1 = 0,  // cloaking_device
+      // cloak deactivates when main weapons or missiles are fired
+      cloakPassive : 1 = 0,
+        // cloak activates itself automatic during attack
+      cloakAutomatic : 1 = 0,
+        canFragment : 1 = 0,      // Can it break into wreckage?
+      isWreckage : 1 = 0,         // Is it wreckage?
+      _showDamage : 1 = 0,        // Show damage?
       suppressExplosion : 1 = 0,  // Avoid exploding on death (script hook)
-      suppressAegisMessages : 1 =
-          0,              // No script/AI messages sent by -checkForAegis,
-      isMissile : 1 = 0,  // Whether this was launched by fireMissile (used to
-                          // track submunitions).
-      _explicitlyUnpiloted : 1 = 0,  // Is meant to not have crew
-      hasScoopMessage : 1 = 0,       // suppress scoop messages when false.
+      // No script/AI messages sent by -checkForAegis,
+      suppressAegisMessages : 1 = 0,
+        // Whether this was launched by fireMissile (used to track
+        // submunitions).
+      isMissile : 1 = 0,
+        _explicitlyUnpiloted : 1 = 0,  // Is meant to not have crew
+      hasScoopMessage : 1 = 0,         // suppress scoop messages when false.
 
       // scripting
       scripted_misjump : 1 = 0, haveExecutedSpawnAction : 1 = 0,
@@ -1314,43 +1340,44 @@ class ShipEntity : public OOEntityWithDrawable,
 
   GLfloat _scriptedMisjumpRange = {};
 
-  GLfloat sunGlareFilter = {};  // Range 0.0 - 1.0, where 0 means no sun glare
-                                // filter, 1 means glare fully filtered
+  // Range 0.0 - 1.0, where 0 means no sun glare filter, 1 means glare fully
+  // filtered
+  GLfloat sunGlareFilter = {};
 
-  OOFuelQuantity fuel = {};  // witch-space fuel
+  oo::FuelQuantity fuel = {};  // witch-space fuel
   GLfloat fuel_accumulator = {};
 
   GLfloat afterburner_rate = {};
   GLfloat afterburner_speed_factor = {};
 
-  OOCargoQuantity likely_cargo = {};  // likely amount of cargo (for pirates,
-                                      // this is what is spilled as loot)
-  OOCargoQuantity max_cargo = {};     // capacity of cargo hold
-  OOCargoQuantity extra_cargo =
-      {};  // capacity of cargo hold extension (if any)
-  OOCargoQuantity equipment_weight =
-      {};  // amount of equipment using cargo space (excluding passenger_berth &
-           // extra_cargo_bay)
-  OOCargoType cargo_type =
-      {};  // if this is scooped, this is indicates contents
-  OOCargoFlag cargo_flag = {};    // indicates contents for merchantmen
-  OOCreditsQuantity bounty = {};  // bounty (if any)
+  // likely amount of cargo (for pirates, this is what is spilled as loot)
+  oo::CargoQuantity likely_cargo = {};
+  oo::CargoQuantity max_cargo = {};  // capacity of cargo hold
+  // capacity of cargo hold extension (if any)
+  oo::CargoQuantity extra_cargo = {};
+  // amount of equipment using cargo space (excluding passenger_berth &
+  // extra_cargo_bay)
+  oo::CargoQuantity equipment_weight = {};
+  // if this is scooped, this is indicates contents
+  oo::CargoType cargo_type = {};
+  oo::CargoFlag cargo_flag = {};    // indicates contents for merchantmen
+  oo::CreditsQuantity bounty = {};  // bounty (if any)
 
   GLfloat energy_recharge_rate = {};  // recharge rate for energy banks
 
-  OOWeaponFacingSet weapon_facings = {};  // weapon mounts available (bitmask)
-  OOWeaponType forward_weapon_type =
-      {};  // type of forward weapon (allows lasers, plasma cannon, others)
-  OOWeaponType aft_weapon_type =
-      {};  // type of aft weapon (allows lasers, plasma cannon, others)
-  OOWeaponType port_weapon_type = {};       // type of port weapon
-  OOWeaponType starboard_weapon_type = {};  // type of starboard weapon
-  GLfloat weapon_damage = {};               // energy damage dealt by weapon
-  GLfloat weapon_damage_override =
-      {};  // custom energy damage dealt by front laser, if applicable
+  oo::WeaponFacingSet weapon_facings = {};  // weapon mounts available (bitmask)
+  // type of forward weapon (allows lasers, plasma cannon, others)
+  oo::WeaponType forward_weapon_type = {};
+  // type of aft weapon (allows lasers, plasma cannon, others)
+  oo::WeaponType aft_weapon_type = {};
+  oo::WeaponType port_weapon_type = {};       // type of port weapon
+  oo::WeaponType starboard_weapon_type = {};  // type of starboard weapon
+  GLfloat weapon_damage = {};                 // energy damage dealt by weapon
+  // custom energy damage dealt by front laser, if applicable
+  GLfloat weapon_damage_override = {};
   GLfloat weaponRange = {};  // range of the weapon (in meters)
-  OOWeaponFacing currentWeaponFacing =
-      {};  // not necessarily the same as view for the player
+  // not necessarily the same as view for the player
+  oo::WeaponFacing currentWeaponFacing = {};
 
   GLfloat weapon_energy_use = {}, weapon_temp = {},
           weapon_shot_temperature = {};  // active weapon temp, delta-temp
@@ -1363,9 +1390,9 @@ class ShipEntity : public OOEntityWithDrawable,
   unsigned max_missiles = {};  // number of missile pylons
   std::optional<std::string>
       _missileRole;  // nullopt: no missile_role (the generic fallback)
-  OOTimeDelta missile_load_time =
-      {};  // minimum time interval between missile launches
-  OOTimeAbsolute missile_launch_time = {};  // time of last missile launch
+  // minimum time interval between missile launches
+  oo::TimeDelta missile_load_time = {};
+  oo::TimeAbsolute missile_launch_time = {};  // time of last missile launch
 
   std::shared_ptr<::AI> shipAI = {};  // ship's AI system
 
@@ -1375,54 +1402,55 @@ class ShipEntity : public OOEntityWithDrawable,
   std::optional<std::string> shipClassName;  // e.g. "Cobra III"; nullopt: nil
   std::optional<std::string> displayName;  // name shown on screen; nullopt: nil
   std::optional<std::string> scan_description;  // scan class name; nullopt: nil
-  std::shared_ptr<::OORoleSet>
-      roleSet;  // Roles a ship can take, eg. trader, hunter,
-                // police, pirate, scavenger &c.
+  std::shared_ptr<::oo::RoleSet>
+      // Roles a ship can take, eg. trader, hunter, police, pirate, scavenger
+      // &c.
+      roleSet;
   std::optional<std::string>
       primaryRole;  // "Main" role of the ship; nullopt: not chosen yet
 
   oo::PList explosionType;  // explosion.plist entries; null: absent
 
   // AI stuff
-  Vector jink =
-      {};  // x and y set factors for offsetting a pursuing ship's position
+  // x and y set factors for offsetting a pursuing ship's position
+  Vector jink = {};
   HPVector coordinates = {};  // for flying to/from a set point
   Vector reference = {};      // a direction vector of magnitude 1 (* turrets *)
 
-  std::size_t _subIdx =
-      {};  // serialisation index - used only if this ship is a subentity
-  std::size_t _maxShipSubIdx = {};  // serialisation index - the number of ship
-                                    // subentities inside the shipdata
-  double launch_time = {};          // time at which launched
-  double launch_delay = {};         // delay for thinking after launch
-  OOUniversalID planetForLanding = {};  // for landing
+  // serialisation index - used only if this ship is a subentity
+  std::size_t _subIdx = {};
+  // serialisation index - the number of ship subentities inside the shipdata
+  std::size_t _maxShipSubIdx = {};
+  double launch_time = {};                // time at which launched
+  double launch_delay = {};               // delay for thinking after launch
+  oo::UniversalID planetForLanding = {};  // for landing
 
-  GLfloat frustration = {},  // degree of dissatisfaction with the current
-                             // behavioural state, factor used to test this
-      success_factor = {};
+  // degree of dissatisfaction with the current behavioural state, factor used
+  // to test this
+  GLfloat frustration = {}, success_factor = {};
 
-  int patrol_counter =
-      {};  // keeps track of where the ship is along a patrol route
+  // keeps track of where the ship is along a patrol route
+  int patrol_counter = {};
 
   oo::PList
       previousCondition;  // restored after collision avoidance; null: none
 
   // derived variables
-  float weapon_recharge_rate = {};      // time between shots
-  int shot_counter = {};                // number of shots fired
-  OOTimeAbsolute cargo_dump_time = {};  // time cargo was last dumped
-  OOTimeAbsolute last_shot_time = {};   // time shot was last fired
+  float weapon_recharge_rate = {};        // time between shots
+  int shot_counter = {};                  // number of shots fired
+  oo::TimeAbsolute cargo_dump_time = {};  // time cargo was last dumped
+  oo::TimeAbsolute last_shot_time = {};   // time shot was last fired
 
   std::vector<oo::EntityHold>
-      cargo;  // cargo containers go in here (index 0 is the eject position);
-              // edited in place through -cargo
+      // cargo containers go in here (index 0 is the eject position); edited in
+      // place through -cargo
+      cargo;
 
   std::optional<std::string>
-      commodity_type;  // type of commodity in a container; nullopt: not a pod
-                       // (was nil)
-  OOCargoQuantity commodity_amount =
-      {};  // 1 if unit is TONNES (0), possibly more if precious metals
-           // KILOGRAMS (1)
+      // type of commodity in a container; nullopt: not a pod (was nil)
+      commodity_type;
+  // 1 if unit is TONNES (0), possibly more if precious metals KILOGRAMS (1)
+  oo::CargoQuantity commodity_amount = {};
   // or gem stones GRAMS (2)
 
   // navigation
@@ -1436,13 +1464,13 @@ class ShipEntity : public OOEntityWithDrawable,
   GLfloat aim_tolerance = {};
   int _missed_shots = {};
 
-  OOAegisStatus aegis_status =
-      {};  // set to YES when within the station's protective zone
-  OOSystemID home_system = {};
-  OOSystemID destination_system = {};
+  // set to YES when within the station's protective zone
+  oo::AegisStatus aegis_status = {};
+  oo::SystemID home_system = {};
+  oo::SystemID destination_system = {};
 
-  double messageTime =
-      {};  // counts down the seconds a radio message is active for
+  // counts down the seconds a radio message is active for
+  double messageTime = {};
 
   double next_spark_time = {};  // time of next spark when throwing sparks
 
@@ -1457,11 +1485,11 @@ class ShipEntity : public OOEntityWithDrawable,
 
   // crew (typically one OOCharacter - the pilot); nullopt: unpiloted (was nil);
   // an empty vector is crewed
-  std::optional<std::vector<std::shared_ptr<OOCharacter>>> crew;
+  std::optional<std::vector<std::shared_ptr<oo::Character>>> crew;
 
   // close contact / collision tracking
-  std::map<std::string, std::string, std::less<>>
-      closeContactsInfo;  // "%d" universal ID -> "%f %f %f" relative position
+  // "%d" universal ID -> "%f %f %f" relative position
+  std::map<std::string, std::string, std::less<>> closeContactsInfo;
 
   std::optional<std::string> lastRadioMessage;  // nullopt: none yet
 
@@ -1486,16 +1514,16 @@ class ShipEntity : public OOEntityWithDrawable,
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
   // DEBUGGING
-  OOBehaviour debugLastBehaviour = {};
+  oo::Behaviour debugLastBehaviour = {};
 #endif
 
-  uint16_t entity_personality =
-      {};  // Per-entity random number. Exposed to shaders and scripts.
-  oo::PList scriptInfo;  // script_info dictionary from shipdata.plist, exposed
-                         // to scripts; null: none
+  // Per-entity random number. Exposed to shaders and scripts.
+  uint16_t entity_personality = {};
+  // script_info dictionary from shipdata.plist, exposed to scripts; null: none
+  oo::PList scriptInfo;
 
   std::vector<oo::EntityHold> subEntities;  // empty == none (was nil)
-  ::OOEquipmentType* missile_list[SHIPENTITY_MAX_MISSILES] = {};
+  ::oo::EquipmentType* missile_list[SHIPENTITY_MAX_MISSILES] = {};
 
   // various types of target
   std::weak_ptr<Entity> _primaryTarget;     // for combat or rendezvous
@@ -1517,7 +1545,7 @@ class ShipEntity : public OOEntityWithDrawable,
   // human.
   float reactionTime = {};
   HPVector trackingCurvePositions[4] = {};
-  OOTimeAbsolute trackingCurveTimes[4] = {};
+  oo::TimeAbsolute trackingCurveTimes[4] = {};
   HPVector trackingCurveCoeffs[3] = {};
 
   // Private, in declaration
@@ -1526,8 +1554,8 @@ class ShipEntity : public OOEntityWithDrawable,
   friend struct ::ShipEntityTestAccess;
 
  private:
-  std::weak_ptr<Entity> _subEntityTakingDamage;  //	frangible => subEntities
-                                                 // can be damaged individually
+  // frangible => subEntities can be damaged individually
+  std::weak_ptr<Entity> _subEntityTakingDamage;
 
   std::optional<std::string> _shipKey;  // nullopt: nil
 
@@ -1538,10 +1566,10 @@ class ShipEntity : public OOEntityWithDrawable,
  private:
   std::weak_ptr<Entity> _lastAegisLock;  // remember last aegis planet/sun
 
-  std::shared_ptr<::OOShipGroup> _group;
+  std::shared_ptr<::oo::ShipGroup> _group;
 
  private:
-  std::shared_ptr<::OOShipGroup> _escortGroup;
+  std::shared_ptr<::oo::ShipGroup> _escortGroup;
   uint8_t _maxEscortCount = {};
   uint8_t _pendingEscortCount = {};
 
@@ -1568,16 +1596,16 @@ class ShipEntity : public OOEntityWithDrawable,
   std::optional<std::string> _beaconLabel;  // nullopt: nil (never empty)
   std::weak_ptr<Entity> _prevBeacon;
   std::weak_ptr<Entity> _nextBeacon;
-  std::shared_ptr<OOHUDBeaconIcon> _beaconDrawable;
+  std::shared_ptr<oo::HUDBeaconIcon> _beaconDrawable;
 
   double _nextAegisCheck = {};
 
   // Demo ship state
   bool isDemoShip = {};
-  OOScalar demoRate = {};
+  oo::Scalar demoRate = {};
 
  private:
-  OOTimeAbsolute demoStartTime = {};
+  oo::TimeAbsolute demoStartTime = {};
   Quaternion demoStartOrientation = {};
 };
 
@@ -1588,10 +1616,12 @@ class ShipEntity : public OOEntityWithDrawable,
    so they must be fresh values that are not used again afterwards. The ship is
    the C++ ship; a null ship sends nothing, as the message to nil did.
 */
+// argv ends in an unused element so that an event with no arguments is not a
+// zero-length array (a GNU extension cl.exe rejects); argc does not count it.
 #define ShipScriptEvent(context, ship, event, ...)                           \
   do {                                                                       \
-    OOJSVal argv[] = {__VA_ARGS__};                                          \
-    int argc = sizeof argv / sizeof *argv;                                   \
+    OOJSVal argv[] = {__VA_ARGS__ __VA_OPT__(, ) JS_UNDEFINED};              \
+    int argc = std::size(argv) - 1;                                          \
     if (ShipEntity* ooScriptEventShip_ = (ship))                             \
       ooScriptEventShip_->doScriptEvent(OOJSID(event), context, argv, argc); \
     for (int oojsArgIndex = 0; oojsArgIndex < argc; oojsArgIndex++) {        \
@@ -1599,11 +1629,11 @@ class ShipEntity : public OOEntityWithDrawable,
     }                                                                        \
   } while (0)
 
-#define ShipScriptEventNoCx(ship, event, ...)                      \
-  do {                                                             \
-    JSContext* oojsEventContext = OOJSAcquireContext();            \
-    ShipScriptEvent(oojsEventContext, ship, event, ##__VA_ARGS__); \
-    OOJSRelinquishContext(oojsEventContext);                       \
+#define ShipScriptEventNoCx(ship, event, ...)                                  \
+  do {                                                                         \
+    JSContext* oojsEventContext = OOJSAcquireContext();                        \
+    ShipScriptEvent(oojsEventContext, ship, event __VA_OPT__(, ) __VA_ARGS__); \
+    OOJSRelinquishContext(oojsEventContext);                                   \
   } while (0)
 
 Vector positionOffsetForShipInRotationToAlignment(ShipEntity* ship,
@@ -1630,28 +1660,33 @@ inline ShipEntity* ToShip(Entity* entity) {
 
 }  // namespace oo
 
-oo::PList OODefaultShipShaderMacros(void);
+namespace oo {
 
-GLfloat getWeaponRangeFromType(OOWeaponType weapon_type);
+oo::PList DefaultShipShaderMacros();
 
-bool isWeaponNone(OOWeaponType weapon);
+}  // namespace oo
+
+GLfloat getWeaponRangeFromType(oo::WeaponType weapon_type);
+
+bool isWeaponNone(oo::WeaponType weapon);
 
 // C++ forms, defined in OOConstToString.cpp.
-std::string OOStringFromBehaviour(OOBehaviour behaviour);
-std::string OOStringFromShipDamageType(OOShipDamageType type);
+namespace oo {
+
+std::string StringFromBehaviour(oo::Behaviour behaviour);
+std::string StringFromShipDamageType(oo::ShipDamageType type);
 
 // Weapon identifiers and alert-condition names; nullopt where the old form gave
 // nil.
-std::optional<std::string> OOEquipmentIdentifierFromWeaponType(
-    OOWeaponType weapon);  // nullopt: no weapon
-OOWeaponType OOWeaponTypeFromEquipmentIdentifierSloppy(
-    const std::string&
-        string);  // Uses suffix match for backwards compatibility.
-OOWeaponType OOWeaponTypeFromEquipmentIdentifierStrict(
-    const std::string& string);
-OOWeaponType OOWeaponTypeFromEquipmentIdentifierLegacy(
-    const std::string& string);
-std::optional<std::string> OOStringFromWeaponType(OOWeaponType weapon);
-OOWeaponType OOWeaponTypeFromString(const std::string& string);
-std::optional<std::string> OODisplayStringFromAlertCondition(
-    OOAlertCondition alertCondition);
+// nullopt: no weapon
+std::optional<std::string> EquipmentIdentifierFromWeaponType(WeaponType weapon);
+// Uses suffix match for backwards compatibility.
+WeaponType WeaponTypeFromEquipmentIdentifierSloppy(const std::string& string);
+WeaponType WeaponTypeFromEquipmentIdentifierStrict(const std::string& string);
+WeaponType WeaponTypeFromEquipmentIdentifierLegacy(const std::string& string);
+std::optional<std::string> StringFromWeaponType(WeaponType weapon);
+WeaponType WeaponTypeFromString(const std::string& string);
+std::optional<std::string> DisplayStringFromAlertCondition(
+    AlertCondition alertCondition);
+
+}  // namespace oo

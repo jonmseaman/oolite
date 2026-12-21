@@ -24,10 +24,14 @@ MA 02110-1301, USA.
 
 #include "GuiDisplayGen.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -37,20 +41,20 @@ MA 02110-1301, USA.
 #include "GameController.h"
 #include "HeadUpDisplay.h"
 #include "OOJavaScriptEngine.h"
-#include "OOStringExpander.h"
-#include "OOSystemDescriptionManager.h"
-#include "OOTexture.h"
-#include "OOTextureSprite.h"
 #include "PlayerEntity.h"
 #include "ResourceManager.h"
+#include "StringExpander.h"
+#include "SystemDescriptionManager.h"
+#include "Texture.h"
+#include "TextureSprite.h"
 #include "Universe.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/Log.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOAssert.h"
-#include "oofnd/objc/OOException.h"
+#include "oofnd/objc/Assert.h"
 
-OOINLINE bool RowInRange(OOGUIRow row, NSRange range) {
+inline bool RowInRange(oo::GUIRow row, NSRange range) {
   return (static_cast<int>(range.location) <= row &&
           row < static_cast<int>(range.location + range.length));
 }
@@ -101,8 +105,8 @@ std::optional<std::string> DescriptorName(const oo::PList& descriptor) {
   return descriptor.get<std::string>("name");
 }
 
-std::shared_ptr<OOTexture> TextureForGUITexture(const oo::PList& descriptor,
-                                                OOTextureFlags srgbaOption) {
+std::shared_ptr<oo::Texture> TextureForGUITexture(
+    const oo::PList& descriptor, oo::TextureFlags srgbaOption) {
   /*
           GUI textures like backgrounds, foregrounds etc. are not processed in
      any way after loading. However, they are subject to tone nmapping and gamma
@@ -115,10 +119,11 @@ std::shared_ptr<OOTexture> TextureForGUITexture(const oo::PList& descriptor,
           Also, remember that if no shaders are in use (as in lower detail
      levels), then we don't need to declare anything.
   */
-  if (!GuiDisplayGenUniverseUseShaders()) srgbaOption = OOTextureFlags::kNone;
-  return OOTexture::textureWithName(
+  if (!GuiDisplayGenUniverseUseShaders()) srgbaOption = oo::TextureFlags::kNone;
+  return oo::Texture::textureWithName(
       DescriptorName(descriptor), "Images",
-      OOTextureFlags::kDefaultOptions | OOTextureFlags::kNoShrink | srgbaOption,
+      oo::TextureFlags::kDefaultOptions | oo::TextureFlags::kNoShrink |
+          srgbaOption,
       kOOTextureDefaultAnisotropy, kOOTextureDefaultLODBias);
 }
 
@@ -126,9 +131,9 @@ std::shared_ptr<OOTexture> TextureForGUITexture(const oo::PList& descriptor,
         Load a texture sprite given a descriptor. Null where there is no such
    texture.
 */
-std::shared_ptr<OOTextureSprite> NewTextureSpriteWithDescriptor(
-    const oo::PList& descriptor, OOTextureFlags srgbaOption) {
-  std::shared_ptr<OOTexture> texture;
+std::shared_ptr<oo::TextureSprite> NewTextureSpriteWithDescriptor(
+    const oo::PList& descriptor, oo::TextureFlags srgbaOption) {
+  std::shared_ptr<oo::Texture> texture;
   NSSize size;
 
   texture = TextureForGUITexture(descriptor, srgbaOption);
@@ -163,30 +168,30 @@ std::shared_ptr<OOTextureSprite> NewTextureSpriteWithDescriptor(
     }
   }
 
-  return OOTextureSprite::initWithTexture(texture.get(), size);
+  return oo::TextureSprite::initWithTexture(texture.get(), size);
 }
 
 }  // namespace
 
-static bool _refreshStarChart =
-    false;  // set by refreshStarChart(), read by drawStarChart()
+// set by refreshStarChart(), read by drawStarChart()
+static bool _refreshStarChart = false;
 
 GuiDisplayGen::GuiDisplayGen() {
   size_in_pixels = NSMakeSize(MAIN_GUI_PIXEL_WIDTH, MAIN_GUI_PIXEL_HEIGHT);
   n_columns = GUI_DEFAULT_COLUMNS;
   n_rows = GUI_DEFAULT_ROWS;
-  pixel_row_center = size_in_pixels.width / 2;
+  pixel_row_center = static_cast<int>(size_in_pixels.width / 2);
   pixel_row_height = MAIN_GUI_ROW_HEIGHT;
-  pixel_row_start =
-      MAIN_GUI_PIXEL_ROW_START;  // first position down the page...
+  // first position down the page...
+  pixel_row_start = MAIN_GUI_PIXEL_ROW_START;
   max_alpha = 1.0;
 
   pixel_text_size =
-      NSMakeSize(0.9f * pixel_row_height,
+      NSMakeSize(0.9f * static_cast<float>(pixel_row_height),
                  pixel_row_height);  // main gui has 18x20 characters
 
-  pixel_title_size =
-      NSMakeSize(pixel_row_height * 1.75f, pixel_row_height * 1.5f);
+  pixel_title_size = NSMakeSize(static_cast<float>(pixel_row_height) * 1.75f,
+                                static_cast<float>(pixel_row_height) * 1.5f);
 
   int stops[6] = {0, 192, 256, 320, 384, 448};
   unsigned i;
@@ -200,24 +205,25 @@ GuiDisplayGen::GuiDisplayGen() {
   for (i = 0; i < n_rows; i++) {
     rowText.push_back(oo::PList("."));
     rowKey.push_back(std::format("{}", static_cast<int>(i)));
-    rowColor.push_back(OOColor::yellowColor());
+    rowColor.push_back(oo::Color::yellowColor());
     rowPosition[i].x = 0.0f;
     rowPosition[i].y =
-        size_in_pixels.height - (pixel_row_start + i * pixel_row_height);
-    rowAlignment[i] = OOGUIAlignment::kLeft;
+        size_in_pixels.height -
+        (static_cast<unsigned int>(pixel_row_start) + i * pixel_row_height);
+    rowAlignment[i] = oo::GUIAlignment::kLeft;
   }
 
   for (i = 0; i < n_columns; i++) {
     tabStops[i] = stops[i];
   }
 
-  title = std::string();  // an empty title, not none (-setTitle: would have
-                          // made it none)
-  textColor = OOColor::yellowColor();
+  // an empty title, not none (-setTitle: would have made it none)
+  title = std::string();
+  textColor = oo::Color::yellowColor();
 
   drawPosition = make_vector(0.0f, 0.0f, 640.0f);
 
-  backgroundSpecial = OOGUIBackgroundSpecial::kNone;
+  backgroundSpecial = oo::GUIBackgroundSpecial::kNone;
 
   guiUserSettings = ResourceManager::dictionaryFromFilesNamed(
       "gui-settings.plist", "Config", true);
@@ -227,17 +233,17 @@ GuiDisplayGen::GuiDisplayGen(NSSize gui_size, int gui_cols, int gui_rows,
                              int gui_row_height, int gui_row_start,
                              const std::optional<std::string>& gui_title) {
   size_in_pixels = gui_size;
-  n_columns = gui_cols;
-  n_rows = gui_rows;
-  pixel_row_center = size_in_pixels.width / 2;
-  pixel_row_height = gui_row_height;
+  n_columns = static_cast<unsigned int>(gui_cols);
+  n_rows = static_cast<unsigned int>(gui_rows);
+  pixel_row_center = static_cast<int>(size_in_pixels.width / 2);
+  pixel_row_height = static_cast<unsigned int>(gui_row_height);
   pixel_row_start = gui_row_start;  // first position down the page...
   max_alpha = 1.0;
 
   pixel_text_size = NSMakeSize(pixel_row_height, pixel_row_height);
 
-  pixel_title_size =
-      NSMakeSize(pixel_row_height * 1.75f, pixel_row_height * 1.5f);
+  pixel_title_size = NSMakeSize(static_cast<float>(pixel_row_height) * 1.75f,
+                                static_cast<float>(pixel_row_height) * 1.5f);
 
   unsigned i;
 
@@ -250,15 +256,16 @@ GuiDisplayGen::GuiDisplayGen(NSSize gui_size, int gui_cols, int gui_rows,
   for (i = 0; i < n_rows; i++) {
     rowText.push_back(oo::PList(""));
     rowKey.push_back(std::string());
-    rowColor.push_back(OOColor::greenColor());
+    rowColor.push_back(oo::Color::greenColor());
     rowPosition[i].x = 0.0f;
     rowPosition[i].y =
-        size_in_pixels.height - (pixel_row_start + i * pixel_row_height);
-    rowAlignment[i] = OOGUIAlignment::kLeft;
+        size_in_pixels.height -
+        (static_cast<unsigned int>(pixel_row_start) + i * pixel_row_height);
+    rowAlignment[i] = oo::GUIAlignment::kLeft;
   }
 
   title = gui_title;  // as given (not through -setTitle:)
-  textColor = OOColor::yellowColor();
+  textColor = oo::Color::yellowColor();
 }
 
 GuiDisplayGen::~GuiDisplayGen() = default;
@@ -269,15 +276,15 @@ void GuiDisplayGen::resizeWithPixelSize(
   clear();
   //
   size_in_pixels = gui_size;
-  n_columns = gui_cols;
-  n_rows = gui_rows;
-  pixel_row_center = size_in_pixels.width / 2;
-  pixel_row_height = gui_row_height;
+  n_columns = static_cast<unsigned int>(gui_cols);
+  n_rows = static_cast<unsigned int>(gui_rows);
+  pixel_row_center = static_cast<int>(size_in_pixels.width / 2);
+  pixel_row_height = static_cast<unsigned int>(gui_row_height);
   pixel_row_start = gui_row_start;  // first position down the page...
 
   pixel_text_size = NSMakeSize(pixel_row_height, pixel_row_height);
-  pixel_title_size =
-      NSMakeSize(pixel_row_height * 1.75f, pixel_row_height * 1.5f);
+  pixel_title_size = NSMakeSize(static_cast<float>(pixel_row_height) * 1.75f,
+                                static_cast<float>(pixel_row_height) * 1.5f);
 
   rowRange = NSMakeRange(0, n_rows);
   clear();
@@ -290,19 +297,23 @@ void GuiDisplayGen::resizeTo(NSSize gui_size, int csize,
   clear();
   //
   size_in_pixels = gui_size;
-  n_columns = gui_size.width / csize;
-  n_rows = static_cast<int>(gui_size.height) / csize;
+  n_columns = static_cast<unsigned int>(gui_size.width / csize);
+  n_rows = static_cast<unsigned int>(static_cast<int>(gui_size.height) / csize);
 
   title = TitleFrom(gui_title);
 
-  pixel_row_center = gui_size.width / 2;
-  pixel_row_height = csize;
+  pixel_row_center = static_cast<int>(gui_size.width / 2);
+  pixel_row_height = static_cast<unsigned int>(csize);
   currentRow = n_rows - 1;  // first position down the page...
 
   if (title.has_value())
-    pixel_row_start = 2.75f * csize + 0.5f * (gui_size.height - n_rows * csize);
+    pixel_row_start = static_cast<int>(
+        2.75f * static_cast<float>(csize) +
+        0.5f * (gui_size.height - n_rows * static_cast<unsigned int>(csize)));
   else
-    pixel_row_start = csize + 0.5f * (gui_size.height - n_rows * csize);
+    pixel_row_start = static_cast<int>(
+        csize +
+        0.5f * (gui_size.height - n_rows * static_cast<unsigned int>(csize)));
 
   rowText.clear();
   rowKey.clear();
@@ -312,15 +323,17 @@ void GuiDisplayGen::resizeTo(NSSize gui_size, int csize,
   for (i = 0; i < n_rows; i++) {
     rowText.push_back(oo::PList(""));
     rowKey.push_back(std::string());
-    rowColor.push_back(OOColor::greenColor());
+    rowColor.push_back(oo::Color::greenColor());
     rowPosition[i].x = 0.0f;
     rowPosition[i].y =
-        size_in_pixels.height - (pixel_row_start + i * pixel_row_height);
-    rowAlignment[i] = OOGUIAlignment::kLeft;
+        size_in_pixels.height -
+        (static_cast<unsigned int>(pixel_row_start) + i * pixel_row_height);
+    rowAlignment[i] = oo::GUIAlignment::kLeft;
   }
 
   pixel_text_size = NSMakeSize(csize, csize);
-  pixel_title_size = NSMakeSize(csize * 1.75f, csize * 1.5f);
+  pixel_title_size = NSMakeSize(static_cast<float>(csize) * 1.75f,
+                                static_cast<float>(csize) * 1.5f);
 
   OO_LOG("gui.reset", "gui {} reset to rows:{} columns:{} start:{}",
          std::format("<GuiDisplayGen {}>", oo::str::pointerDescription(this)),
@@ -352,8 +365,8 @@ Vector GuiDisplayGen::getDrawPosition() { return drawPosition; }
 
 oo::PList GuiDisplayGen::userSettings() { return guiUserSettings; }
 
-void GuiDisplayGen::fadeOutFromTime(OOTimeAbsolute /*now_time*/,
-                                    OOTimeDelta duration) {
+void GuiDisplayGen::fadeOutFromTime(oo::TimeAbsolute /*now_time*/,
+                                    oo::TimeDelta duration) {
   if (fade_alpha <= 0.0f) {
     return;
   }
@@ -373,36 +386,36 @@ void GuiDisplayGen::setAlpha(GLfloat an_alpha) {
 
 void GuiDisplayGen::setMaxAlpha(GLfloat an_alpha) { max_alpha = an_alpha; }
 
-void GuiDisplayGen::setBackgroundColor(::OOColor* color) {
+void GuiDisplayGen::setBackgroundColor(::oo::Color* color) {
   backgroundColor = oo::share(color);
 }
 
-::OOColor* GuiDisplayGen::getTextColor() { return textColor.get(); }
+::oo::Color* GuiDisplayGen::getTextColor() { return textColor.get(); }
 
 // default text colour for rows
-void GuiDisplayGen::setTextColor(::OOColor* color) {
+void GuiDisplayGen::setTextColor(::oo::Color* color) {
   if (color == nullptr)
-    textColor = OOColor::yellowColor();
+    textColor = oo::Color::yellowColor();
   else
     textColor = oo::share(color);
 }
 
-::OOColor* GuiDisplayGen::getTextCommsColor() { return textCommsColor.get(); }
+::oo::Color* GuiDisplayGen::getTextCommsColor() { return textCommsColor.get(); }
 
-void GuiDisplayGen::setTextCommsColor(::OOColor* color) {
+void GuiDisplayGen::setTextCommsColor(::oo::Color* color) {
   if (color == nullptr)
-    textCommsColor = OOColor::yellowColor();
+    textCommsColor = oo::Color::yellowColor();
   else
     textCommsColor = oo::share(color);
 }
 
-std::shared_ptr<OOColor> GuiDisplayGen::colorFromSetting(
-    const std::optional<std::string>& setting, ::OOColor* def) {
-  std::shared_ptr<OOColor> col;
+std::shared_ptr<oo::Color> GuiDisplayGen::colorFromSetting(
+    const std::optional<std::string>& setting, ::oo::Color* def) {
+  std::shared_ptr<oo::Color> col;
   if (setting.has_value()) {
     const oo::PList* description = guiUserSettings.find(*setting);
-    col = OOColor::colorWithDescription((description != nullptr) ? *description
-                                                                 : oo::PList());
+    col = oo::Color::colorWithDescription(
+        (description != nullptr) ? *description : oo::PList());
   }
   if (col == nullptr) {
     if (def != nullptr) {
@@ -416,23 +429,24 @@ std::shared_ptr<OOColor> GuiDisplayGen::colorFromSetting(
 }
 
 void GuiDisplayGen::setGLColorFromSetting(
-    const std::optional<std::string>& setting, ::OOColor* def, GLfloat alpha) {
+    const std::optional<std::string>& setting, ::oo::Color* def,
+    GLfloat alpha) {
   GLfloat r, g, b, a;
-  std::shared_ptr<OOColor> col = colorFromSetting(setting, def);
+  std::shared_ptr<oo::Color> col = colorFromSetting(setting, def);
   col->getRed(&r, &g, &b, &a);
 
   OOGL(glColor4f(r, g, b, a * alpha));
 }
 
 void GuiDisplayGen::setGuiColorSettingFromKey(const std::string& key,
-                                              ::OOColor* col) {
+                                              ::oo::Color* col) {
   // With no settings (nil), the mutable copy was nil too and nothing changed.
   oo::PList::Dict* settings = guiUserSettings.getIf<oo::PList::Dict>();
   if (settings == nullptr) return;
   if (col == nullptr) {
     settings->erase(key);
   } else {
-    (*settings)[key] = OOColorObjectNode(col);
+    (*settings)[key] = oo::ColorObjectNode(col);
   }
 }
 
@@ -444,49 +458,51 @@ void GuiDisplayGen::setShowAdvancedNavArray(bool inFlag) {
   showAdvancedNavArray = inFlag;
 }
 
-void GuiDisplayGen::setColor(::OOColor* color, OOGUIRow row) {
-  if (RowInRange(row, rowRange)) rowColor[row] = oo::share(color);
+void GuiDisplayGen::setColor(::oo::Color* color, oo::GUIRow row) {
+  if (RowInRange(row, rowRange))
+    rowColor[static_cast<std::size_t>(row)] = oo::share(color);
 }
 
-oo::PList GuiDisplayGen::objectForRow(OOGUIRow row) {
+oo::PList GuiDisplayGen::objectForRow(oo::GUIRow row) {
   if (RowInRange(row, rowRange))
-    return rowText[row];  // a string, or an array of column strings
+    // a string, or an array of column strings
+    return rowText[static_cast<std::size_t>(row)];
   else
     return oo::PList();  // null, where this was nil
 }
 
-OOGUIRow GuiDisplayGen::rowForKey(const std::optional<std::string>& key) {
+oo::GUIRow GuiDisplayGen::rowForKey(const std::optional<std::string>& key) {
   if (!key.has_value()) return -1;  // a nil key matched nothing
   for (unsigned i = 0; i < rowKey.size(); i++) {
     if (*key == rowKey[i]) {
-      return static_cast<OOGUIRow>(i);
+      return static_cast<oo::GUIRow>(i);
     }
   }
   return -1;
 }
 
-std::optional<std::string> GuiDisplayGen::keyForRow(OOGUIRow row) {
+std::optional<std::string> GuiDisplayGen::keyForRow(oo::GUIRow row) {
   if (RowInRange(row, rowRange))
-    return rowKey[row];
+    return rowKey[static_cast<std::size_t>(row)];
   else
     return std::nullopt;
 }
 
-OOGUIRow GuiDisplayGen::getSelectedRow() {
+oo::GUIRow GuiDisplayGen::getSelectedRow() {
   if (RowInRange(selectedRow, selectableRange))
     return selectedRow;
   else
     return -1;
 }
 
-bool GuiDisplayGen::setSelectedRow(OOGUIRow row) {
+bool GuiDisplayGen::setSelectedRow(oo::GUIRow row) {
   if ((row == selectedRow) && RowInRange(row, selectableRange)) {
     return true;
   }
   if (RowInRange(row, selectableRange)) {
-    if (!IsSkipKey(rowKey[row])) {
+    if (!IsSkipKey(rowKey[static_cast<std::size_t>(row)])) {
       selectedRow = row;
-      reportSelectedRow(row);
+      reportSelectedRow(static_cast<int>(row));
       return true;
     }
   }
@@ -494,11 +510,11 @@ bool GuiDisplayGen::setSelectedRow(OOGUIRow row) {
 }
 
 bool GuiDisplayGen::setNextRow(int direction) {
-  OOGUIRow row = selectedRow + direction;
+  oo::GUIRow row = selectedRow + direction;
   while (RowInRange(row, selectableRange)) {
-    if (!IsSkipKey(rowKey[row])) {
+    if (!IsSkipKey(rowKey[static_cast<std::size_t>(row)])) {
       selectedRow = row;
-      reportSelectedRow(row);
+      reportSelectedRow(static_cast<int>(row));
       return true;
     }
     row += direction;
@@ -508,10 +524,10 @@ bool GuiDisplayGen::setNextRow(int direction) {
 
 bool GuiDisplayGen::setFirstSelectableRow() {
   std::size_t row = selectableRange.location;
-  while (RowInRange(row, selectableRange)) {
+  while (RowInRange(static_cast<oo::GUIRow>(row), selectableRange)) {
     if (!IsSkipKey(rowKey[row])) {
-      selectedRow = row;
-      reportSelectedRow(row);
+      selectedRow = static_cast<oo::GUIRow>(row);
+      reportSelectedRow(static_cast<int>(row));
       return true;
     }
     row++;
@@ -522,10 +538,10 @@ bool GuiDisplayGen::setFirstSelectableRow() {
 
 bool GuiDisplayGen::setLastSelectableRow() {
   std::size_t row = selectableRange.location + selectableRange.length - 1;
-  while (RowInRange(row, selectableRange)) {
+  while (RowInRange(static_cast<oo::GUIRow>(row), selectableRange)) {
     if (!IsSkipKey(rowKey[row])) {
-      selectedRow = row;
-      reportSelectedRow(row);
+      selectedRow = static_cast<oo::GUIRow>(row);
+      reportSelectedRow(static_cast<int>(row));
       return true;
     }
     row--;
@@ -552,7 +568,7 @@ void GuiDisplayGen::reportSelectedRow(int row) {
 void GuiDisplayGen::setNoSelectedRow() { selectedRow = -1; }
 
 std::optional<std::string> GuiDisplayGen::selectedRowText() {
-  const oo::PList& text = rowText[selectedRow];
+  const oo::PList& text = rowText[static_cast<std::size_t>(selectedRow)];
   if (const std::string* string = text.getIf<std::string>()) return *string;
   if (text.isArray()) {
     const oo::PList* first = text.at(0);  // the first column
@@ -569,12 +585,12 @@ std::optional<std::string> GuiDisplayGen::selectedRowKey() {
       (static_cast<unsigned>(selectedRow) >= rowKey.size()))
     return std::nullopt;
   else
-    return rowKey[selectedRow];
+    return rowKey[static_cast<std::size_t>(selectedRow)];
 }
 
 void GuiDisplayGen::setShowTextCursor(bool yesno) { showTextCursor = yesno; }
 
-void GuiDisplayGen::setCurrentRow(OOGUIRow value) {
+void GuiDisplayGen::setCurrentRow(oo::GUIRow value) {
   if ((value < 0) || (static_cast<unsigned>(value) >= n_rows)) {
     showTextCursor = false;
     currentRow = -1;
@@ -589,11 +605,11 @@ void GuiDisplayGen::setSelectableRange(NSRange range) {
   selectableRange = range;
 }
 
-void GuiDisplayGen::setTabStops(OOGUITabSettings stops) {
+void GuiDisplayGen::setTabStops(oo::GUITabSettings stops) {
   if (stops != nullptr) memmove(tabStops, stops, sizeof tabStops);
 }
 
-void GuiDisplayGen::overrideTabs(OOGUITabSettings stops,
+void GuiDisplayGen::overrideTabs(oo::GUITabSettings stops,
                                  const std::string& setting, std::size_t len) {
   const oo::PList* override =
       guiUserSettings.get<oo::PList::Array>(setting, nullptr);
@@ -603,7 +619,8 @@ void GuiDisplayGen::overrideTabs(OOGUITabSettings stops,
       len = GUI_MAX_COLUMNS;
     }
     for (i = 0; i < len; i++) {
-      stops[i] = override->at<std::size_t>(i, stops[i]);
+      stops[i] = static_cast<oo::GUITabStop>(
+          override->at<std::size_t>(i, static_cast<std::size_t>(stops[i])));
     }
   }
 }
@@ -614,7 +631,7 @@ void GuiDisplayGen::clearAndKeepBackground(bool keepBackground) {
   unsigned i;
   setTitle(std::nullopt);
   for (i = 0; i < n_rows; i++) {
-    setText("", i, OOGUIAlignment::kLeft);
+    setText("", i, oo::GUIAlignment::kLeft);
     setColor(textColor.get(), i);
     //
     setKey(std::string(GUI_KEY_SKIP), i);
@@ -626,20 +643,20 @@ void GuiDisplayGen::clearAndKeepBackground(bool keepBackground) {
   if (!keepBackground) clearBackground();
 }
 
-void GuiDisplayGen::setKey(const std::string& str, OOGUIRow row) {
-  if (RowInRange(row, rowRange)) rowKey[row] = str;
+void GuiDisplayGen::setKey(const std::string& str, oo::GUIRow row) {
+  if (RowInRange(row, rowRange)) rowKey[static_cast<std::size_t>(row)] = str;
 }
 
-void GuiDisplayGen::setText(const std::string& str, OOGUIRow row) {
+void GuiDisplayGen::setText(const std::string& str, oo::GUIRow row) {
   if (RowInRange(row, rowRange)) {
-    rowText[row] = oo::PList(str);
+    rowText[static_cast<std::size_t>(row)] = oo::PList(str);
   }
 }
 
-void GuiDisplayGen::setText(const std::optional<std::string>& str, OOGUIRow row,
-                            OOGUIAlignment alignment) {
+void GuiDisplayGen::setText(const std::optional<std::string>& str,
+                            oo::GUIRow row, oo::GUIAlignment alignment) {
   if (str.has_value() && RowInRange(row, rowRange)) {
-    rowText[row] = oo::PList(*str);
+    rowText[static_cast<std::size_t>(row)] = oo::PList(*str);
     rowAlignment[row] = alignment;
   }
 }
@@ -653,13 +670,15 @@ int GuiDisplayGen::rowAtVirtualJoystickPosition(NSPoint vjpos) {
   if (cursor_y > size_in_pixels.height * 0.5)
     cursor_y = size_in_pixels.height * 0.5f;
 
-  return 1 + static_cast<float>(floor(
-                 (0.5f * size_in_pixels.height - pixel_row_start - cursor_y) /
-                 pixel_row_height));
+  return static_cast<int>(
+      1 + static_cast<float>(floor(
+              (0.5f * size_in_pixels.height - pixel_row_start - cursor_y) /
+              pixel_row_height)));
 }
 
-OOGUIRow GuiDisplayGen::addLongText(const std::optional<std::string>& str,
-                                    OOGUIRow row, OOGUIAlignment alignment) {
+oo::GUIRow GuiDisplayGen::addLongText(const std::optional<std::string>& str,
+                                      oo::GUIRow row,
+                                      oo::GUIAlignment alignment) {
   // nil: -rangeOfString: answered location 0 and -componentsSeparatedByString:
   // no lines.
   if (!str.has_value()) return row;
@@ -672,7 +691,7 @@ OOGUIRow GuiDisplayGen::addLongText(const std::optional<std::string>& str,
   }
 
   NSSize chSize = pixel_text_size;
-  NSSize strsize = OORectFromString(*str, 0.0f, 0.0f, chSize).size;
+  NSSize strsize = oo::RectFromString(*str, 0.0f, 0.0f, chSize).size;
   if (strsize.width < size_in_pixels.width) {
     setText(str, row, alignment);
     return row + 1;
@@ -685,10 +704,10 @@ OOGUIRow GuiDisplayGen::addLongText(const std::optional<std::string>& str,
       string1 += words[next];
       string1 += " ";
       next++;
-      strsize = OORectFromString(string1, 0.0f, 0.0f, chSize).size;
+      strsize = oo::RectFromString(string1, 0.0f, 0.0f, chSize).size;
       if (next < words.size())
         strsize.width +=
-            OORectFromString(words[next], 0.0f, 0.0f, chSize).size.width;
+            oo::RectFromString(words[next], 0.0f, 0.0f, chSize).size.width;
     }
     const std::string string2 = WordsJoinedBySpace(words, next);
     setText(string1, row, alignment);
@@ -700,7 +719,7 @@ std::optional<std::string> GuiDisplayGen::reflowTextForMFD(
     const std::optional<std::string>& input) {
   std::string output;
   NSSize chSize = pixel_text_size;
-  std::size_t limit = chSize.width * 15;
+  std::size_t limit = static_cast<std::size_t>(chSize.width * 15);
   // nil split into no lines: the result was an empty string, not nil.
   if (!input.has_value()) return output;
   for (const std::string& line : oo::str::split(*input, "\n")) {
@@ -711,10 +730,10 @@ std::optional<std::string> GuiDisplayGen::reflowTextForMFD(
       while (words.size() - first > 1) {
         accum += words[first];
         accum += " ";
-        if (OORectFromString(accum, 0.0f, 0.0f, chSize).size.width +
-                OORectFromString(words[first + 1], 0.0f, 0.0f, chSize)
+        if (oo::RectFromString(accum, 0.0f, 0.0f, chSize).size.width +
+                oo::RectFromString(words[first + 1], 0.0f, 0.0f, chSize)
                     .size.width >
-            limit) {
+            static_cast<double>(limit)) {
           // can't fit next word on this line
           // (-whitespaceCharacterSet trimming: accum holds tokens and spaces,
           // no newlines)
@@ -739,24 +758,24 @@ void GuiDisplayGen::leaveLastLine() {
     rowText[i] = oo::PList("");
     rowColor[i] = textColor;
     rowKey[i] = std::string();
-    rowAlignment[i] = OOGUIAlignment::kLeft;
+    rowAlignment[i] = oo::GUIAlignment::kLeft;
     rowFadeTime[i] = 0.0f;
   }
   rowFadeTime[i] = 0.4f;  // fade the last line...
 }
 
-oo::PList GuiDisplayGen::getLastLines()  // text, colour, fade time - text,
-                                         // colour, fade time
-{
+oo::PList GuiDisplayGen::getLastLines() {
+  // text, colour, fade time - text,
+  // colour, fade time
   if (n_rows < 1) return oo::PList();
 
   // we have at least 1 row!
 
   unsigned i = n_rows - 1;
-  OORGBAComponents col =
+  oo::RGBAComponents col =
       (rowColor[i] != nullptr)
           ? rowColor[i]->rgbaComponents()
-          : OORGBAComponents{};  // a nil colour answered zeros
+          : oo::RGBAComponents{};  // a nil colour answered zeros
   oo::PList::Array result;
 
   /*	Row r's text, colour and fade time, as -arrayWithObjects: took them: the
@@ -764,22 +783,22 @@ oo::PList GuiDisplayGen::getLastLines()  // text, colour, fade time - text,
      -stringValue); anything else was nil, which ended the list there. Returns
      whether it was appended.
   */
-  auto appendRow = [&](unsigned r, const OORGBAComponents& c) -> bool {
+  auto appendRow = [&](unsigned r, const oo::RGBAComponents& c) -> bool {
     const oo::PList& text = rowText[r];
     if (!text.isString() && !text.isNumber()) return false;
     result.emplace_back(oo::PList(oo::PList::Array{text}).at<std::string>(0));
     result.emplace_back(
         std::format("{:.3g} {:.3g} {:.3g} {:.3g}", c.r, c.g, c.b, c.a));
-    result.push_back(
-        oo::PList::singleReal(rowFadeTime[r]));  // +numberWithFloat:
+    // +numberWithFloat:
+    result.push_back(oo::PList::singleReal(rowFadeTime[r]));
     return true;
   };
 
   if (i > 0) {
     // we have at least 2 rows!
-    OORGBAComponents col0 = (rowColor[i - 1] != nullptr)
-                                ? rowColor[i - 1]->rgbaComponents()
-                                : OORGBAComponents{};
+    oo::RGBAComponents col0 = (rowColor[i - 1] != nullptr)
+                                  ? rowColor[i - 1]->rgbaComponents()
+                                  : oo::RGBAComponents{};
     if (appendRow(i - 1, col0)) appendRow(i, col);
   } else {
     appendRow(i, col);
@@ -788,8 +807,8 @@ oo::PList GuiDisplayGen::getLastLines()  // text, colour, fade time - text,
 }
 
 void GuiDisplayGen::printLongText(const std::optional<std::string>& str,
-                                  OOGUIAlignment alignment,
-                                  ::OOColor* text_color, float text_fade,
+                                  oo::GUIAlignment alignment,
+                                  ::oo::Color* text_color, float text_fade,
                                   const std::optional<std::string>& text_key,
                                   std::vector<std::string>* text_array) {
   // print a multi-line message
@@ -804,16 +823,16 @@ void GuiDisplayGen::printLongText(const std::optional<std::string>& str,
     return;
   }
 
-  OOGUIRow row = currentRow;
-  if (row == static_cast<OOGUIRow>(n_rows) - 1) scrollUp(1);
+  oo::GUIRow row = currentRow;
+  if (row == static_cast<oo::GUIRow>(n_rows) - 1) scrollUp(1);
   NSSize chSize = pixel_text_size;
-  NSSize strsize = OORectFromString(*str, 0.0f, 0.0f, chSize).size;
+  NSSize strsize = oo::RectFromString(*str, 0.0f, 0.0f, chSize).size;
   if (strsize.width < size_in_pixels.width) {
     setText(str, row, alignment);
     if (text_color) setColor(text_color, row);
     if (text_key.has_value()) setKey(*text_key, row);
     rowFadeTime[row] = text_fade;
-    if (currentRow < static_cast<OOGUIRow>(n_rows) - 1) currentRow++;
+    if (currentRow < static_cast<oo::GUIRow>(n_rows) - 1) currentRow++;
     if (text_array) text_array->push_back(*str);
   } else {
     const std::vector<std::string> words = oo::str::tokens(*str);
@@ -824,10 +843,10 @@ void GuiDisplayGen::printLongText(const std::optional<std::string>& str,
       string1 += words[next];
       string1 += " ";
       next++;
-      strsize = OORectFromString(string1, 0.0f, 0.0f, chSize).size;
+      strsize = oo::RectFromString(string1, 0.0f, 0.0f, chSize).size;
       if (next < words.size())
         strsize.width +=
-            OORectFromString(words[next], 0.0f, 0.0f, chSize).size.width;
+            oo::RectFromString(words[next], 0.0f, 0.0f, chSize).size.width;
     }
 
     setText(string1, row, alignment);
@@ -843,8 +862,8 @@ void GuiDisplayGen::printLongText(const std::optional<std::string>& str,
 }
 
 void GuiDisplayGen::printLineNoScroll(
-    const std::optional<std::string>& str, OOGUIAlignment alignment,
-    ::OOColor* text_color, float text_fade,
+    const std::optional<std::string>& str, oo::GUIAlignment alignment,
+    ::oo::Color* text_color, float text_fade,
     const std::optional<std::string>& text_key,
     std::vector<std::string>* text_array) {
   setText(str, currentRow, alignment);
@@ -856,36 +875,39 @@ void GuiDisplayGen::printLineNoScroll(
 }
 
 void GuiDisplayGen::setArray(const std::vector<std::string>& arr,
-                             OOGUIRow row) {
+                             oo::GUIRow row) {
   if (RowInRange(row, rowRange)) {
     oo::PList::Array columns;
     for (const std::string& column : arr) columns.push_back(oo::PList(column));
-    rowText[row] = oo::PList(std::move(columns));
+    rowText[static_cast<std::size_t>(row)] = oo::PList(std::move(columns));
   }
 }
 
 void GuiDisplayGen::insertItemsFromArray(const oo::PList& items,
                                          const oo::PList& item_keys,
-                                         OOGUIRow row, ::OOColor* text_color) {
+                                         oo::GUIRow row,
+                                         ::oo::Color* text_color) {
   if (items.isNull()) return;
   if (items.count() == 0) return;
 
   std::size_t n_items = items.count();
   if ((!item_keys.isNull()) && (item_keys.count() != n_items)) {
     // throw exception
-    OORaiseException(
+    oo::RaiseException(
         "ArrayLengthMismatchException",
         "The array sent as 'item_keys' to insertItemsFromArray::: must contain "
         "the same number of objects as the array 'items'");
   }
 
   unsigned i;
-  for (i = n_rows; i >= row + n_items; i--) {
-    setKey(keyForRow(i - n_items).value_or(""), i);
+  for (i = n_rows; i >= static_cast<std::size_t>(row) + n_items; i--) {
+    setKey(keyForRow(static_cast<oo::GUIRow>(i - n_items)).value_or(""), i);
     // the row's text or columns moved down (-objectForRow: gave nil out of
     // range)
     const oo::PList old_row_info =
-        RowInRange(i - n_items, rowRange) ? rowText[i - n_items] : oo::PList();
+        RowInRange(static_cast<oo::GUIRow>(i - n_items), rowRange)
+            ? rowText[i - n_items]
+            : oo::PList();
     if (old_row_info.isArray() && RowInRange(i, rowRange))
       rowText[i] = old_row_info;
     if (const std::string* text = old_row_info.getIf<std::string>())
@@ -917,18 +939,18 @@ void GuiDisplayGen::insertItemsFromArray(const oo::PList& items,
 
 void GuiDisplayGen::scrollUp(int how_much) {
   unsigned i;
-  for (i = 0; i + how_much < n_rows; i++) {
-    rowText[i] = rowText[i + how_much];
-    rowColor[i] = rowColor[i + how_much];
-    rowKey[i] = rowKey[i + how_much];
-    rowAlignment[i] = rowAlignment[i + how_much];
-    rowFadeTime[i] = rowFadeTime[i + how_much];
+  for (i = 0; i + static_cast<unsigned int>(how_much) < n_rows; i++) {
+    rowText[i] = rowText[i + static_cast<unsigned int>(how_much)];
+    rowColor[i] = rowColor[i + static_cast<unsigned int>(how_much)];
+    rowKey[i] = rowKey[i + static_cast<unsigned int>(how_much)];
+    rowAlignment[i] = rowAlignment[i + static_cast<unsigned int>(how_much)];
+    rowFadeTime[i] = rowFadeTime[i + static_cast<unsigned int>(how_much)];
   }
   for (; i < n_rows; i++) {
     rowText[i] = oo::PList("");
     rowColor[i] = textColor;
     rowKey[i] = std::string();
-    rowAlignment[i] = OOGUIAlignment::kLeft;
+    rowAlignment[i] = oo::GUIAlignment::kLeft;
     rowFadeTime[i] = 0.0f;
   }
 }
@@ -938,17 +960,17 @@ void GuiDisplayGen::clearBackground() {
   setForegroundTextureDescriptor(oo::PList());
 }
 
-void GuiDisplayGen::setBackgroundTextureSpecial(OOGUIBackgroundSpecial spec,
+void GuiDisplayGen::setBackgroundTextureSpecial(oo::GUIBackgroundSpecial spec,
                                                 bool withBackground) {
   if (withBackground) {
     oo::PList bgDescriptor;
-    OOGalaxyID galaxy_number =
-        (PLAYER != nullptr ? PLAYER->galaxyNumber() : OOGalaxyID{});
+    oo::GalaxyID galaxy_number =
+        (PLAYER != nullptr ? PLAYER->galaxyNumber() : oo::GalaxyID{});
 
     switch (spec) {
-      case OOGUIBackgroundSpecial::kCustom:
-      case OOGUIBackgroundSpecial::kCustomAnaShortest:
-      case OOGUIBackgroundSpecial::kCustomAnaQuickest:
+      case oo::GUIBackgroundSpecial::kCustom:
+      case oo::GUIBackgroundSpecial::kCustomAnaShortest:
+      case oo::GUIBackgroundSpecial::kCustomAnaQuickest:
         bgDescriptor =
             (UNIVERSE != nullptr ? UNIVERSE->screenTextureDescriptorForKey(
                                        "custom_chart_mission")
@@ -966,9 +988,9 @@ void GuiDisplayGen::setBackgroundTextureSpecial(OOGUIBackgroundSpecial spec,
           }
         }
         break;
-      case OOGUIBackgroundSpecial::kShort:
-      case OOGUIBackgroundSpecial::kShortAnaShortest:
-      case OOGUIBackgroundSpecial::kShortAnaQuickest:
+      case oo::GUIBackgroundSpecial::kShort:
+      case oo::GUIBackgroundSpecial::kShortAnaShortest:
+      case oo::GUIBackgroundSpecial::kShortAnaQuickest:
         bgDescriptor =
             (UNIVERSE != nullptr ? UNIVERSE->screenTextureDescriptorForKey(
                                        "short_range_chart_mission")
@@ -980,9 +1002,9 @@ void GuiDisplayGen::setBackgroundTextureSpecial(OOGUIBackgroundSpecial spec,
                                    : oo::PList());
         }
         break;
-      case OOGUIBackgroundSpecial::kLong:
-      case OOGUIBackgroundSpecial::kLongAnaShortest:
-      case OOGUIBackgroundSpecial::kLongAnaQuickest:
+      case oo::GUIBackgroundSpecial::kLong:
+      case oo::GUIBackgroundSpecial::kLongAnaShortest:
+      case oo::GUIBackgroundSpecial::kLongAnaQuickest:
         bgDescriptor =
             (UNIVERSE != nullptr
                  ? UNIVERSE->screenTextureDescriptorForKey(std::format(
@@ -1008,7 +1030,7 @@ void GuiDisplayGen::setBackgroundTextureSpecial(OOGUIBackgroundSpecial spec,
           }
         }
         break;
-      case OOGUIBackgroundSpecial::kNone:
+      case oo::GUIBackgroundSpecial::kNone:
         break;
     }
     if (!bgDescriptor.isNull()) {
@@ -1021,9 +1043,9 @@ void GuiDisplayGen::setBackgroundTextureSpecial(OOGUIBackgroundSpecial spec,
 
 bool GuiDisplayGen::setBackgroundTextureDescriptor(
     const oo::PList& descriptor) {
-  backgroundSpecial = OOGUIBackgroundSpecial::kNone;  // reset
+  backgroundSpecial = oo::GUIBackgroundSpecial::kNone;  // reset
   backgroundSprite =
-      NewTextureSpriteWithDescriptor(descriptor, OOTextureFlags::kSRGBA);
+      NewTextureSpriteWithDescriptor(descriptor, oo::TextureFlags::kSRGBA);
   return backgroundSprite.get() != nullptr;
 }
 
@@ -1031,12 +1053,12 @@ bool GuiDisplayGen::setForegroundTextureDescriptor(
     const oo::PList& descriptor) {
   // FIXME: for some reason passing OOTextureFlags::kSRGBA when in SDR results
   // in double gamma correction
-  OOTextureFlags srgbaOption =
+  oo::TextureFlags srgbaOption =
       (UNIVERSE != nullptr && UNIVERSE->getGameView() != nullptr
            ? UNIVERSE->getGameView()->hdrOutput()
            : false)
-          ? OOTextureFlags::kSRGBA
-          : OOTextureFlags::kNone;
+          ? oo::TextureFlags::kSRGBA
+          : oo::TextureFlags::kNone;
   foregroundSprite = NewTextureSpriteWithDescriptor(descriptor, srgbaOption);
   return foregroundSprite.get() != nullptr;
 }
@@ -1058,14 +1080,14 @@ bool GuiDisplayGen::setForegroundTextureKey(
 }
 
 bool GuiDisplayGen::preloadGUITexture(const oo::PList& descriptor) {
-  return TextureForGUITexture(descriptor, OOTextureFlags::kSRGBA).get() !=
+  return TextureForGUITexture(descriptor, oo::TextureFlags::kSRGBA).get() !=
          nullptr;
 }
 
 oo::PList GuiDisplayGen::textureDescriptorFromJSValue(
     JSValue value, JSContext* context,
     const std::optional<std::string>& callerDescription) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   oo::PList result;
 
@@ -1086,8 +1108,8 @@ oo::PList GuiDisplayGen::textureDescriptorFromJSValue(
     if (name.has_value()) {
       result = oo::PList(oo::PList::Dict{{"name", oo::PList(*name)}});
       if (name->empty())
-        return result;  // Explicit empty string may be used to indicate no
-                        // texture.
+        // Explicit empty string may be used to indicate no texture.
+        return result;
     }
   }
 
@@ -1101,8 +1123,6 @@ oo::PList GuiDisplayGen::textureDescriptorFromJSValue(
   }
 
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 void GuiDisplayGen::setStatusPage(std::ptrdiff_t pageNum) {
@@ -1110,7 +1130,7 @@ void GuiDisplayGen::setStatusPage(std::ptrdiff_t pageNum) {
       (pageNum < 0 && (static_cast<std::size_t>(-pageNum)) >= statusPage)) {
     statusPage = 1;
   } else {
-    statusPage += pageNum;
+    statusPage += static_cast<std::size_t>(pageNum);
   }
 }
 
@@ -1120,20 +1140,19 @@ void GuiDisplayGen::drawEquipmentList(const oo::PList& eqptList, GLfloat z) {
   const oo::PList::Array* eqptArray = eqptList.getIf<oo::PList::Array>();
   if (eqptArray == nullptr || eqptArray->empty()) return;
 
-  OOGUIRow firstRow = STATUS_EQUIPMENT_FIRST_ROW;
+  oo::GUIRow firstRow = STATUS_EQUIPMENT_FIRST_ROW;
   std::size_t maxRows = STATUS_EQUIPMENT_MAX_ROWS;
   HeadUpDisplay* hud =
       (PLAYER != nullptr ? PLAYER->getHud()
                          : static_cast<HeadUpDisplay*>(nullptr));
-  if (hud != nullptr &&
-      hud->getAllowBigGui())  // a nil HUD (or player) answered NO
-  {
+  if (hud != nullptr && hud->getAllowBigGui()) {
+    // a nil HUD (or player) answered NO
     maxRows += STATUS_EQUIPMENT_BIGGUI_EXTRA_ROWS;
   }
   std::size_t itemsPerColumn = maxRows;
 
-  std::ptrdiff_t firstY =
-      40;  // firstRow =10 :-> 40  - firstRow=11 -> 24 etc...
+  // firstRow =10 :-> 40 - firstRow=11 -> 24 etc...
+  std::ptrdiff_t firstY = 40;
   std::size_t eqptCount = eqptArray->size();
   std::size_t pageCount = 1;
   std::size_t i;
@@ -1145,30 +1164,37 @@ void GuiDisplayGen::drawEquipmentList(const oo::PList& eqptList, GLfloat z) {
   // 16ipp
 
   i = itemsPerColumn * 2 + 2;
-  if (eqptCount > i)  // don't fit in one page?
-  {
+  if (eqptCount > i) {
+    // don't fit in one page?
     if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
       UNIVERSE->gameController()
           ->setMouseInteractionModeForUIWithMouseInteraction(true);
 
     i = itemsPerColumn * 4;  // total items in the first and last pages
     itemsPerColumn--;        // for all the middle pages.
-    if (eqptCount <= i)      // two pages
-    {
+    if (eqptCount <= i) {
+      // two pages
       pageCount++;
       if (statusPage == 1) {
         start = 0;
       } else {
         statusPage = 2;
-        start = i / statusPage;  // for the for loop
+        // for the for loop
+        start = static_cast<std::ptrdiff_t>(i / statusPage);
       }
-    } else  // three or more
-    {
-      pageCount =
-          ceil(static_cast<float>(eqptCount - i) / (itemsPerColumn * 2)) + 2;
-      statusPage =
-          static_cast<std::ptrdiff_t>(OOClampInteger(statusPage, 1, pageCount));
-      start = (statusPage == 1) ? 0 : (statusPage - 1) * itemsPerColumn * 2 + 2;
+    } else {
+      // three or more
+      pageCount = static_cast<std::size_t>(
+          ceil(static_cast<float>(eqptCount - i) /
+               (static_cast<float>(itemsPerColumn * 2))) +
+          2);
+      statusPage = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(
+          std::clamp<std::int64_t>(static_cast<std::int64_t>(statusPage), 1,
+                                   static_cast<std::int64_t>(pageCount))));
+      start = (statusPage == 1)
+                  ? 0
+                  : static_cast<std::ptrdiff_t>(
+                        (statusPage - 1) * itemsPerColumn * 2 + 2);
     }
   } else {
     statusPage = pageCount;  // one page
@@ -1177,10 +1203,10 @@ void GuiDisplayGen::drawEquipmentList(const oo::PList& eqptList, GLfloat z) {
     // pages earlier, but only one now, as e.g. in the case of a hud that wss
     // subsequently hidden, resulting in the equip list fitting in one page,
     // so we need to deactivate it
-    if (OOMouseInteractionModeIsUIScreen(
+    if (oo::MouseInteractionModeIsUIScreen(
             (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr
                  ? UNIVERSE->gameController()->mouseInteractionMode()
-                 : OOMouseInteractionMode{}))) {
+                 : oo::MouseInteractionMode{}))) {
       // clear the gui-more and gui-back key rows first
       setText("", firstRow);
       setKey("SKIP-ROW", firstRow);
@@ -1196,42 +1222,54 @@ void GuiDisplayGen::drawEquipmentList(const oo::PList& eqptList, GLfloat z) {
 
   if (statusPage > 1) {
     setColor(colorFromSetting(kGuiStatusEquipmentScrollColor,
-                              OOColor::greenColor().get())
+                              oo::Color::greenColor().get())
                  .get(),
              firstRow);
     setArray({OO_DESC("gui-back"), "", " <-- "}, firstRow);
     setKey("OK", firstRow);
     firstY -= 16;  // start 1 row down!
     if (statusPage == pageCount) {
-      setSelectableRange(NSMakeRange(firstRow, 1));
+      setSelectableRange(NSMakeRange(static_cast<std::size_t>(firstRow), 1));
       setSelectedRow(firstRow);
     }
   }
   if (statusPage < pageCount) {
-    setColor(colorFromSetting(kGuiStatusEquipmentScrollColor,
-                              OOColor::greenColor().get())
-                 .get(),
-             firstRow + maxRows);
-    setArray({OO_DESC("gui-more"), "", " --> "}, firstRow + maxRows);
-    setKey("OK", firstRow + maxRows);
+    setColor(
+        colorFromSetting(kGuiStatusEquipmentScrollColor,
+                         oo::Color::greenColor().get())
+            .get(),
+        static_cast<oo::GUIRow>(static_cast<std::size_t>(firstRow) + maxRows));
+    setArray(
+        {OO_DESC("gui-more"), "", " --> "},
+        static_cast<oo::GUIRow>(static_cast<std::size_t>(firstRow) + maxRows));
+    setKey("OK", static_cast<oo::GUIRow>(static_cast<std::size_t>(firstRow) +
+                                         maxRows));
     if (statusPage == 1) {
-      setSelectableRange(NSMakeRange(firstRow + maxRows, 1));
-      setSelectedRow(firstRow + maxRows);
+      setSelectableRange(
+          NSMakeRange(static_cast<std::size_t>(firstRow) + maxRows, 1));
+      setSelectedRow(static_cast<oo::GUIRow>(
+          static_cast<std::size_t>(firstRow) + maxRows));
     }
   }
   if (statusPage > 1 && statusPage < pageCount) {
     setSelectableRange(NSMakeRange(
-        firstRow, MIN(firstRow + maxRows,
-                      static_cast<std::size_t>(GUI_DEFAULT_ROWS - firstRow))));
+        static_cast<std::size_t>(firstRow),
+        std::min(static_cast<std::size_t>(firstRow) + maxRows,
+                 static_cast<std::size_t>(GUI_DEFAULT_ROWS - firstRow))));
     // default selected row to 'More -->' if we are looking at one of the middle
     // pages
-    if (getSelectedRow() == -1) setSelectedRow(firstRow + maxRows);
+    if (getSelectedRow() == -1)
+      setSelectedRow(static_cast<oo::GUIRow>(
+          static_cast<std::size_t>(firstRow) + maxRows));
   }
 
   if (statusPage == 1 || statusPage == pageCount) itemsPerColumn++;
-  eqptCount = static_cast<std::ptrdiff_t>(
-      OOClampInteger(eqptCount, 1, start + itemsPerColumn * 2));
-  for (i = start; i < eqptCount; i++) {
+  eqptCount = static_cast<std::size_t>(
+      static_cast<std::ptrdiff_t>(std::clamp<std::int64_t>(
+          static_cast<std::int64_t>(eqptCount), 1,
+          static_cast<std::int64_t>(static_cast<std::size_t>(start) +
+                                    itemsPerColumn * 2))));
+  for (i = static_cast<std::size_t>(start); i < eqptCount; i++) {
     const oo::PList& info = (*eqptArray)[i];
     std::string name = info.at<std::string>(0);
     if (oo::str::length(name) > 42) {
@@ -1242,26 +1280,31 @@ void GuiDisplayGen::drawEquipmentList(const oo::PList& eqptList, GLfloat z) {
     if (damaged) {
       // Damaged items show up orange.
       setGLColorFromSetting("status_equipment_damaged_color",
-                            OOColor::orangeColor().get(), 1.0);
-    } else  /// add color selection here
-    {
-      ::OOColor* dispCol = nullptr;
+                            oo::Color::orangeColor().get(), 1.0);
+    } else {
+      /// add color selection here
+      ::oo::Color* dispCol = nullptr;
       if (const oo::PList::Array* row = info.getIf<oo::PList::Array>()) {
-        if (row->size() > 2) dispCol = OOColorInObjectNode((*row)[2]);
+        if (row->size() > 2) dispCol = oo::ColorInObjectNode((*row)[2]);
       }
       // Normal items in default colour
       setGLColorFromSetting("status_equipment_ok_color", dispCol, 1.0);
     }
 
-    if (i - start < itemsPerColumn) {
-      OODrawString(name, -220,
-                   firstY - 16 * static_cast<std::ptrdiff_t>(i - start), z,
-                   NSMakeSize(15, 15));
-    } else {
-      OODrawString(
-          name, 50,
-          firstY - 16 * static_cast<std::ptrdiff_t>(i - itemsPerColumn - start),
+    if (i - static_cast<std::size_t>(start) < itemsPerColumn) {
+      oo::DrawString(
+          name, -220,
+          static_cast<GLfloat>(firstY -
+                               16 * static_cast<std::ptrdiff_t>(
+                                        i - static_cast<std::size_t>(start))),
           z, NSMakeSize(15, 15));
+    } else {
+      oo::DrawString(name, 50,
+                     static_cast<GLfloat>(
+                         firstY - 16 * static_cast<std::ptrdiff_t>(
+                                           i - itemsPerColumn -
+                                           static_cast<std::size_t>(start))),
+                     z, NSMakeSize(15, 15));
     }
   }
 }
@@ -1290,54 +1333,57 @@ int GuiDisplayGen::drawGUI(GLfloat alpha, bool drawCursor) {
   if (alpha > 0.05f) {
     ::PlayerEntity* player = PLAYER;
 
-    drawGLDisplay(x - 0.5f * size_in_pixels.width,
-                  y - 0.5f * size_in_pixels.height, z, alpha);
+    drawGLDisplay(static_cast<GLfloat>(x - 0.5f * size_in_pixels.width),
+                  static_cast<GLfloat>(y - 0.5f * size_in_pixels.height), z,
+                  alpha);
 
     if (this == (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr)) {
-      if ((player != nullptr ? player->guiScreen() : OOGUIScreenID{}) ==
-              OOGUIScreenID::kShortRangeChart ||
-          (player != nullptr ? player->guiScreen() : OOGUIScreenID{}) ==
-              OOGUIScreenID::kLongRangeChart ||
-          backgroundSpecial == OOGUIBackgroundSpecial::kShort ||
-          backgroundSpecial == OOGUIBackgroundSpecial::kShortAnaQuickest ||
-          backgroundSpecial == OOGUIBackgroundSpecial::kShortAnaShortest ||
-          backgroundSpecial == OOGUIBackgroundSpecial::kCustom ||
-          backgroundSpecial == OOGUIBackgroundSpecial::kCustomAnaQuickest ||
-          backgroundSpecial == OOGUIBackgroundSpecial::kCustomAnaShortest) {
-        drawStarChart(x - 0.5f * size_in_pixels.width,
-                      y - 0.5f * size_in_pixels.height, z, alpha, false);
+      if ((player != nullptr ? player->guiScreen() : oo::GUIScreenID{}) ==
+              oo::GUIScreenID::kShortRangeChart ||
+          (player != nullptr ? player->guiScreen() : oo::GUIScreenID{}) ==
+              oo::GUIScreenID::kLongRangeChart ||
+          backgroundSpecial == oo::GUIBackgroundSpecial::kShort ||
+          backgroundSpecial == oo::GUIBackgroundSpecial::kShortAnaQuickest ||
+          backgroundSpecial == oo::GUIBackgroundSpecial::kShortAnaShortest ||
+          backgroundSpecial == oo::GUIBackgroundSpecial::kCustom ||
+          backgroundSpecial == oo::GUIBackgroundSpecial::kCustomAnaQuickest ||
+          backgroundSpecial == oo::GUIBackgroundSpecial::kCustomAnaShortest) {
+        drawStarChart(static_cast<GLfloat>(x - 0.5f * size_in_pixels.width),
+                      static_cast<GLfloat>(y - 0.5f * size_in_pixels.height), z,
+                      alpha, false);
       }
-      if (backgroundSpecial == OOGUIBackgroundSpecial::kLong ||
-          backgroundSpecial == OOGUIBackgroundSpecial::kLongAnaQuickest ||
-          backgroundSpecial == OOGUIBackgroundSpecial::kLongAnaShortest) {
-        drawStarChart(x - 0.5f * size_in_pixels.width,
-                      y - 0.5f * size_in_pixels.height, z, alpha, true);
+      if (backgroundSpecial == oo::GUIBackgroundSpecial::kLong ||
+          backgroundSpecial == oo::GUIBackgroundSpecial::kLongAnaQuickest ||
+          backgroundSpecial == oo::GUIBackgroundSpecial::kLongAnaShortest) {
+        drawStarChart(static_cast<GLfloat>(x - 0.5f * size_in_pixels.width),
+                      static_cast<GLfloat>(y - 0.5f * size_in_pixels.height), z,
+                      alpha, true);
       }
-      if ((player != nullptr ? player->guiScreen() : OOGUIScreenID{}) ==
-          OOGUIScreenID::kStatus) {
+      if ((player != nullptr ? player->guiScreen() : oo::GUIScreenID{}) ==
+          oo::GUIScreenID::kStatus) {
         drawEquipmentList(
             oo::PList((player != nullptr ? player->equipmentList()
                                          : std::vector<oo::PList>())),
             z);
       }
-      if ((player != nullptr ? player->guiScreen() : OOGUIScreenID{}) ==
-          OOGUIScreenID::kStickProfile) {
+      if ((player != nullptr ? player->guiScreen() : oo::GUIScreenID{}) ==
+          oo::GUIScreenID::kStickProfile) {
         if (player != nullptr)
           player->stickProfileGraphAxisProfile(alpha, make_vector(x, y, z),
                                                size_in_pixels);
       }
     }
 
-    if (fade_sign) {
+    if (static_cast<bool>(fade_sign)) {
       fade_alpha += static_cast<float>(
           fade_sign * (UNIVERSE != nullptr ? UNIVERSE->getTimeDelta() : 0.0));
-      if (fade_alpha < 0.05f)  // done fading out
-      {
+      if (fade_alpha < 0.05f) {
+        // done fading out
         fade_alpha = 0.0f;
         fade_sign = 0.0f;
       }
-      if (fade_alpha >= max_alpha)  // done fading in
-      {
+      if (fade_alpha >= max_alpha) {
+        // done fading in
         fade_alpha = max_alpha;
         fade_sign = 0.0f;
       }
@@ -1365,9 +1411,10 @@ int GuiDisplayGen::drawGUI(GLfloat alpha, bool drawCursor) {
 
     GLfloat h1 = 3.0f;
     GLfloat h3 = 9.0f;
-    OOGL(glColor4f(0.6f, 0.6f, 1.0f,
-                   1.0f));  // original value of (0.2f, 0.2f, 1.0f, 0.5f) too
-                            // dark - Nikos 20130616
+    OOGL(glColor4f(
+        0.6f, 0.6f, 1.0f,
+        // original value of (0.2f, 0.2f, 1.0f, 0.5f) too dark - Nikos 20130616
+        1.0f));
     OOGL(GLScaledLineWidth(2.0f));
 
     cursor_x += x;
@@ -1404,7 +1451,8 @@ void GuiDisplayGen::drawGLDisplay(GLfloat x, GLfloat y, GLfloat z,
                                   GLfloat alpha) {
   NSSize strsize;
   unsigned i;
-  OOTimeDelta delta_t = (UNIVERSE != nullptr ? UNIVERSE->getTimeDelta() : 0.0);
+  oo::TimeDelta delta_t =
+      (UNIVERSE != nullptr ? UNIVERSE->getTimeDelta() : 0.0);
   NSSize characterSize = pixel_text_size;
   NSSize titleCharacterSize = pixel_title_size;
   float backgroundAlpha =
@@ -1421,8 +1469,8 @@ void GuiDisplayGen::drawGLDisplay(GLfloat x, GLfloat y, GLfloat z,
     row_alpha[i] = alpha;
 
     if (!(UNIVERSE != nullptr ? UNIVERSE->autoMessageLogBg() : false) &&
-        (PLAYER != nullptr ? PLAYER->guiScreen() : OOGUIScreenID{}) ==
-            OOGUIScreenID::kMain)
+        (PLAYER != nullptr ? PLAYER->guiScreen() : oo::GUIScreenID{}) ==
+            oo::GUIScreenID::kMain)
       backgroundAlpha = alpha;
 
     if (rowFadeTime[i] > 0.0f &&
@@ -1446,19 +1494,20 @@ void GuiDisplayGen::drawGLDisplay(GLfloat x, GLfloat y, GLfloat z,
   // don't draw it if docked, unless message_gui is permanent
   // don't draw it on the intro screens
   if (backgroundColor.get()) {
-    OOEntityStatus playerStatus =
-        (PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{});
-    if (playerStatus != OOEntityStatus::kStartGame &&
-        playerStatus != OOEntityStatus::kDead) {
+    oo::EntityStatus playerStatus =
+        (PLAYER != nullptr ? PLAYER->status() : oo::EntityStatus{});
+    if (playerStatus != oo::EntityStatus::kStartGame &&
+        playerStatus != oo::EntityStatus::kDead) {
       OOGL(glColor4f(backgroundColor->redComponent(),
                      backgroundColor->greenComponent(),
                      backgroundColor->blueComponent(),
                      backgroundAlpha * backgroundColor->alphaComponent()));
       OOGLBEGIN(GL_QUADS);
       glVertex3f(x + 0.0f, y + 0.0f, z);
-      glVertex3f(x + size_in_pixels.width, y + 0.0f, z);
-      glVertex3f(x + size_in_pixels.width, y + size_in_pixels.height, z);
-      glVertex3f(x + 0.0f, y + size_in_pixels.height, z);
+      glVertex3f(static_cast<GLfloat>(x + size_in_pixels.width), y + 0.0f, z);
+      glVertex3f(static_cast<GLfloat>(x + size_in_pixels.width),
+                 static_cast<GLfloat>(y + size_in_pixels.height), z);
+      glVertex3f(x + 0.0f, static_cast<GLfloat>(y + size_in_pixels.height), z);
       OOGLEND();
     }
   }
@@ -1466,9 +1515,9 @@ void GuiDisplayGen::drawGLDisplay(GLfloat x, GLfloat y, GLfloat z,
   // show the 'foreground', aka overlay!
 
   if (foregroundSprite.get() != nullptr) {
-    foregroundSprite->blitCentredToX(x + 0.5f * size_in_pixels.width,
-                                     y + 0.5f * size_in_pixels.height, z,
-                                     alpha);
+    foregroundSprite->blitCentredToX(
+        static_cast<float>(x + 0.5f * size_in_pixels.width),
+        static_cast<float>(y + 0.5f * size_in_pixels.height), z, alpha);
   }
 
   if (!RowInRange(selectedRow, selectableRange))
@@ -1481,36 +1530,48 @@ void GuiDisplayGen::drawGLDisplay(GLfloat x, GLfloat y, GLfloat z,
     //
     // draw the title
     //
-    strsize = OORectFromString(*title, 0.0f, 0.0f, titleCharacterSize).size;
-    setGLColorFromSetting(kGuiScreenTitleColor, OOColor::redColor().get(),
+    strsize = oo::RectFromString(*title, 0.0f, 0.0f, titleCharacterSize).size;
+    setGLColorFromSetting(kGuiScreenTitleColor, oo::Color::redColor().get(),
                           alpha);
 
-    OODrawString(*title, x + pixel_row_center - strsize.width / 2.0,
-                 y + size_in_pixels.height - pixel_title_size.height, z,
-                 titleCharacterSize);
+    oo::DrawString(
+        *title,
+        static_cast<GLfloat>(x + static_cast<GLfloat>(pixel_row_center) -
+                             strsize.width / 2.0),
+        static_cast<GLfloat>(y + size_in_pixels.height -
+                             pixel_title_size.height),
+        z, titleCharacterSize);
 
     // draw a horizontal divider
     //
     setGLColorFromSetting(kGuiScreenDividerColor,
-                          OOColor::colorWithWhite(0.75, 1.0).get(), alpha);
+                          oo::Color::colorWithWhite(0.75, 1.0).get(), alpha);
 
     OOGLBEGIN(GL_QUADS);
-    glVertex3f(x + 0, y + size_in_pixels.height - pixel_title_size.height + 4,
+    glVertex3f(x + 0,
+               static_cast<GLfloat>(y + size_in_pixels.height -
+                                    pixel_title_size.height + 4),
                z);
-    glVertex3f(x + size_in_pixels.width,
-               y + size_in_pixels.height - pixel_title_size.height + 4, z);
-    glVertex3f(x + size_in_pixels.width,
-               y + size_in_pixels.height - pixel_title_size.height + 2, z);
-    glVertex3f(x + 0, y + size_in_pixels.height - pixel_title_size.height + 2,
+    glVertex3f(static_cast<GLfloat>(x + size_in_pixels.width),
+               static_cast<GLfloat>(y + size_in_pixels.height -
+                                    pixel_title_size.height + 4),
+               z);
+    glVertex3f(static_cast<GLfloat>(x + size_in_pixels.width),
+               static_cast<GLfloat>(y + size_in_pixels.height -
+                                    pixel_title_size.height + 2),
+               z);
+    glVertex3f(x + 0,
+               static_cast<GLfloat>(y + size_in_pixels.height -
+                                    pixel_title_size.height + 2),
                z);
     OOGLEND();
   }
 
   // draw each row of text
   //
-  OOStartDrawingStrings();
+  oo::StartDrawingStrings();
   for (i = 0; i < n_rows; i++) {
-    ::OOColor* row_color = rowColor[i].get();
+    ::oo::Color* row_color = rowColor[i].get();
     if (row_color != nullptr)
       glColor4f(row_color->redComponent(), row_color->greenComponent(),
                 row_color->blueComponent(), row_alpha[i]);
@@ -1520,43 +1581,50 @@ void GuiDisplayGen::drawGLDisplay(GLfloat x, GLfloat y, GLfloat z,
     if (const std::string* rowString = rowText[i].getIf<std::string>()) {
       const std::string& text = *rowString;
       if (!text.empty()) {
-        strsize = OORectFromString(text, 0.0f, 0.0f, characterSize).size;
+        strsize = oo::RectFromString(text, 0.0f, 0.0f, characterSize).size;
         switch (rowAlignment[i]) {
-          case OOGUIAlignment::kLeft:
+          case oo::GUIAlignment::kLeft:
             rowPosition[i].x = 0.0f;
             break;
-          case OOGUIAlignment::kRight:
+          case oo::GUIAlignment::kRight:
             rowPosition[i].x = size_in_pixels.width - strsize.width;
             break;
-          case OOGUIAlignment::kCenter:
+          case oo::GUIAlignment::kCenter:
             rowPosition[i].x = (size_in_pixels.width - strsize.width) / 2.0f;
             break;
         }
         if (i == static_cast<unsigned>(selectedRow)) {
-          NSRect block =
-              OORectFromString(text, x + rowPosition[i].x + 2,
-                               y + rowPosition[i].y + 2, characterSize);
-          OOStopDrawingStrings();
+          NSRect block = oo::RectFromString(
+              text, static_cast<GLfloat>(x + rowPosition[i].x + 2),
+              static_cast<GLfloat>(y + rowPosition[i].y + 2), characterSize);
+          oo::StopDrawingStrings();
           setGLColorFromSetting(kGuiSelectedRowBackgroundColor,
-                                OOColor::redColor().get(), alpha);
+                                oo::Color::redColor().get(), alpha);
           OOGLBEGIN(GL_QUADS);
-          glVertex3f(block.origin.x, block.origin.y, z);
-          glVertex3f(block.origin.x + block.size.width, block.origin.y, z);
-          glVertex3f(block.origin.x + block.size.width,
-                     block.origin.y + block.size.height, z);
-          glVertex3f(block.origin.x, block.origin.y + block.size.height, z);
+          glVertex3f(static_cast<GLfloat>(block.origin.x),
+                     static_cast<GLfloat>(block.origin.y), z);
+          glVertex3f(static_cast<GLfloat>(block.origin.x + block.size.width),
+                     static_cast<GLfloat>(block.origin.y), z);
+          glVertex3f(static_cast<GLfloat>(block.origin.x + block.size.width),
+                     static_cast<GLfloat>(block.origin.y + block.size.height),
+                     z);
+          glVertex3f(static_cast<GLfloat>(block.origin.x),
+                     static_cast<GLfloat>(block.origin.y + block.size.height),
+                     z);
           OOGLEND();
           setGLColorFromSetting(kGuiSelectedRowColor,
-                                OOColor::blackColor().get(), alpha);
-          OOStartDrawingStrings();
+                                oo::Color::blackColor().get(), alpha);
+          oo::StartDrawingStrings();
         }
-        OODrawStringQuadsAligned(text, x + rowPosition[i].x,
-                                 y + rowPosition[i].y, z, characterSize, false);
+        oo::DrawStringQuadsAligned(text,
+                                   static_cast<GLfloat>(x + rowPosition[i].x),
+                                   static_cast<GLfloat>(y + rowPosition[i].y),
+                                   z, characterSize, false);
 
         // draw cursor at end of current Row
         //
         if ((showTextCursor) && (i == static_cast<unsigned>(currentRow))) {
-          NSRect tr = OORectFromString(text, 0.0f, 0.0f, characterSize);
+          NSRect tr = oo::RectFromString(text, 0.0f, 0.0f, characterSize);
           NSPoint cu = NSMakePoint(
               x + rowPosition[i].x + tr.size.width + 0.2f * characterSize.width,
               y + rowPosition[i].y);
@@ -1567,32 +1635,36 @@ void GuiDisplayGen::drawGLDisplay(GLfloat x, GLfloat y, GLfloat z,
               (1.0f +
                static_cast<float>(
                    sin(6 * (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0))));
-          OOStopDrawingStrings();
+          oo::StopDrawingStrings();
           setGLColorFromSetting(kGuiTextInputCursorColor,
-                                OOColor::redColor().get(),
+                                oo::Color::redColor().get(),
                                 row_alpha[i] * g_alpha);
           OOGLBEGIN(GL_QUADS);
-          glVertex3f(tr.origin.x, tr.origin.y, z);
-          glVertex3f(tr.origin.x + tr.size.width, tr.origin.y, z);
-          glVertex3f(tr.origin.x + tr.size.width, tr.origin.y + tr.size.height,
-                     z);
-          glVertex3f(tr.origin.x, tr.origin.y + tr.size.height, z);
+          glVertex3f(static_cast<GLfloat>(tr.origin.x),
+                     static_cast<GLfloat>(tr.origin.y), z);
+          glVertex3f(static_cast<GLfloat>(tr.origin.x + tr.size.width),
+                     static_cast<GLfloat>(tr.origin.y), z);
+          glVertex3f(static_cast<GLfloat>(tr.origin.x + tr.size.width),
+                     static_cast<GLfloat>(tr.origin.y + tr.size.height), z);
+          glVertex3f(static_cast<GLfloat>(tr.origin.x),
+                     static_cast<GLfloat>(tr.origin.y + tr.size.height), z);
           OOGLEND();
-          OOStartDrawingStrings();
+          oo::StartDrawingStrings();
         }
       }
     }
     if (rowText[i].isArray()) {
       const oo::PList& array = rowText[i];
-      std::size_t j, max_columns = MIN(array.count(), n_columns);
+      std::size_t j, max_columns = std::min(
+                         array.count(), static_cast<std::size_t>(n_columns));
       bool isLeftAligned;
 
       for (j = 0; j < max_columns; j++) {
-        const std::string text =
-            array.at<std::string>(j);  // -oo_stringAtIndex: ("" for none)
+        // -oo_stringAtIndex: ("" for none)
+        const std::string text = array.at<std::string>(j);
         if (text.size() != 0) {
           isLeftAligned = tabStops[j] >= 0;
-          rowPosition[i].x = llabs(tabStops[j]);
+          rowPosition[i].x = static_cast<double>(llabs(tabStops[j]));
 
           // we don't want to highlight leading space(s) or narrow spaces
           // (\037s)
@@ -1602,14 +1674,14 @@ void GuiDisplayGen::drawGLDisplay(GLfloat x, GLfloat y, GLfloat z,
               hilitedText.empty() ? std::string::npos : text.find(hilitedText);
           unsigned leadingSpaces = 0;
 
-          if (EXPECT_NOT(txtLocation == std::string::npos)) {
+          if (txtLocation == std::string::npos) [[unlikely]] {
             // This never happens!
             hilitedText = text;
           } else if (txtLocation > 0) {
             // padded string! (the padding is ASCII, so its bytes are its
             // characters)
-            NSRect charBlock = OORectFromString(text.substr(0, txtLocation), 0,
-                                                0, characterSize);
+            NSRect charBlock = oo::RectFromString(text.substr(0, txtLocation),
+                                                  0, 0, characterSize);
             leadingSpaces = static_cast<unsigned>(charBlock.size.width);
 
             /*						// if we're displaying
@@ -1628,42 +1700,49 @@ void GuiDisplayGen::drawGLDisplay(GLfloat x, GLfloat y, GLfloat z,
           }
 
           // baseline text rect, needed for correct highlight positioning.
-          NSRect block =
-              OORectFromString(text, x + rowPosition[i].x + 2,
-                               y + rowPosition[i].y + 2, characterSize);
+          NSRect block = oo::RectFromString(
+              text, static_cast<GLfloat>(x + rowPosition[i].x + 2),
+              static_cast<GLfloat>(y + rowPosition[i].y + 2), characterSize);
 
           if (!isLeftAligned) {
             rowPosition[i].x -= block.size.width + 3;
           }
-          block = OORectFromString(hilitedText,
-                                   x + rowPosition[i].x + 1 + leadingSpaces,
-                                   y + rowPosition[i].y + 2, characterSize);
+          block = oo::RectFromString(
+              hilitedText,
+              static_cast<GLfloat>(x + rowPosition[i].x + 1 + leadingSpaces),
+              static_cast<GLfloat>(y + rowPosition[i].y + 2), characterSize);
           block.size.width += 3;
 
           if (i == static_cast<unsigned>(selectedRow)) {
-            OOStopDrawingStrings();
+            oo::StopDrawingStrings();
             setGLColorFromSetting(kGuiSelectedRowBackgroundColor,
-                                  OOColor::redColor().get(), alpha);
+                                  oo::Color::redColor().get(), alpha);
             OOGLBEGIN(GL_QUADS);
-            glVertex3f(block.origin.x, block.origin.y, z);
-            glVertex3f(block.origin.x + block.size.width, block.origin.y, z);
-            glVertex3f(block.origin.x + block.size.width,
-                       block.origin.y + block.size.height, z);
-            glVertex3f(block.origin.x, block.origin.y + block.size.height, z);
+            glVertex3f(static_cast<GLfloat>(block.origin.x),
+                       static_cast<GLfloat>(block.origin.y), z);
+            glVertex3f(static_cast<GLfloat>(block.origin.x + block.size.width),
+                       static_cast<GLfloat>(block.origin.y), z);
+            glVertex3f(static_cast<GLfloat>(block.origin.x + block.size.width),
+                       static_cast<GLfloat>(block.origin.y + block.size.height),
+                       z);
+            glVertex3f(static_cast<GLfloat>(block.origin.x),
+                       static_cast<GLfloat>(block.origin.y + block.size.height),
+                       z);
             OOGLEND();
             setGLColorFromSetting(kGuiSelectedRowColor,
-                                  OOColor::blackColor().get(), alpha);
-            OOStartDrawingStrings();
+                                  oo::Color::blackColor().get(), alpha);
+            oo::StartDrawingStrings();
           }
-          OODrawStringQuadsAligned(text, x + rowPosition[i].x,
-                                   y + rowPosition[i].y, z, characterSize,
-                                   false);
+          oo::DrawStringQuadsAligned(text,
+                                     static_cast<GLfloat>(x + rowPosition[i].x),
+                                     static_cast<GLfloat>(y + rowPosition[i].y),
+                                     z, characterSize, false);
         }
       }
     }
   }
-  OOStopDrawingStrings();
-  OOTexture::applyNone();
+  oo::StopDrawingStrings();
+  oo::Texture::applyNone();
 }
 
 void GuiDisplayGen::drawCrossHairsWithSize(GLfloat size, GLfloat x, GLfloat y,
@@ -1682,20 +1761,20 @@ void GuiDisplayGen::drawCrossHairsWithSize(GLfloat size, GLfloat x, GLfloat y,
 
 void GuiDisplayGen::setStarChartTitle() {
   ::PlayerEntity* player = PLAYER;
-  OOGalaxyID galaxy_number =
-      (player != nullptr ? player->galaxyNumber() : OOGalaxyID{});
+  oo::GalaxyID galaxy_number =
+      (player != nullptr ? player->galaxyNumber() : oo::GalaxyID{});
   std::ptrdiff_t system_id =
       (UNIVERSE != nullptr
            ? UNIVERSE->findSystemNumberAtCoords(
                  (player != nullptr ? player->getCursor_coordinates()
                                     : NSPoint{}),
-                 (player != nullptr ? player->galaxyNumber() : OOGalaxyID{}),
+                 (player != nullptr ? player->galaxyNumber() : oo::GalaxyID{}),
                  false)
            : 0);
 
-  const std::string location_key = std::format("long-range-chart-title-{}-{}",
-                                               static_cast<int>(galaxy_number),
-                                               static_cast<long>(system_id));
+  const std::string location_key = std::format(
+      "long-range-chart-title-{}-{}", static_cast<int>(galaxy_number),
+      static_cast<std::int64_t>(system_id));
   if (!(UNIVERSE != nullptr ? UNIVERSE->descriptionForKey(location_key)
                             : std::optional<std::string>())) {
     const std::string gal_key = std::format("long-range-chart-title-{}",
@@ -1729,12 +1808,12 @@ void GuiDisplayGen::drawSystemMarker(const oo::PList& marker, GLfloat x,
                                      GLfloat scale) {
   const std::string colorDesc =
       marker.get<std::string>("markerColor", "redColor");
-  const std::shared_ptr<OOColor> markerColor =
-      OOColor::colorWithDescription(oo::PList(colorDesc));
-  OORGBAComponents color =
+  const std::shared_ptr<oo::Color> markerColor =
+      oo::Color::colorWithDescription(oo::PList(colorDesc));
+  oo::RGBAComponents color =
       (markerColor != nullptr)
           ? markerColor->rgbaComponents()
-          : OORGBAComponents{};  // a nil colour answered zeros
+          : oo::RGBAComponents{};  // a nil colour answered zeros
 
   OOGL(glColor4f(color.r, color.g, color.b, alpha));  // red
   GLfloat mark_size = marker.get<float>("markerScale", 1.0);
@@ -1754,7 +1833,7 @@ void GuiDisplayGen::drawSystemMarker(const oo::PList& marker, GLfloat x,
     glVertex3f(x - mark_size, y + mark_size, z);
     glVertex3f(x + mark_size, y - mark_size, z);
   } else if (shape == "MARKER_PLUS") {
-    mark_size *= 1.4;  // match volumes
+    mark_size *= static_cast<GLfloat>(1.4);  // match volumes
     glVertex3f(x, y - mark_size, z);
     glVertex3f(x, y + mark_size, z);
     glVertex3f(x - mark_size, y, z);
@@ -1769,7 +1848,7 @@ void GuiDisplayGen::drawSystemMarker(const oo::PList& marker, GLfloat x,
     glVertex3f(x + mark_size, y - mark_size, z);
     glVertex3f(x - mark_size, y - mark_size, z);
   } else if (shape == "MARKER_DIAMOND") {
-    mark_size *= 1.4;  // match volumes
+    mark_size *= static_cast<GLfloat>(1.4);  // match volumes
     glVertex3f(x, y - mark_size, z);
     glVertex3f(x - mark_size, y, z);
     glVertex3f(x - mark_size, y, z);
@@ -1782,13 +1861,13 @@ void GuiDisplayGen::drawSystemMarker(const oo::PList& marker, GLfloat x,
   OOGLEND();
 }
 
-OOSystemID GuiDisplayGen::targetNextFoundSystem(int direction)  // +1 , 0 , -1
-{
-  OOSystemID sys = (PLAYER != nullptr ? PLAYER->targetSystemID() : 0);
-  if ((PLAYER != nullptr ? PLAYER->guiScreen() : OOGUIScreenID{}) !=
-          OOGUIScreenID::kShortRangeChart &&
-      (PLAYER != nullptr ? PLAYER->guiScreen() : OOGUIScreenID{}) !=
-          OOGUIScreenID::kLongRangeChart)
+oo::SystemID GuiDisplayGen::targetNextFoundSystem(int direction) {
+  // +1 , 0 , -1
+  oo::SystemID sys = (PLAYER != nullptr ? PLAYER->targetSystemID() : 0);
+  if ((PLAYER != nullptr ? PLAYER->guiScreen() : oo::GUIScreenID{}) !=
+          oo::GUIScreenID::kShortRangeChart &&
+      (PLAYER != nullptr ? PLAYER->guiScreen() : oo::GUIScreenID{}) !=
+          oo::GUIScreenID::kLongRangeChart)
     return sys;
 
   bool* systemsFound =
@@ -1798,7 +1877,7 @@ OOSystemID GuiDisplayGen::targetNextFoundSystem(int direction)  // +1 , 0 , -1
 
   if (direction == 0) systemIndex = 0;
 
-  for (i = 0; i <= kOOMaximumSystemID; i++) {
+  for (i = 0; i <= oo::kMaximumSystemID; i++) {
     if (systemsFound[i]) {
       if (count == 0) {
         first = last = i;
@@ -1806,7 +1885,7 @@ OOSystemID GuiDisplayGen::targetNextFoundSystem(int direction)  // +1 , 0 , -1
         last = i;
       }
       if (systemIndex == static_cast<int>(count)) {
-        sys = i;
+        sys = static_cast<oo::SystemID>(i);
       }
       count++;
     }
@@ -1816,15 +1895,15 @@ OOSystemID GuiDisplayGen::targetNextFoundSystem(int direction)  // +1 , 0 , -1
 
   // loop back if needed.
   if (systemIndex < 0) {
-    systemIndex = count - 1;
-    sys = last;
+    systemIndex = static_cast<int>(count - 1);
+    sys = static_cast<oo::SystemID>(last);
   }
   if (systemIndex >= static_cast<int>(count)) {
     systemIndex = 0;
-    sys = first;
+    sys = static_cast<oo::SystemID>(first);
   }
 
-  foundSystem = systemIndex;
+  foundSystem = static_cast<oo::SystemID>(systemIndex);
   return sys;
 }
 
@@ -1833,49 +1912,52 @@ OOSystemID GuiDisplayGen::targetNextFoundSystem(int direction)  // +1 , 0 , -1
 void GuiDisplayGen::drawAdvancedNavArrayAtX(float x, float y, float z,
                                             float alpha,
                                             const oo::PList& routeInfo,
-                                            OORouteType optimizeBy,
-                                            OOScalar zoom) {
+                                            oo::RouteType optimizeBy,
+                                            oo::Scalar zoom) {
   GLfloat lr, lg, lb, la, lr2, lg2, lb2, la2;
   double hscale = size_in_pixels.width / (CHART_WIDTH_AT_MAX_ZOOM * zoom);
   double vscale =
       -1.0 * size_in_pixels.height / (2 * CHART_HEIGHT_AT_MAX_ZOOM * zoom);
   NSPoint star = NSZeroPoint, star2 = NSZeroPoint, starabs = NSZeroPoint,
           star2abs = NSZeroPoint;
-  ::OOSystemDescriptionManager* systemManager =
+  ::oo::SystemDescriptionManager* systemManager =
       (UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr);
-  OOGalaxyID g = (PLAYER != nullptr ? PLAYER->galaxyNumber() : OOGalaxyID{});
-  OOSystemID planetNumber = (PLAYER != nullptr ? PLAYER->systemID() : 0);
+  oo::GalaxyID g =
+      (PLAYER != nullptr ? PLAYER->galaxyNumber() : oo::GalaxyID{});
+  oo::SystemID planetNumber = (PLAYER != nullptr ? PLAYER->systemID() : 0);
 
-  std::shared_ptr<OOColor> defaultConnectionColor = colorFromSetting(
-      kGuiChartConnectionColor, OOColor::colorWithWhite(0.25, 1.0).get());
-  std::shared_ptr<OOColor> currentJumpColorStart = colorFromSetting(
-      kGuiChartCurrentJumpStartColor, OOColor::colorWithWhite(0.25, 0.0).get());
-  std::shared_ptr<OOColor> currentJumpColorEnd = colorFromSetting(
-      kGuiChartCurrentJumpEndColor, OOColor::colorWithWhite(0.25, 0.0).get());
+  std::shared_ptr<oo::Color> defaultConnectionColor = colorFromSetting(
+      kGuiChartConnectionColor, oo::Color::colorWithWhite(0.25, 1.0).get());
+  std::shared_ptr<oo::Color> currentJumpColorStart =
+      colorFromSetting(kGuiChartCurrentJumpStartColor,
+                       oo::Color::colorWithWhite(0.25, 0.0).get());
+  std::shared_ptr<oo::Color> currentJumpColorEnd = colorFromSetting(
+      kGuiChartCurrentJumpEndColor, oo::Color::colorWithWhite(0.25, 0.0).get());
 
-  std::shared_ptr<OOColor> thisConnectionColor;
-  std::shared_ptr<OOColor> thatConnectionColor;
+  std::shared_ptr<oo::Color> thisConnectionColor;
+  std::shared_ptr<oo::Color> thatConnectionColor;
 
-  float jumpRange =
-      MAX_JUMP_RANGE * ((optimizeBy == OORouteType::kNone)
+  float jumpRange = static_cast<float>(
+      MAX_JUMP_RANGE * ((optimizeBy == oo::RouteType::kNone)
                             ? (PLAYER != nullptr ? PLAYER->dialFuel() : 0.0f)
-                            : 1.0);
+                            : 1.0));
 
   std::ptrdiff_t concealment[256];
   for (std::size_t i = 0; i < 256; i++) {
-    concealment[i] = systemManager->getPropertiesForSystem(i, g).get<int>(
-        "concealment", OO_SYSTEMCONCEALMENT_NONE);
+    concealment[i] =
+        systemManager->getPropertiesForSystem(static_cast<oo::SystemID>(i), g)
+            .get<int>("concealment", OO_SYSTEMCONCEALMENT_NONE);
   }
 
   OOGLBEGIN(GL_LINES);
-  for (OOSystemID i = 0; i < 256; i++) {
+  for (oo::SystemID i = 0; i < 256; i++) {
     if (concealment[i] >= OO_SYSTEMCONCEALMENT_NOTHING) {
       // system is not known
       continue;
     }
 
     /* Concealment */
-    if (optimizeBy == OORouteType::kNone && i != planetNumber) {
+    if (optimizeBy == oo::RouteType::kNone && i != planetNumber) {
       continue;
     }
 
@@ -1886,9 +1968,9 @@ void GuiDisplayGen::drawAdvancedNavArrayAtX(float x, float y, float z,
 
     // if in non-route mode, we're always starting from i, so need
     // to do <i here too.
-    OOSystemID loopstart = (optimizeBy == OORouteType::kNone) ? 0 : (i + 1);
+    oo::SystemID loopstart = (optimizeBy == oo::RouteType::kNone) ? 0 : (i + 1);
 
-    for (OOSystemID j = loopstart; j < 256; j++) {
+    for (oo::SystemID j = loopstart; j < 256; j++) {
       if (i == j) {
         continue;  // for OORouteType::kNone case
       }
@@ -1899,30 +1981,33 @@ void GuiDisplayGen::drawAdvancedNavArrayAtX(float x, float y, float z,
       }
 
       star2abs = systemManager->getCoordinatesForSystem(j, g);
-      double d = distanceBetweenPlanetPositions(starabs.x, starabs.y,
-                                                star2abs.x, star2abs.y);
+      double d = distanceBetweenPlanetPositions(
+          static_cast<int>(starabs.x), static_cast<int>(starabs.y),
+          static_cast<int>(star2abs.x), static_cast<int>(star2abs.y));
 
-      if (d <= jumpRange)  // another_commander - Default to 7.0 LY.
-      {
+      if (d <= jumpRange) {
+        // another_commander - Default to 7.0 LY.
         star2.x = static_cast<float>(star2abs.x * hscale);
         star2.y = static_cast<float>(star2abs.y * vscale);
-        if (optimizeBy == OORouteType::kNone) {
+        if (optimizeBy == oo::RouteType::kNone) {
           currentJumpColorStart->getRed(&lr, &lg, &lb, &la);
           currentJumpColorEnd->getRed(&lr2, &lg2, &lb2, &la2);
           OOGL(glColor4f(lr, lg, lb, la * alpha));
-          glVertex3f(x + star.x, y + star.y, z);
+          glVertex3f(static_cast<GLfloat>(x + star.x),
+                     static_cast<GLfloat>(y + star.y), z);
 
-          float frac = (d / jumpRange);
-          OOGL(glColor4f(OOLerp(lr, lr2, frac), OOLerp(lg, lg2, frac),
-                         OOLerp(lb, lb2, frac), OOLerp(la, la2, frac)));
-          glVertex3f(x + star2.x, y + star2.y, z);
-
+          float frac = (static_cast<float>(d / jumpRange));
+          OOGL(glColor4f(std::lerp(lr, lr2, frac), std::lerp(lg, lg2, frac),
+                         std::lerp(lb, lb2, frac), std::lerp(la, la2, frac)));
+          glVertex3f(static_cast<GLfloat>(x + star2.x),
+                     static_cast<GLfloat>(y + star2.y), z);
         } else {
           thisConnectionColor =
-              OOColor::colorWithDescription(systemManager->getProperty(
+              oo::Color::colorWithDescription(systemManager->getProperty(
                   "link_color",
                   std::format("interstellar: {} {} {}", static_cast<int>(g),
-                              static_cast<long>(i), static_cast<long>(j))));
+                              static_cast<std::int64_t>(i),
+                              static_cast<std::int64_t>(j))));
 
           if (thisConnectionColor == nullptr) {
             thisConnectionColor = defaultConnectionColor;
@@ -1930,14 +2015,16 @@ void GuiDisplayGen::drawAdvancedNavArrayAtX(float x, float y, float z,
           thisConnectionColor->getRed(&lr, &lg, &lb, &la);
           OOGL(glColor4f(lr, lg, lb, la * alpha));
 
-          glVertex3f(x + star.x, y + star.y, z);
+          glVertex3f(static_cast<GLfloat>(x + star.x),
+                     static_cast<GLfloat>(y + star.y), z);
 
           // and the other colour for the other end
           thatConnectionColor =
-              OOColor::colorWithDescription(systemManager->getProperty(
+              oo::Color::colorWithDescription(systemManager->getProperty(
                   "link_color",
                   std::format("interstellar: {} {} {}", static_cast<int>(g),
-                              static_cast<long>(j), static_cast<long>(i))));
+                              static_cast<std::int64_t>(j),
+                              static_cast<std::int64_t>(i))));
 
           if (thatConnectionColor == nullptr) {
             thatConnectionColor = thisConnectionColor;
@@ -1945,14 +2032,15 @@ void GuiDisplayGen::drawAdvancedNavArrayAtX(float x, float y, float z,
           thatConnectionColor->getRed(&lr, &lg, &lb, &la);
           OOGL(glColor4f(lr, lg, lb, la * alpha));
 
-          glVertex3f(x + star2.x, y + star2.y, z);
+          glVertex3f(static_cast<GLfloat>(x + star2.x),
+                     static_cast<GLfloat>(y + star2.y), z);
         }
       }
     }
   }
   OOGLEND();
 
-  if (optimizeBy == OORouteType::kNone) {
+  if (optimizeBy == oo::RouteType::kNone) {
     return;
   }
 
@@ -1967,21 +2055,21 @@ void GuiDisplayGen::drawAdvancedNavArrayAtX(float x, float y, float z,
     std::size_t i,
         route_hops = ((routeArray != nullptr) ? routeArray->count() : 0) - 1;
 
-    if (optimizeBy == OORouteType::kJumps) {
+    if (optimizeBy == oo::RouteType::kJumps) {
       // route optimised by distance
       setGLColorFromSetting(kGuiChartRouteShortColor,
-                            OOColor::yellowColor().get(), alpha);
+                            oo::Color::yellowColor().get(), alpha);
     } else {
       // route optimised by time
       setGLColorFromSetting(kGuiChartRouteQuickColor,
-                            OOColor::cyanColor().get(), alpha);
+                            oo::Color::cyanColor().get(), alpha);
     }
-    OOSystemID loc;
+    oo::SystemID loc;
     for (i = 0; i < route_hops; i++) {
-      loc = route.at<int>(i);
+      loc = static_cast<oo::SystemID>(route.at<int>(i));
       starabs = systemManager->getCoordinatesForSystem(loc, g);
-      star2abs =
-          systemManager->getCoordinatesForSystem(route.at<int>(i + 1), g);
+      star2abs = systemManager->getCoordinatesForSystem(
+          static_cast<oo::SystemID>(route.at<int>(i + 1)), g);
 
       star.x = static_cast<float>(starabs.x * hscale);
       star.y = static_cast<float>(starabs.y * vscale);
@@ -1990,27 +2078,32 @@ void GuiDisplayGen::drawAdvancedNavArrayAtX(float x, float y, float z,
       star2.y = static_cast<float>(star2abs.y * vscale);
 
       OOGLBEGIN(GL_LINES);
-      glVertex3f(x + star.x, y + star.y, z);
-      glVertex3f(x + star2.x, y + star2.y, z);
+      glVertex3f(static_cast<GLfloat>(x + star.x),
+                 static_cast<GLfloat>(y + star.y), z);
+      glVertex3f(static_cast<GLfloat>(x + star2.x),
+                 static_cast<GLfloat>(y + star2.y), z);
       OOGLEND();
 
       // Label the route, if not already labelled
       if (zoom > CHART_ZOOM_SHOW_LABELS &&
           concealment[loc] < OO_SYSTEMCONCEALMENT_NONAME) {
-        OODrawString((UNIVERSE != nullptr ? UNIVERSE->systemNameIndex(loc)
-                                          : std::optional<std::string>())
-                         .value_or(""),
-                     x + star.x + 2.0, y + star.y, z, NSMakeSize(8, 8));
+        oo::DrawString((UNIVERSE != nullptr ? UNIVERSE->systemNameIndex(loc)
+                                            : std::optional<std::string>())
+                           .value_or(""),
+                       static_cast<GLfloat>(x + star.x + 2.0),
+                       static_cast<GLfloat>(y + star.y), z, NSMakeSize(8, 8));
       }
     }
     // Label the destination, which was not included in the above loop.
     if (zoom > CHART_ZOOM_SHOW_LABELS) {
-      loc = route.at<int>(i);
+      loc = static_cast<oo::SystemID>(route.at<int>(i));
       if (concealment[loc] < OO_SYSTEMCONCEALMENT_NONAME) {
-        OODrawString((UNIVERSE != nullptr ? UNIVERSE->systemNameIndex(loc)
-                                          : std::optional<std::string>())
-                         .value_or(""),
-                     x + star2.x + 2.0, y + star2.y, z, NSMakeSize(10, 10));
+        oo::DrawString((UNIVERSE != nullptr ? UNIVERSE->systemNameIndex(loc)
+                                            : std::optional<std::string>())
+                           .value_or(""),
+                       static_cast<GLfloat>(x + star2.x + 2.0),
+                       static_cast<GLfloat>(y + star2.y), z,
+                       NSMakeSize(10, 10));
       }
     }
   }
@@ -2022,10 +2115,11 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
 
   if (!player) return;
 
-  ::OOSystemDescriptionManager* systemManager =
+  ::oo::SystemDescriptionManager* systemManager =
       (UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr);
 
-  OOScalar zoom = (player != nullptr ? player->getChart_zoom() : OOScalar{});
+  oo::Scalar zoom =
+      (player != nullptr ? player->getChart_zoom() : oo::Scalar{});
   NSPoint chart_centre_coordinates =
       (player != nullptr ? player->adjusted_chart_centre() : NSPoint{});
   NSPoint galaxy_coordinates =
@@ -2036,13 +2130,13 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
       ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr) != nullptr
            ? UNIVERSE->getSystemManager()->getCoordinatesForSystem(
                  (player != nullptr ? player->infoSystemID() : 0),
-                 (player != nullptr ? player->galaxyNumber() : OOGalaxyID{}))
+                 (player != nullptr ? player->galaxyNumber() : oo::GalaxyID{}))
            : NSMakePoint(0, 0));
-  OOLongRangeChartMode chart_mode =
+  oo::LongRangeChartMode chart_mode =
       (player != nullptr ? player->getLongRangeChartMode()
-                         : OOLongRangeChartMode{});
-  OOGalaxyID galaxy_id =
-      (player != nullptr ? player->galaxyNumber() : OOGalaxyID{});
+                         : oo::LongRangeChartMode{});
+  oo::GalaxyID galaxy_id =
+      (player != nullptr ? player->galaxyNumber() : oo::GalaxyID{});
   GLfloat r = 1.0, g = 1.0, b = 1.0;
   bool noNova;
   NSPoint cu;
@@ -2074,17 +2168,17 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
   double d, distance = 0.0, time = 0.0;
   int jumps = 0;
   NSPoint star;
-  OOScalar pixelRatio;
+  oo::Scalar pixelRatio;
   NSRect clipRect;
 
-  OORouteType advancedNavArrayMode =
-      (player != nullptr ? player->ANAMode() : OORouteType{});
+  oo::RouteType advancedNavArrayMode =
+      (player != nullptr ? player->ANAMode() : oo::RouteType{});
   bool routeExists = false;
 
   std::ptrdiff_t concealment[256];
   for (i = 0; i < 256; i++) {
-    const oo::PList systemInfo =
-        systemManager->getPropertiesForSystem(i, galaxy_id);
+    const oo::PList systemInfo = systemManager->getPropertiesForSystem(
+        static_cast<oo::SystemID>(i), galaxy_id);
     concealment[i] =
         systemInfo.get<int>("concealment", OO_SYSTEMCONCEALMENT_NONE);
   }
@@ -2097,14 +2191,35 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
   double aspect_ratio = viewSize.width / viewSize.height;
 
   // default colours - match those in HeadUpDisplay:OODrawPlanetInfo
-  GLfloat govcol[] = {0.5, 0.0, 0.7, 0.7, 0.5, 0.3, 0.0, 1.0,
-                      0.3, 1.0, 0.8, 0.1, 1.0, 0.0, 0.0, 0.1,
-                      0.5, 1.0, 0.7, 0.7, 0.7, 0.7, 1.0, 1.0};
+  GLfloat govcol[] = {0.5,
+                      0.0,
+                      static_cast<GLfloat>(0.7),
+                      static_cast<GLfloat>(0.7),
+                      0.5,
+                      static_cast<GLfloat>(0.3),
+                      0.0,
+                      1.0,
+                      static_cast<GLfloat>(0.3),
+                      1.0,
+                      static_cast<GLfloat>(0.8),
+                      static_cast<GLfloat>(0.1),
+                      1.0,
+                      0.0,
+                      0.0,
+                      static_cast<GLfloat>(0.1),
+                      0.5,
+                      1.0,
+                      static_cast<GLfloat>(0.7),
+                      static_cast<GLfloat>(0.7),
+                      static_cast<GLfloat>(0.7),
+                      static_cast<GLfloat>(0.7),
+                      1.0,
+                      1.0};
 
   if (aspect_ratio > 4.0 / 3.0) {
-    pixelRatio = viewSize.height / 480.0;
+    pixelRatio = static_cast<oo::Scalar>(viewSize.height / 480.0);
   } else {
-    pixelRatio = viewSize.width / 640.0;
+    pixelRatio = static_cast<oo::Scalar>(viewSize.width / 640.0);
   }
 
   std::ptrdiff_t textRow =
@@ -2113,12 +2228,14 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
   clipRect = NSMakeRect(
       (viewSize.width - size_in_pixels.width * pixelRatio) / 2.0,
       (viewSize.height + size_in_pixels.height * pixelRatio) / 2.0 -
-          (pixel_title_size.height + 15 + (textRow - 2) * MAIN_GUI_ROW_HEIGHT) *
+          (pixel_title_size.height + 15 +
+           static_cast<double>((textRow - 2) * MAIN_GUI_ROW_HEIGHT)) *
               pixelRatio,
       size_in_pixels.width * pixelRatio,
-      (textRow - 1) * MAIN_GUI_ROW_HEIGHT * pixelRatio);
+      static_cast<oo::Scalar>((textRow - 1) * MAIN_GUI_ROW_HEIGHT) *
+          pixelRatio);
 
-  OOSystemID target = (PLAYER != nullptr ? PLAYER->targetSystemID() : 0);
+  oo::SystemID target = (PLAYER != nullptr ? PLAYER->targetSystemID() : 0);
   double dx, dy;
 
   // get a list of systems marked as contract destinations
@@ -2134,19 +2251,23 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
 
   // enable draw clipping; limit drawing area within the chart area
   OOGL(glEnable(GL_SCISSOR_TEST));
-  OOGL(glScissor(clipRect.origin.x, clipRect.origin.y, clipRect.size.width,
-                 clipRect.size.height));
+  OOGL(glScissor(static_cast<GLint>(clipRect.origin.x),
+                 static_cast<GLint>(clipRect.origin.y),
+                 static_cast<GLsizei>(clipRect.size.width),
+                 static_cast<GLsizei>(clipRect.size.height)));
 
   // Cache nearby systems so that [UNIVERSE generateSystemData:] does not get
   // called on every frame Caching code submitted by Y A J, 20091022
 
-  static OOGalaxyID saved_galaxy_id;
+  static oo::GalaxyID saved_galaxy_id;
+
   static struct saved_system {
-    OOSystemID sysid;
+    oo::SystemID sysid;
     int tec, eco, gov;
     std::string p_name;
     bool nova;
   } nearby_systems[256];
+
   static int num_nearby_systems = 0;
 
   if (_refreshStarChart || galaxy_id != saved_galaxy_id) {
@@ -2156,51 +2277,56 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
     num_nearby_systems = 0;
     for (i = 0; i < 256; i++) {
       const oo::PList sys_info =
-          (UNIVERSE != nullptr ? UNIVERSE->generateSystemData(i) : oo::PList());
-      if (EXPECT_NOT(sys_info.get<bool>("sun_gone_nova"))) {
+          (UNIVERSE != nullptr
+               ? UNIVERSE->generateSystemData(static_cast<oo::SystemID>(i))
+               : oo::PList());
+      if (sys_info.get<bool>("sun_gone_nova")) [[unlikely]] {
         nearby_systems[num_nearby_systems].gov = -1;  // Flag up nova systems!
       } else {
         nearby_systems[num_nearby_systems].tec =
-            sys_info.get<int>(std::string(KEY_TECHLEVEL));
-        nearby_systems[num_nearby_systems].eco =
-            sys_info.get<int>(std::string(KEY_ECONOMY));
+            sys_info.get<int>(KEY_TECHLEVEL);
+        nearby_systems[num_nearby_systems].eco = sys_info.get<int>(KEY_ECONOMY);
         nearby_systems[num_nearby_systems].gov =
-            sys_info.get<int>(std::string(KEY_GOVERNMENT));
+            sys_info.get<int>(KEY_GOVERNMENT);
       }
-      nearby_systems[num_nearby_systems].sysid = i;
+      nearby_systems[num_nearby_systems].sysid = static_cast<oo::SystemID>(i);
       nearby_systems[num_nearby_systems].p_name =
-          sys_info.get<std::string>(std::string(KEY_NAME));
+          sys_info.get<std::string>(KEY_NAME);
       nearby_systems[num_nearby_systems].nova =
-          (UNIVERSE != nullptr ? UNIVERSE->generateSystemData(i) : oo::PList())
+          (UNIVERSE != nullptr
+               ? UNIVERSE->generateSystemData(static_cast<oo::SystemID>(i))
+               : oo::PList())
               .get<bool>("sun_gone_nova");
       num_nearby_systems++;
     }
     saved_galaxy_id =
-        (player != nullptr ? player->galaxyNumber() : OOGalaxyID{});
+        (player != nullptr ? player->galaxyNumber() : oo::GalaxyID{});
   }
 
-  static OOSystemID savedPlanetNumber = 0;
-  static OOSystemID savedDestNumber = 0;
-  static OORouteType savedArrayMode = OORouteType::kNone;
+  static oo::SystemID savedPlanetNumber = 0;
+  static oo::SystemID savedDestNumber = 0;
+  static oo::RouteType savedArrayMode = oo::RouteType::kNone;
   static oo::PList routeInfo;  // null: no cached route
 
   /* May override current mode for mission screens */
-  if (backgroundSpecial == OOGUIBackgroundSpecial::kLongAnaShortest ||
-      backgroundSpecial == OOGUIBackgroundSpecial::kShortAnaShortest ||
-      backgroundSpecial == OOGUIBackgroundSpecial::kCustomAnaShortest) {
-    advancedNavArrayMode = OORouteType::kJumps;
-  } else if (backgroundSpecial == OOGUIBackgroundSpecial::kLongAnaQuickest ||
-             backgroundSpecial == OOGUIBackgroundSpecial::kShortAnaQuickest ||
-             backgroundSpecial == OOGUIBackgroundSpecial::kCustomAnaQuickest) {
-    advancedNavArrayMode = OORouteType::kTime;
+  if (backgroundSpecial == oo::GUIBackgroundSpecial::kLongAnaShortest ||
+      backgroundSpecial == oo::GUIBackgroundSpecial::kShortAnaShortest ||
+      backgroundSpecial == oo::GUIBackgroundSpecial::kCustomAnaShortest) {
+    advancedNavArrayMode = oo::RouteType::kJumps;
+  } else if (backgroundSpecial == oo::GUIBackgroundSpecial::kLongAnaQuickest ||
+             backgroundSpecial == oo::GUIBackgroundSpecial::kShortAnaQuickest ||
+             backgroundSpecial ==
+                 oo::GUIBackgroundSpecial::kCustomAnaQuickest) {
+    advancedNavArrayMode = oo::RouteType::kTime;
   }
 
-  if (advancedNavArrayMode != OORouteType::kNone &&
+  if (advancedNavArrayMode != oo::RouteType::kNone &&
       (player != nullptr
            ? player->hasEquipmentItemProviding("EQ_ADVANCED_NAVIGATIONAL_ARRAY")
            : false)) {
-    OOSystemID planetNumber = (PLAYER != nullptr ? PLAYER->systemID() : 0);
-    OOSystemID destNumber = (PLAYER != nullptr ? PLAYER->targetSystemID() : 0);
+    oo::SystemID planetNumber = (PLAYER != nullptr ? PLAYER->systemID() : 0);
+    oo::SystemID destNumber =
+        (PLAYER != nullptr ? PLAYER->targetSystemID() : 0);
     if (routeInfo.isNull() || planetNumber != savedPlanetNumber ||
         destNumber != savedDestNumber ||
         advancedNavArrayMode != savedArrayMode) {
@@ -2222,8 +2348,8 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
     if (!routeInfo.isNull()) routeExists = true;
 
     drawAdvancedNavArrayAtX(
-        x + hoffset, y + voffset, z, alpha,
-        (planetNumber != destNumber ? routeInfo : oo::PList()),
+        static_cast<float>(x + hoffset), static_cast<float>(y + voffset), z,
+        alpha, (planetNumber != destNumber ? routeInfo : oo::PList()),
         advancedNavArrayMode, zoom);
 
     if (routeExists) {
@@ -2238,16 +2364,19 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
       }
     }
   } else {
-    drawAdvancedNavArrayAtX(x + hoffset, y + voffset, z, alpha, oo::PList(),
-                            OORouteType::kNone, zoom);
+    drawAdvancedNavArrayAtX(static_cast<float>(x + hoffset),
+                            static_cast<float>(y + voffset), z, alpha,
+                            oo::PList(), oo::RouteType::kNone, zoom);
   }
   if (!routeExists) {
     NSPoint targetCoordinates =
         systemManager->getCoordinatesForSystem(target, galaxy_id);
 
-    distance = distanceBetweenPlanetPositions(
-        targetCoordinates.x, targetCoordinates.y, galaxy_coordinates.x,
-        galaxy_coordinates.y);
+    distance =
+        distanceBetweenPlanetPositions(static_cast<int>(targetCoordinates.x),
+                                       static_cast<int>(targetCoordinates.y),
+                                       static_cast<int>(galaxy_coordinates.x),
+                                       static_cast<int>(galaxy_coordinates.y));
     if (distance == 0.0) {
       if (target != (PLAYER != nullptr ? PLAYER->systemID() : 0)) {
         // looking at the other half of a zero-distance double
@@ -2257,7 +2386,8 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
     }
     if ((player != nullptr ? player->hasHyperspaceMotor() : false) &&
         distance <=
-            (player != nullptr ? player->getFuel() : OOFuelQuantity{}) / 10.0) {
+            (player != nullptr ? player->getFuel() : oo::FuelQuantity{}) /
+                10.0) {
       time = distance * distance;
     } else {
       time = 0.0;
@@ -2267,10 +2397,11 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
   if ((player != nullptr ? player->hasHyperspaceMotor() : false)) {
     // draw fuel range circle
     OOGL(GLScaledLineWidth(2.0f));
-    setGLColorFromSetting(kGuiChartRangeColor, OOColor::greenColor().get(),
+    setGLColorFromSetting(kGuiChartRangeColor, oo::Color::greenColor().get(),
                           alpha);
 
-    GLDrawOval(x + cu.x, y + cu.y, z,
+    GLDrawOval(static_cast<GLfloat>(x + cu.x), static_cast<GLfloat>(y + cu.y),
+               z,
                NSMakeSize(static_cast<float>(fuel * hscale),
                           2 * static_cast<float>(fuel * vscale)),
                5);
@@ -2278,17 +2409,20 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
 
   // draw crosshairs over current location
   //
-  setGLColorFromSetting(kGuiChartCrosshairColor, OOColor::greenColor().get(),
+  setGLColorFromSetting(kGuiChartCrosshairColor, oo::Color::greenColor().get(),
                         alpha);
 
-  drawCrossHairsWithSize(12 / zoom + 2, x + cu.x, y + cu.y, z);
+  drawCrossHairsWithSize(12 / zoom + 2, static_cast<GLfloat>(x + cu.x),
+                         static_cast<GLfloat>(y + cu.y), z);
 
   // draw crosshairs over cursor
   //
-  setGLColorFromSetting(kGuiChartCursorColor, OOColor::redColor().get(), alpha);
+  setGLColorFromSetting(kGuiChartCursorColor, oo::Color::redColor().get(),
+                        alpha);
   cu = NSMakePoint(static_cast<float>(hscale * cursor_coordinates.x + hoffset),
                    static_cast<float>(vscale * cursor_coordinates.y + voffset));
-  drawCrossHairsWithSize(7 / zoom + 2, x + cu.x, y + cu.y, z);
+  drawCrossHairsWithSize(7 / zoom + 2, static_cast<GLfloat>(x + cu.x),
+                         static_cast<GLfloat>(y + cu.y), z);
 
   // draw marks and stars
   //
@@ -2296,8 +2430,8 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
   OOGL(glColor4f(1.0f, 1.0f, 0.75f, alpha));  // pale yellow
 
   for (i = 0; i < num_nearby_systems; i++) {
-    NSPoint sys_coordinates =
-        systemManager->getCoordinatesForSystem(i, galaxy_id);
+    NSPoint sys_coordinates = systemManager->getCoordinatesForSystem(
+        static_cast<oo::SystemID>(i), galaxy_id);
 
     dx = fabs(chart_centre_coordinates.x - sys_coordinates.x);
     dy = fabs(chart_centre_coordinates.y - sys_coordinates.y);
@@ -2311,10 +2445,10 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
       continue;
     }
 
-    const oo::PList systemInfo =
-        systemManager->getPropertiesForSystem(i, galaxy_id);
-    float blob_factor =
-        guiUserSettings.get<float>(kGuiChartCircleScale, 0.0017);
+    const oo::PList systemInfo = systemManager->getPropertiesForSystem(
+        static_cast<oo::SystemID>(i), galaxy_id);
+    float blob_factor = guiUserSettings.get<float>(kGuiChartCircleScale,
+                                                   static_cast<float>(0.0017));
     float blob_size =
         (1.0f + blob_factor * systemInfo.get<float>("radius")) / zoom;
     if (blob_size < 0.5) blob_size = 0.5;
@@ -2323,81 +2457,86 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
     star.y = static_cast<float>(sys_coordinates.y * vscale + voffset);
 
     noNova = !nearby_systems[i].nova;
-    OOCAssert(chart_mode <= OOLongRangeChartMode::kTechLevel,
+    OOCAssert(chart_mode <= oo::LongRangeChartMode::kTechLevel,
               "Long range chart mode %i out of range",
               static_cast<int>(chart_mode));
 
     if (markedDestinations.has_value()) {
       const auto markersIt = markedDestinations->find(i);
-      if (markersIt != markedDestinations->end())  // is marked
-      {
+      if (markersIt != markedDestinations->end()) {
+        // is marked
         GLfloat base_size = 0.5f * blob_size + 2.5f;
         drawSystemMarkers(oo::PList(oo::PList::Array(markersIt->second.begin(),
                                                      markersIt->second.end())),
-                          x + star.x, y + star.y, z, alpha, base_size);
+                          static_cast<GLfloat>(x + star.x),
+                          static_cast<GLfloat>(y + star.y), z, alpha,
+                          base_size);
       }
     }
 
     if (concealment[i] >= OO_SYSTEMCONCEALMENT_NODATA) {
       // no system data available
-      r = g = b = 0.7;
+      r = g = b = static_cast<GLfloat>(0.7);
       OOGL(glColor4f(r, g, b, alpha));
     } else {
       switch (chart_mode) {
-        case OOLongRangeChartMode::kEconomy:
-          if (EXPECT(noNova)) {
-            systemParameter = nearby_systems[i].eco;
-            GLfloat ce1 = 1.0f - 0.125f * systemParameter;
+        case oo::LongRangeChartMode::kEconomy:
+          if (noNova) [[likely]] {
+            systemParameter = static_cast<std::size_t>(nearby_systems[i].eco);
+            GLfloat ce1 = 1.0f - 0.125f * static_cast<float>(systemParameter);
             setGLColorFromSetting(
                 oo::str::format(kGuiChartEconomyUColor, systemParameter),
-                OOColor::colorWithRed(ce1, 1.0f, 0.0f, 1.0f).get(), 1.0);
+                oo::Color::colorWithRed(ce1, 1.0f, 0.0f, 1.0f).get(), 1.0);
           } else {
-            r = g = b = 0.3;
+            r = g = b = static_cast<GLfloat>(0.3);
             OOGL(glColor4f(r, g, b, alpha));
           }
           break;
-        case OOLongRangeChartMode::kGovernment:
-          if (EXPECT(noNova)) {
-            systemParameter = nearby_systems[i].gov;
+        case oo::LongRangeChartMode::kGovernment:
+          if (noNova) [[likely]] {
+            systemParameter = static_cast<std::size_t>(nearby_systems[i].gov);
             setGLColorFromSetting(
                 oo::str::format(kGuiChartGovernmentUColor, systemParameter),
-                OOColor::colorWithRed(govcol[systemParameter * 3],
-                                      govcol[1 + (systemParameter * 3)],
-                                      govcol[2 + (systemParameter * 3)], 1.0f)
+                oo::Color::colorWithRed(govcol[systemParameter * 3],
+                                        govcol[1 + (systemParameter * 3)],
+                                        govcol[2 + (systemParameter * 3)], 1.0f)
                     .get(),
                 1.0);
           } else {
-            r = g = b = 0.3;
+            r = g = b = static_cast<GLfloat>(0.3);
             OOGL(glColor4f(r, g, b, alpha));
           }
           break;
-        case OOLongRangeChartMode::kTechLevel:
-          if (EXPECT(noNova)) {
-            systemParameter = nearby_systems[i].tec;
-            r = 0.6;
-            g = b = 0.20 + (0.05 * static_cast<GLfloat>(systemParameter));
+        case oo::LongRangeChartMode::kTechLevel:
+          if (noNova) [[likely]] {
+            systemParameter = static_cast<std::size_t>(nearby_systems[i].tec);
+            r = static_cast<GLfloat>(0.6);
+            g = b = static_cast<GLfloat>(
+                0.20 + (0.05 * static_cast<GLfloat>(systemParameter)));
           } else {
-            r = g = b = 0.3;
+            r = g = b = static_cast<GLfloat>(0.3);
           }
           OOGL(glColor4f(r, g, b, alpha));
           break;
-        case OOLongRangeChartMode::kUnknown:
-        case OOLongRangeChartMode::kSunColor:
-          if (EXPECT(noNova)) {
+        case oo::LongRangeChartMode::kUnknown:
+        case oo::LongRangeChartMode::kSunColor:
+          if (noNova) [[likely]] {
             r = g = b = 1.0;
-            std::shared_ptr<OOColor> sunColor = OOColor::colorWithDescription(
-                ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager()
-                                      : nullptr) != nullptr
-                     ? UNIVERSE->getSystemManager()->getProperty("sun_color", i,
-                                                                 galaxy_id)
-                     : oo::PList()));
+            std::shared_ptr<oo::Color> sunColor =
+                oo::Color::colorWithDescription(
+                    ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager()
+                                          : nullptr) != nullptr
+                         ? UNIVERSE->getSystemManager()->getProperty(
+                               "sun_color", static_cast<oo::SystemID>(i),
+                               galaxy_id)
+                         : oo::PList()));
             if (sunColor != nullptr) {
               sunColor->getRed(&r, &g, &b, &alpha);
               alpha = 1.0;  // reset
             }
           } else {
             r = 1.0;
-            g = 0.2;
+            g = static_cast<GLfloat>(0.2);
             b = 0.0;
           }
           OOGL(glColor4f(r, g, b, alpha));
@@ -2405,7 +2544,8 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
       }
     }
 
-    GLDrawFilledOval(x + star.x, y + star.y, z,
+    GLDrawFilledOval(static_cast<GLfloat>(x + star.x),
+                     static_cast<GLfloat>(y + star.y), z,
                      NSMakeSize(blob_size, blob_size), 15);
   }
 
@@ -2415,7 +2555,7 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
       guiUserSettings.get<float>(kGuiChartLabelScale, 1.0);
 
   OOGL(GLScaledLineWidth(1.5f));
-  setGLColorFromSetting(kGuiChartMatchBoxColor, OOColor::greenColor().get(),
+  setGLColorFromSetting(kGuiChartMatchBoxColor, oo::Color::greenColor().get(),
                         alpha);
 
   int n_matches = 0, foundIndex = -1;
@@ -2428,9 +2568,9 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
 
   if (n_matches == 0) {
     foundSystem = 0;
-  } else if (backgroundSpecial == OOGUIBackgroundSpecial::kLongAnaShortest ||
-             backgroundSpecial == OOGUIBackgroundSpecial::kLongAnaQuickest ||
-             backgroundSpecial == OOGUIBackgroundSpecial::kLong) {
+  } else if (backgroundSpecial == oo::GUIBackgroundSpecial::kLongAnaShortest ||
+             backgroundSpecial == oo::GUIBackgroundSpecial::kLongAnaQuickest ||
+             backgroundSpecial == oo::GUIBackgroundSpecial::kLong) {
     // do nothing at this stage
   } else {
     for (i = 0; i < 256; i++) {
@@ -2439,9 +2579,9 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
       }
 
       bool mark = systemsFound[i];
-      float marker_size = 8.0 / zoom;
-      NSPoint sys_coordinates =
-          systemManager->getCoordinatesForSystem(i, galaxy_id);
+      float marker_size = static_cast<float>(8.0 / zoom);
+      NSPoint sys_coordinates = systemManager->getCoordinatesForSystem(
+          static_cast<oo::SystemID>(i), galaxy_id);
 
       dx = fabs(chart_centre_coordinates.x - sys_coordinates.x);
       dy = fabs(chart_centre_coordinates.y - sys_coordinates.y);
@@ -2452,32 +2592,41 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
         star.x = static_cast<float>(sys_coordinates.x * hscale + hoffset);
         star.y = static_cast<float>(sys_coordinates.y * vscale + voffset);
         OOGLBEGIN(GL_LINE_LOOP);
-        glVertex3f(x + star.x - marker_size, y + star.y - marker_size, z);
-        glVertex3f(x + star.x + marker_size, y + star.y - marker_size, z);
-        glVertex3f(x + star.x + marker_size, y + star.y + marker_size, z);
-        glVertex3f(x + star.x - marker_size, y + star.y + marker_size, z);
+        glVertex3f(static_cast<GLfloat>(x + star.x - marker_size),
+                   static_cast<GLfloat>(y + star.y - marker_size), z);
+        glVertex3f(static_cast<GLfloat>(x + star.x + marker_size),
+                   static_cast<GLfloat>(y + star.y - marker_size), z);
+        glVertex3f(static_cast<GLfloat>(x + star.x + marker_size),
+                   static_cast<GLfloat>(y + star.y + marker_size), z);
+        glVertex3f(static_cast<GLfloat>(x + star.x - marker_size),
+                   static_cast<GLfloat>(y + star.y + marker_size), z);
         OOGLEND();
         if (i == foundIndex || n_matches == 1) {
           if (n_matches == 1) foundSystem = 0;
           if (zoom > CHART_ZOOM_SHOW_LABELS &&
-              advancedNavArrayMode == OORouteType::kNone) {
+              advancedNavArrayMode == oo::RouteType::kNone) {
             setGLColorFromSetting(kGuiChartMatchLabelColor,
-                                  OOColor::cyanColor().get(), alpha);
-            OODrawString(
-                (UNIVERSE != nullptr ? UNIVERSE->systemNameIndex(i)
-                                     : std::optional<std::string>())
+                                  oo::Color::cyanColor().get(), alpha);
+            oo::DrawString(
+                (UNIVERSE != nullptr
+                     ? UNIVERSE->systemNameIndex(static_cast<oo::SystemID>(i))
+                     : std::optional<std::string>())
                     .value_or(""),
-                x + star.x + 2.0, y + star.y - 10.0f, z,
+                static_cast<GLfloat>(x + star.x + 2.0),
+                static_cast<GLfloat>(y + star.y - 10.0f), z,
                 NSMakeSize(10 * systemNameScale, 10 * systemNameScale));
             setGLColorFromSetting(kGuiChartMatchBoxColor,
-                                  OOColor::greenColor().get(), alpha);
+                                  oo::Color::greenColor().get(), alpha);
           }
         } else if (zoom > CHART_ZOOM_SHOW_LABELS) {
-          OODrawString((UNIVERSE != nullptr ? UNIVERSE->systemNameIndex(i)
-                                            : std::optional<std::string>())
-                           .value_or(""),
-                       x + star.x + 2.0, y + star.y - 10.0f, z,
-                       NSMakeSize(10 * systemNameScale, 10 * systemNameScale));
+          oo::DrawString(
+              (UNIVERSE != nullptr
+                   ? UNIVERSE->systemNameIndex(static_cast<oo::SystemID>(i))
+                   : std::optional<std::string>())
+                  .value_or(""),
+              static_cast<GLfloat>(x + star.x + 2.0),
+              static_cast<GLfloat>(y + star.y - 10.0f), z,
+              NSMakeSize(10 * systemNameScale, 10 * systemNameScale));
         }
       }
     }
@@ -2489,8 +2638,9 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
 
   int targetIdx = -1;
   struct saved_system* sys;
-  NSSize chSize = NSMakeSize(pixel_row_height * systemNameScale / zoom,
-                             pixel_row_height * systemNameScale / zoom);
+  NSSize chSize = NSMakeSize(
+      static_cast<GLfloat>(pixel_row_height) * systemNameScale / zoom,
+      static_cast<GLfloat>(pixel_row_height) * systemNameScale / zoom);
 
   double jumpRange =
       MAX_JUMP_RANGE * (PLAYER != nullptr ? PLAYER->dialFuel() : 0.0f);
@@ -2511,37 +2661,40 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
       continue;
     star.x = static_cast<float>(sys_coordinates.x * hscale + hoffset);
     star.y = static_cast<float>(sys_coordinates.y * vscale + voffset);
-    if (sys->sysid ==
-        target)  // not overlapping twin? (example: Divees & Tezabi in galaxy 5)
-    {
+    if (sys->sysid == target) {
+      // not overlapping twin? (example: Divees & Tezabi in galaxy 5)
       targetIdx = i;  // we have a winner!
     }
 
     if (zoom < CHART_ZOOM_SHOW_LABELS) {
-      if (!(player != nullptr ? player->showInfoFlag()
-                              : false))  // System's name
-      {
+      if (!(player != nullptr ? player->showInfoFlag() : false)) {
+        // System's name
         d = distanceBetweenPlanetPositions(
-            galaxy_coordinates.x, galaxy_coordinates.y, sys_coordinates.x,
-            sys_coordinates.y);
+            static_cast<int>(galaxy_coordinates.x),
+            static_cast<int>(galaxy_coordinates.y),
+            static_cast<int>(sys_coordinates.x),
+            static_cast<int>(sys_coordinates.y));
         if (d <= jumpRange) {
           setGLColorFromSetting(kGuiChartLabelReachableColor,
-                                OOColor::yellowColor().get(), alpha);
+                                oo::Color::yellowColor().get(), alpha);
         } else {
           setGLColorFromSetting(kGuiChartLabelColor,
-                                OOColor::yellowColor().get(), alpha);
+                                oo::Color::yellowColor().get(), alpha);
         }
 
-        OODrawString(sys->p_name, x + star.x + 2.0, y + star.y, z, chSize);
-      } else if (EXPECT(sys->gov >= 0))  // Not a nova? Show the info.
-      {
+        oo::DrawString(sys->p_name, static_cast<GLfloat>(x + star.x + 2.0),
+                       static_cast<GLfloat>(y + star.y), z, chSize);
+      } else if (sys->gov >= 0) [[likely]] {
+        // Not a nova? Show the info.
         if (concealment[i] >= OO_SYSTEMCONCEALMENT_NODATA) {
           setGLColorFromSetting(kGuiChartLabelColor,
-                                OOColor::yellowColor().get(), alpha);
-          OODrawHilightedString("???", x + star.x + 2.0, y + star.y, z, chSize);
+                                oo::Color::yellowColor().get(), alpha);
+          oo::DrawHilightedString("???", static_cast<GLfloat>(x + star.x + 2.0),
+                                  static_cast<GLfloat>(y + star.y), z, chSize);
         } else {
-          OODrawPlanetInfo(sys->gov, sys->eco, sys->tec, x + star.x + 2.0,
-                           y + star.y + 2.0, z, chSize);
+          oo::DrawPlanetInfo(sys->gov, sys->eco, sys->tec,
+                             static_cast<GLfloat>(x + star.x + 2.0),
+                             static_cast<GLfloat>(y + star.y + 2.0), z, chSize);
         }
       }
     }
@@ -2560,34 +2713,39 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
 
       if (!(player != nullptr ? player->showInfoFlag() : false)) {
         d = distanceBetweenPlanetPositions(
-            galaxy_coordinates.x, galaxy_coordinates.y, sys_coordinates.x,
-            sys_coordinates.y);
+            static_cast<int>(galaxy_coordinates.x),
+            static_cast<int>(galaxy_coordinates.y),
+            static_cast<int>(sys_coordinates.x),
+            static_cast<int>(sys_coordinates.y));
         if (d <= jumpRange) {
           setGLColorFromSetting(kGuiChartLabelReachableColor,
-                                OOColor::yellowColor().get(), alpha);
+                                oo::Color::yellowColor().get(), alpha);
         } else {
           setGLColorFromSetting(kGuiChartLabelColor,
-                                OOColor::yellowColor().get(), alpha);
+                                oo::Color::yellowColor().get(), alpha);
         }
 
-        OODrawHilightedString(sys->p_name, x + star.x + 2.0, y + star.y, z,
-                              chSize);
-      } else if (sys->gov >= 0)  // Not a nova? Show the info.
-      {
+        oo::DrawHilightedString(sys->p_name,
+                                static_cast<GLfloat>(x + star.x + 2.0),
+                                static_cast<GLfloat>(y + star.y), z, chSize);
+      } else if (sys->gov >= 0) {
+        // Not a nova? Show the info.
         if (concealment[targetIdx] >= OO_SYSTEMCONCEALMENT_NODATA) {
           setGLColorFromSetting(kGuiChartLabelColor,
-                                OOColor::yellowColor().get(), alpha);
-          OODrawHilightedString("???", x + star.x + 2.0, y + star.y, z, chSize);
+                                oo::Color::yellowColor().get(), alpha);
+          oo::DrawHilightedString("???", static_cast<GLfloat>(x + star.x + 2.0),
+                                  static_cast<GLfloat>(y + star.y), z, chSize);
         } else {
-          OODrawHilightedPlanetInfo(sys->gov, sys->eco, sys->tec,
-                                    x + star.x + 2.0, y + star.y + 2.0, z,
-                                    chSize);
+          oo::DrawHilightedPlanetInfo(sys->gov, sys->eco, sys->tec,
+                                      static_cast<GLfloat>(x + star.x + 2.0),
+                                      static_cast<GLfloat>(y + star.y + 2.0), z,
+                                      chSize);
         }
       }
     }
   }
 
-  OOGUITabSettings tab_stops;
+  oo::GUITabSettings tab_stops;
   tab_stops[0] = 0;
   tab_stops[1] = 96;
   tab_stops[2] = 288;
@@ -2616,8 +2774,8 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
   } else {
     setArray({"", travelDistLine, travelTimeLine}, textRow);
   }
-  if ((PLAYER != nullptr ? PLAYER->guiScreen() : OOGUIScreenID{}) ==
-      OOGUIScreenID::kShortRangeChart) {
+  if ((PLAYER != nullptr ? PLAYER->guiScreen() : oo::GUIScreenID{}) ==
+      oo::GUIScreenID::kShortRangeChart) {
     if (jumps > 0) {
       setArray({"", OOExpandKey("short-range-chart-jumps", jumps)
                         .value_or(std::string())},
@@ -2629,12 +2787,12 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
 
   // draw planet info circle
   OOGL(GLScaledLineWidth(2.0f));
-  setGLColorFromSetting(kGuiChartInfoMarkerColor, OOColor::blueColor().get(),
+  setGLColorFromSetting(kGuiChartInfoMarkerColor, oo::Color::blueColor().get(),
                         alpha);
   cu = NSMakePoint(
       static_cast<float>(hscale * info_system_coordinates.x + hoffset),
       static_cast<float>(vscale * info_system_coordinates.y + voffset));
-  GLDrawOval(x + cu.x, y + cu.y, z,
+  GLDrawOval(static_cast<GLfloat>(x + cu.x), static_cast<GLfloat>(y + cu.y), z,
              NSMakeSize(6.0f / zoom + 2.0f, 6.0f / zoom + 2.0f), 5);
 
   // disable draw clipping
@@ -2642,27 +2800,31 @@ void GuiDisplayGen::drawStarChart(GLfloat x, GLfloat y, GLfloat z,
 
   // Draw bottom divider
   setGLColorFromSetting(kGuiScreenDividerColor,
-                        OOColor::colorWithWhite(0.75, 1.0).get(), alpha);
+                        oo::Color::colorWithWhite(0.75, 1.0).get(), alpha);
   OOGLBEGIN(GL_QUADS);
   glVertex3f(x + 0,
-             static_cast<float>(y + size_in_pixels.height -
-                                (textRow - 1) * MAIN_GUI_ROW_HEIGHT -
-                                pixel_title_size.height),
+             static_cast<float>(
+                 y + size_in_pixels.height -
+                 static_cast<double>((textRow - 1) * MAIN_GUI_ROW_HEIGHT) -
+                 pixel_title_size.height),
              z);
-  glVertex3f(x + size_in_pixels.width,
-             static_cast<GLfloat>(y + size_in_pixels.height -
-                                  (textRow - 1) * MAIN_GUI_ROW_HEIGHT -
-                                  pixel_title_size.height),
+  glVertex3f(static_cast<GLfloat>(x + size_in_pixels.width),
+             static_cast<GLfloat>(
+                 y + size_in_pixels.height -
+                 static_cast<double>((textRow - 1) * MAIN_GUI_ROW_HEIGHT) -
+                 pixel_title_size.height),
              z);
-  glVertex3f(x + size_in_pixels.width,
-             static_cast<GLfloat>(y + size_in_pixels.height -
-                                  (textRow - 1) * MAIN_GUI_ROW_HEIGHT -
-                                  pixel_title_size.height - 2),
+  glVertex3f(static_cast<GLfloat>(x + size_in_pixels.width),
+             static_cast<GLfloat>(
+                 y + size_in_pixels.height -
+                 static_cast<double>((textRow - 1) * MAIN_GUI_ROW_HEIGHT) -
+                 pixel_title_size.height - 2),
              z);
   glVertex3f(x + 0,
-             static_cast<GLfloat>(y + size_in_pixels.height -
-                                  (textRow - 1) * MAIN_GUI_ROW_HEIGHT -
-                                  pixel_title_size.height - 2),
+             static_cast<GLfloat>(
+                 y + size_in_pixels.height -
+                 static_cast<double>((textRow - 1) * MAIN_GUI_ROW_HEIGHT) -
+                 pixel_title_size.height - 2),
              z);
   OOGLEND();
 }

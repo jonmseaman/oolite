@@ -45,8 +45,10 @@ inline constexpr std::string_view CARGO_KEY_DESCRIPTION = "cargo_description";
 
 inline constexpr std::string_view CONTRACT_KEY_START = "start";
 inline constexpr std::string_view CONTRACT_KEY_DESTINATION = "destination";
-#define CONTRACT_KEY_DESTINATION_NAME "destination_name"
-#define CONTRACT_KEY_LONG_DESCRIPTION "long_description"
+inline constexpr std::string_view kContractKeyDestinationName =
+    "destination_name";
+inline constexpr std::string_view kContractKeyLongDescription =
+    "long_description";
 inline constexpr std::string_view CONTRACT_KEY_DEPARTURE_TIME =
     "departure_time";
 inline constexpr std::string_view CONTRACT_KEY_ARRIVAL_TIME = "arrival_time";
@@ -54,7 +56,7 @@ inline constexpr std::string_view CONTRACT_KEY_FEE = "fee";
 inline constexpr std::string_view CONTRACT_KEY_PREMIUM = "premium";
 inline constexpr std::string_view CONTRACT_KEY_RISK = "risk";
 
-#define MAX_CONTRACT_REP 70
+inline constexpr int MAX_CONTRACT_REP = 70;
 
 inline constexpr int GUI_ROW_PASSENGERS_LABELS = 1;
 inline constexpr int GUI_ROW_PASSENGERS_START = 2;

@@ -25,12 +25,14 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
+
 #include "EntityManualRefs.h"  // the tests' manual references
 
-#include "OOProbabilisticTextureManager.h"
-#include "OOTexture.h"
-#include "OOTypes.h"
-#include "oo_test.hpp"
+#include "ProbabilisticTextureManager.h"
+#include "Texture.h"
+#include "Types.h"
 #include "oofnd/String.hpp"
 
 // --- The game around the class
@@ -53,7 +55,7 @@ oo::PList ResourceManager::arrayFromFilesNamed(
 
 // Every texture loads, but for "missing.png". The stand-in is C++: the factory the manager
 // calls, the root's own members (a texture needs them), and TestTexture, which the factory answers.
-class TestTexture final : public OOTexture {
+class TestTexture final : public oo::Texture {
  public:
   void ensureFinishedLoading() override { _loaded++; }
 
@@ -61,9 +63,9 @@ class TestTexture final : public OOTexture {
   unsigned _loaded = 0;
 };
 
-std::shared_ptr<OOTexture> OOTexture::textureWithName(
+std::shared_ptr<oo::Texture> oo::Texture::textureWithName(
     const std::optional<std::string>& name,
-    const std::optional<std::string>& directory, OOTextureFlags options,
+    const std::optional<std::string>& directory, oo::TextureFlags options,
     GLfloat anisotropy, GLfloat lodBias) {
   char args[128];
   std::snprintf(args, sizeof args, " options=%#x anisotropy=%g lodBias=%g",
@@ -76,48 +78,53 @@ std::shared_ptr<OOTexture> OOTexture::textureWithName(
   return texture;
 }
 
-OOTexture::OOTexture() {}
-OOTexture::~OOTexture() {}
-void OOTexture::apply() {}
-void OOTexture::ensureFinishedLoading() {}
-bool OOTexture::isFinishedLoading() { return true; }
-std::optional<std::string> OOTexture::cacheKey() { return std::nullopt; }
-NSSize OOTexture::dimensions() { return NSSize{}; }
-NSSize OOTexture::originalDimensions() { return dimensions(); }
-bool OOTexture::isMipMapped() { return false; }
-OOPixMap OOTexture::copyPixMapRepresentation() { return OOPixMap{}; }
-bool OOTexture::isRectangleTexture() { return false; }
-bool OOTexture::isCubeMap() { return false; }
-NSSize OOTexture::texCoordsScale() { return NSSize{1.0, 1.0}; }
-GLint OOTexture::glTextureName() { return 0; }
+oo::Texture::Texture() {}
+namespace oo {
+
+Texture::~Texture() {}
+
+}  // namespace oo
+
+void oo::Texture::apply() {}
+void oo::Texture::ensureFinishedLoading() {}
+bool oo::Texture::isFinishedLoading() { return true; }
+std::optional<std::string> oo::Texture::cacheKey() { return std::nullopt; }
+NSSize oo::Texture::dimensions() { return NSSize{}; }
+NSSize oo::Texture::originalDimensions() { return dimensions(); }
+bool oo::Texture::isMipMapped() { return false; }
+oo::PixMap oo::Texture::copyPixMapRepresentation() { return oo::PixMap{}; }
+bool oo::Texture::isRectangleTexture() { return false; }
+bool oo::Texture::isCubeMap() { return false; }
+NSSize oo::Texture::texCoordsScale() { return NSSize{1.0, 1.0}; }
+GLint oo::Texture::glTextureName() { return 0; }
 #ifndef NDEBUG
-std::optional<std::string> OOTexture::name() { return std::nullopt; }
+std::optional<std::string> oo::Texture::name() { return std::nullopt; }
 #endif
-std::optional<std::string> OOTexture::descriptionComponents() const {
+std::optional<std::string> oo::Texture::descriptionComponents() const {
   return std::nullopt;
 }
-std::optional<std::string> OOTexture::shortDescriptionComponents() const {
+std::optional<std::string> oo::Texture::shortDescriptionComponents() const {
   return std::nullopt;
 }
-std::string OOTexture::description() const {
+std::string oo::Texture::description() const {
   return oo::str::format("<OOTexture %s>",
                          oo::str::pointerDescription(this).c_str());
 }
-std::string OOTexture::shortDescription() const { return description(); }
-std::string OOTexture::className() const { return "OOTexture"; }
-void OOTexture::forceRebind() {}
+std::string oo::Texture::shortDescription() const { return description(); }
+std::string oo::Texture::className() const { return "OOTexture"; }
+void oo::Texture::forceRebind() {}
 
-static OOGalaxyID gGalaxy = 0;
+static oo::GalaxyID gGalaxy = 0;
 
 // PLAYER: the members the code under test calls, declared as PlayerEntity.h
 // declares them (the test imports no game header that defines the class), with
 // the same answers.
 class PlayerEntity {
  public:
-  OOGalaxyID currentGalaxyID();
+  oo::GalaxyID currentGalaxyID();
 };
 
-OOGalaxyID PlayerEntity::currentGalaxyID() { return gGalaxy; }
+oo::GalaxyID PlayerEntity::currentGalaxyID() { return gGalaxy; }
 
 PlayerEntity* gOOPlayer = nullptr;
 
@@ -157,7 +164,7 @@ void Reset(const oo::PList& config) {
   gGalaxy = 0;
 }
 
-std::string Picks(const std::shared_ptr<OOProbabilisticTextureManager>& manager,
+std::string Picks(const std::shared_ptr<oo::ProbabilisticTextureManager>& manager,
                   int count) {
   std::string picks;
   for (int i = 0; i < count; i++) {
@@ -171,8 +178,8 @@ bool SameSeed(RANROTSeed a, RANROTSeed b) {
   return a.high == b.high && a.low == b.low;
 }
 
-std::shared_ptr<OOProbabilisticTextureManager> Manager(RANROTSeed seed) {
-  return OOProbabilisticTextureManager::createWithPListName("test.plist", static_cast<OOTextureFlags>(0x803),
+std::shared_ptr<oo::ProbabilisticTextureManager> Manager(RANROTSeed seed) {
+  return oo::ProbabilisticTextureManager::createWithPListName("test.plist", static_cast<oo::TextureFlags>(0x803),
                                                             0.5f, -0.25f, seed);
 }
 
@@ -189,12 +196,12 @@ bool CheckPicks(const char* what, const std::string& picks,
 // --- Tests
 // --------------------------------------------------------------------------------------
 
-OO_TEST(entriesKeptAndHowTheyAreLoaded) {
+TEST(OOProbabilisticTextureManager, entriesKeptAndHowTheyAreLoaded) {
   {
     Reset(Config());
-    std::shared_ptr<OOProbabilisticTextureManager> manager = Manager(MakeRanrotSeed(1));
-    OO_CHECK(manager != nullptr);
-    OO_CHECK(manager->textureCount() == 4);
+    std::shared_ptr<oo::ProbabilisticTextureManager> manager = Manager(MakeRanrotSeed(1));
+    EXPECT_TRUE(manager != nullptr);
+    EXPECT_TRUE(manager->textureCount() == 4);
     const std::vector<std::string> expected = {
         "config test.plist in Config merged",
         "texture a.png in Textures options=0x803 anisotropy=0.5 lodBias=-0.25",
@@ -204,73 +211,73 @@ OO_TEST(entriesKeptAndHowTheyAreLoaded) {
         "texture g.png in Textures options=0x803 anisotropy=0.5 lodBias=-0.25",
         "texture h.png in Textures options=0x803 anisotropy=0.5 lodBias=-0.25",
     };
-    OO_CHECK(gLog == expected);
+    EXPECT_TRUE(gLog == expected);
     if (gLog != expected)
       for (const std::string& line : gLog)
         std::fprintf(stderr, "  %s\n", line.c_str());
 
     // The cumulative probability of the galaxy-wide entries: a 1, b 3, h 1.
-    OO_CHECK(
+    EXPECT_TRUE(
         manager->descriptionComponents() ==
         std::optional<std::string>("4 textures, cumulative probability=5"));
   }
 }
 
-OO_TEST(nothingLoadedIsNil) {
+TEST(OOProbabilisticTextureManager, nothingLoadedIsNil) {
   {
     Reset(oo::PList(oo::PList::Array{}));
-    OO_CHECK(Manager(MakeRanrotSeed(1)) == nullptr);
+    EXPECT_TRUE(Manager(MakeRanrotSeed(1)) == nullptr);
     Reset(oo::PList(oo::PList::Array{oo::PList("missing.png"),
                                      Dict({{"texture", oo::PList("x.png")},
                                            {"probability", oo::PList(-1)}})}));
-    OO_CHECK(Manager(MakeRanrotSeed(1)) == nullptr);
+    EXPECT_TRUE(Manager(MakeRanrotSeed(1)) == nullptr);
     Reset(oo::PList());  // no such plist
-    OO_CHECK(Manager(MakeRanrotSeed(1)) == nullptr);
-    OO_CHECK(gLog.size() == 1);  // asked for the config, and nothing else
+    EXPECT_TRUE(Manager(MakeRanrotSeed(1)) == nullptr);
+    EXPECT_TRUE(gLog.size() == 1);  // asked for the config, and nothing else
   }
 }
 
-OO_TEST(seed) {
+TEST(OOProbabilisticTextureManager, seed) {
   {
     Reset(Config());
     RANROTSeed global = MakeRanrotSeed(77);
     RANROTSetFullSeed(global);
-    std::shared_ptr<OOProbabilisticTextureManager> manager =
-        OOProbabilisticTextureManager::createWithPListName("test.plist", OOTextureFlags::kNone, 0,
+    std::shared_ptr<oo::ProbabilisticTextureManager> manager =
+        oo::ProbabilisticTextureManager::createWithPListName("test.plist", oo::TextureFlags::kNone, 0,
                                                            0);
-    OO_CHECK(SameSeed(manager->seed(), global));  // copied from the global seed
-    OO_CHECK(SameSeed(RANROTGetFullSeed(), global));  // and that is left alone
+    EXPECT_TRUE(SameSeed(manager->seed(), global));  // copied from the global seed
+    EXPECT_TRUE(SameSeed(RANROTGetFullSeed(), global));  // and that is left alone
 
     manager->setSeed(MakeRanrotSeed(5));
-    OO_CHECK(SameSeed(manager->seed(), MakeRanrotSeed(5)));
+    EXPECT_TRUE(SameSeed(manager->seed(), MakeRanrotSeed(5)));
     manager->selectTexture();
-    OO_CHECK(
+    EXPECT_TRUE(
         !SameSeed(manager->seed(), MakeRanrotSeed(5)));  // a pick advances it
-    OO_CHECK(SameSeed(RANROTGetFullSeed(), global));
+    EXPECT_TRUE(SameSeed(RANROTGetFullSeed(), global));
 
     // Two managers with one seed pick alike.
-    OO_CHECK(Picks(Manager(MakeRanrotSeed(9)), 30) ==
+    EXPECT_TRUE(Picks(Manager(MakeRanrotSeed(9)), 30) ==
              Picks(Manager(MakeRanrotSeed(9)), 30));
   }
 }
 
-OO_TEST(picks) {
+TEST(OOProbabilisticTextureManager, picks) {
   {
     Reset(Config());
-    OO_CHECK(CheckPicks("galaxy 0, seed A",
+    EXPECT_TRUE(CheckPicks("galaxy 0, seed A",
                         Picks(Manager(MakeRanrotSeed(0x1234567)), 40),
                         "bhabhbabbhbhbbhahbahbbbaabbhbbbbbbabbabb"));
-    OO_CHECK(CheckPicks("galaxy 0, seed B",
+    EXPECT_TRUE(CheckPicks("galaxy 0, seed B",
                         Picks(Manager(MakeRanrotSeed(0x7654321)), 40),
                         "bhbabahhabbabbhbbhbhbahbbaabababaaabhbbb"));
     // In galaxy 2, h (added after g, cumulative 5) is never picked: g
     // (cumulative 8) comes first in the list and takes every pick in (4, 8],
     // and the picks only reach 9.
     gGalaxy = 2;
-    OO_CHECK(CheckPicks("galaxy 2, seed A",
+    EXPECT_TRUE(CheckPicks("galaxy 2, seed A",
                         Picks(Manager(MakeRanrotSeed(0x1234567)), 40),
                         "ggabgbbbggbggggaggaggggbagggbbggggagbbgg"));
-    OO_CHECK(CheckPicks("galaxy 2, seed B",
+    EXPECT_TRUE(CheckPicks("galaxy 2, seed B",
                         Picks(Manager(MakeRanrotSeed(0x7654321)), 40),
                         "ggbabbggabbagbggggggbbgbgabbagbbabbggbbg"));
 
@@ -281,7 +288,7 @@ OO_TEST(picks) {
         Dict({{"texture", oo::PList("g.png")}, {"galaxy", oo::PList("0")}}),
         oo::PList("a.png"),
     }));
-    OO_CHECK(CheckPicks("fallback to the galaxy's first",
+    EXPECT_TRUE(CheckPicks("fallback to the galaxy's first",
                         Picks(Manager(MakeRanrotSeed(0xBADC0DE)), 40),
                         "gggggggggggggggggggggggggggggggggggggggg"));
 
@@ -291,18 +298,18 @@ OO_TEST(picks) {
         Dict({{"texture", oo::PList("k.png")}, {"galaxy", oo::PList("2")}}),
     }));
     gGalaxy = 1;
-    OO_CHECK(CheckPicks("nothing for the galaxy",
+    EXPECT_TRUE(CheckPicks("nothing for the galaxy",
                         Picks(Manager(MakeRanrotSeed(3)), 10), "kkkkkkkkkk"));
   }
 }
 
-OO_TEST(texturesAreLoadedAndKept) {
+TEST(OOProbabilisticTextureManager, texturesAreLoadedAndKept) {
   std::vector<TestTexture*> textures;
-  std::shared_ptr<OOProbabilisticTextureManager> manager;
+  std::shared_ptr<oo::ProbabilisticTextureManager> manager;
   {
     Reset(Config());
     manager = Manager(MakeRanrotSeed(0x1234567));
-    for (OOGalaxyID galaxy :
+    for (oo::GalaxyID galaxy :
          {0, 2})  // a, b and h in galaxy 0; g only in galaxy 2
     {
       gGalaxy = galaxy;
@@ -317,18 +324,16 @@ OO_TEST(texturesAreLoadedAndKept) {
       }
     }
   }
-  OO_CHECK(textures.size() == 4);
+  EXPECT_TRUE(textures.size() == 4);
   manager->ensureTexturesLoaded();
   manager->ensureTexturesLoaded();
   for (TestTexture* texture : textures) {
-    OO_CHECK(texture->_loaded == 2);
-    OO_CHECK(texture->weak_from_this().use_count() == 2);  // the test's and the manager's
+    EXPECT_TRUE(texture->_loaded == 2);
+    EXPECT_TRUE(texture->weak_from_this().use_count() == 2);  // the test's and the manager's
   }
   manager = nullptr;
   for (TestTexture* texture : textures) {
-    OO_CHECK(texture->weak_from_this().use_count() == 1);
+    EXPECT_TRUE(texture->weak_from_this().use_count() == 1);
     oo::test::Release(texture);
   }
 }
-
-OO_TEST_MAIN()

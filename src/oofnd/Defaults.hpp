@@ -82,7 +82,7 @@
 #if defined(_WIN32)
 // As in ResourcePaths.hpp: identical to the SDK's declarations, without
 // <windows.h>.
-extern "C" __declspec(dllimport) wchar_t* __stdcall GetCommandLineW(void);
+extern "C" __declspec(dllimport) wchar_t* __stdcall GetCommandLineW();
 extern "C" __declspec(dllimport) wchar_t** __stdcall CommandLineToArgvW(
     const wchar_t* cmdLine, int* argc);
 extern "C" __declspec(dllimport) void* __stdcall LocalFree(void* mem);
@@ -99,7 +99,8 @@ inline bool isAsciiSpace(unsigned char c) noexcept {
 // -[NSString boolValue]: the first character that is not a space, '0', '+' or
 // '-' decides.
 inline bool stringBoolValue(std::string_view s) noexcept {
-  for (unsigned char c : s) {
+  for (const char ch : s) {
+    const auto c = static_cast<unsigned char>(ch);
     if (c > 'y') break;
     if ((c >= '1' && c <= '9') || c == 'y' || c == 'Y' || c == 't' || c == 'T')
       return true;
@@ -135,7 +136,7 @@ inline std::size_t skipUnicodeSpace(std::string_view s) noexcept {
     const auto b = [&](std::size_t k) {
       return i + k < s.size() ? static_cast<unsigned char>(s[i + k]) : 0u;
     };
-    if (isAsciiSpace(b(0))) {
+    if (isAsciiSpace(static_cast<unsigned char>(b(0)))) {
       i += 1;
       continue;
     }
@@ -217,7 +218,8 @@ inline std::int64_t realIntegerValue(double d) noexcept {
 
 inline void appendOpenStepString(std::string& out, std::string_view utf8) {
   bool bare = !utf8.empty();
-  for (unsigned char c : utf8) {
+  for (const char cChar : utf8) {
+    const auto c = static_cast<unsigned char>(cChar);
     if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
           (c >= '0' && c <= '9')))
       bare = false;
@@ -283,10 +285,10 @@ inline void appendOpenStep(std::string& out, const PList& v, unsigned level,
     case PList::Type::kInteger: {
       const PList::Integer& i = *v.getIf<PList::Integer>();
       appendOpenStepString(
-          out, i.isUnsigned
-                   ? std::format("{}", static_cast<unsigned long long>(
-                                           i.unsignedValue()))
-                   : std::format("{}", static_cast<long long>(i.value)));
+          out,
+          i.isUnsigned
+              ? std::format("{}", static_cast<std::uint64_t>(i.unsignedValue()))
+              : std::format("{}", static_cast<std::int64_t>(i.value)));
       return;
     }
     case PList::Type::kReal: {
@@ -443,8 +445,8 @@ class Defaults {
   // The process's defaults, built on first use from the real environment and
   // command line.
   static Defaults& standard() {
-    static Defaults* instance =
-        new Defaults(forProcess());  // never destroyed, as the ObjC singleton
+    // never destroyed, as the ObjC singleton
+    static Defaults* instance = new Defaults(forProcess());
     return *instance;
   }
 
@@ -462,6 +464,7 @@ class Defaults {
   }
 
   const std::string& domainName() const noexcept { return domainName_; }
+
   fs::Path domainPath(std::string_view domain) const {
     return directory_ / fs::pathFromUTF8(std::string(domain) + ".plist");
   }
@@ -473,7 +476,9 @@ class Defaults {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const PList::Dict* domain :
          {&arguments_, &application_, &global_, &registration_}) {
-      if (auto it = domain->find(key); it != domain->end()) return it->second;
+      if (auto it = domain->find(key); it != domain->end()) {
+        return it->second;
+      }
     }
     return PList();
   }
@@ -483,10 +488,12 @@ class Defaults {
     if (!v.isString()) return std::nullopt;
     return std::move(*v.getIf<std::string>());
   }
+
   PList arrayForKey(std::string_view key) const {
     PList v = object(key);
     return v.isArray() ? v : PList();
   }
+
   PList dictionaryForKey(std::string_view key) const {
     PList v = object(key);
     return v.isDict() ? v : PList();
@@ -498,6 +505,7 @@ class Defaults {
       return defaults_detail::stringBoolValue(*s);
     return v.isNumber() && v.boolValue();  // NaN is true, -0 false
   }
+
   std::int64_t integerForKey(std::string_view key) const {
     const PList v = object(key);
     if (const std::string* s = v.getIf<std::string>())
@@ -506,12 +514,14 @@ class Defaults {
       return defaults_detail::realIntegerValue(*d);
     return v.isNumber() ? v.int64Value() : 0;
   }
+
   double doubleForKey(std::string_view key) const {
     const PList v = object(key);
     if (const std::string* s = v.getIf<std::string>())
       return defaults_detail::stringDoubleValue(*s);
     return v.isNumber() ? v.doubleValue() : 0.0;
   }
+
   float floatForKey(std::string_view key) const {
     return static_cast<float>(doubleForKey(key));
   }
@@ -530,20 +540,25 @@ class Defaults {
     application_[k] = value;
     changes_[k] = std::move(value);
   }
+
   void setBool(std::string_view key, bool value) {
     setObject(key, PList(value));
   }
+
   void setInteger(std::string_view key, std::int64_t value) {
     setObject(key, PList(value));
   }
+
   void setDouble(std::string_view key, double value) {
     setObject(key, PList(value));
   }
+
   void setFloat(std::string_view key, float value) {
     setObject(key, PList(value));
     std::lock_guard<std::mutex> lock(mutex_);
     floatKeys_.insert(std::string(key));
   }
+
   void removeObject(std::string_view key) {
     std::lock_guard<std::mutex> lock(mutex_);
     const std::string k(key);
@@ -623,8 +638,9 @@ class Defaults {
         if (c == 0) {
           argv.push_back(std::move(arg));
           arg.clear();
-        } else
+        } else {
           arg += static_cast<char>(c);
+        }
       }
       std::fclose(f);
     }
@@ -639,8 +655,8 @@ class Defaults {
   PList::Dict application_;
   PList::Dict global_;
   PList::Dict registration_;
-  std::map<std::string, std::optional<PList>, std::less<>>
-      changes_;                                   // since the last synchronize
+  // since the last synchronize
+  std::map<std::string, std::optional<PList>, std::less<>> changes_;
   std::set<std::string, std::less<>> floatKeys_;  // set with setFloat
 };
 

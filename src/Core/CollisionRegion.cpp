@@ -25,15 +25,18 @@ MA 02110-1301, USA.
 #include "CollisionRegion.h"
 
 #include <format>
+#include <optional>
+#include <string>
+#include <vector>
 
+#include "DebugFlags.h"
 #include "Entity.h"
-#include "OODebugFlags.h"
-#include "OOMaths.h"
-#include "OOPlanetEntity.h"
-#include "OOSunEntity.h"
+#include "Maths.h"
+#include "PlanetEntity.h"
 #include "PlayerEntity.h"
 #include "ShipEntity.h"
 #include "StationEntity.h"
+#include "SunEntity.h"
 #include "Universe.h"
 #include "oofnd/Log.hpp"
 #include "oofnd/String.hpp"
@@ -51,8 +54,8 @@ bool EntityIsVisible(Entity* entity) {
   return entity != nullptr && entity->isVisible();  // nil's answer for none
 }
 
-OOUniversalID EntityUniversalID(Entity* entity) {
-  return entity != nullptr ? entity->getUniversalID() : OOUniversalID{};
+oo::UniversalID EntityUniversalID(Entity* entity) {
+  return entity != nullptr ? entity->getUniversalID() : oo::UniversalID{};
 }
 
 bool EntityChecksCloseCollisionWith(Entity* entity, Entity* other) {
@@ -61,8 +64,8 @@ bool EntityChecksCloseCollisionWith(Entity* entity, Entity* other) {
 
 }  // namespace
 
-CollisionRegion::CollisionRegion()  // Designated initializer.
-{
+CollisionRegion::CollisionRegion() {
+  // Designated initializer.
   {
     entity_array.reserve(COLLISION_MAX_ENTITIES);
 
@@ -235,7 +238,7 @@ void CollisionRegion::findCollisions() {
   }
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kCollisions)) {
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kCollisions)) {
     OO_LOG("collisionRegion.debug",
            "DEBUG in collision region {} testing {} out of {} entities",
            std::format("<CollisionRegion {}>{{{}}}",
@@ -288,7 +291,7 @@ void CollisionRegion::findCollisions() {
         min_dist2 = r0 * r0;
         if (dist2 < PROXIMITY_WARN_DISTANCE2 * min_dist2) {
 #ifdef OO_DEBUG_MONITOR_ENABLED
-          if (OODebugFlagIsOn(OODebugFlags::kCollisions)) {
+          if (oo::DebugFlagIsOn(oo::DebugFlags::kCollisions)) {
             OO_LOG("collisionRegion.debug",
                    "DEBUG Testing collision between {} ({}) and {} ({})",
                    oo::EntityDescription(e1),
@@ -376,7 +379,7 @@ void CollisionRegion::findCollisions() {
   }
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kCollisions)) {
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kCollisions)) {
     OO_LOG("collisionRegion.debug",
            "Collision test checks {}, within range {}, for {} entities",
            checks_this_tick, checks_within_range, n_entities_to_test);
@@ -386,23 +389,23 @@ void CollisionRegion::findCollisions() {
 
 namespace {
 
-// an outValue of 1 means it's just being occluded.
-bool entityByEntityOcclusionToValue(Entity* e1, Entity* e2,
-                                    OOSunEntity* the_sun, float* outValue) {
-  if (EXPECT_NOT(e1 == e2)) {
+// A value of 1 means it's just being occluded.
+Occlusion entityByEntityOcclusion(Entity* e1, Entity* e2,
+                                  oo::SunEntity* the_sun) {
+  if (e1 == e2) [[unlikely]] {
     // you can't shade self
-    return false;
+    return {false, 1.5f};
   }
-  return shadowAtPointOcclusionToValue(e1->position, e1->collision_radius, e2,
-                                       the_sun, outValue);
+  return shadowAtPointOcclusion(e1->position, e1->collision_radius, e2,
+                                the_sun);
 }
 
 }  // namespace
 
-// an outValue of 1 means it's just being occluded.
-bool shadowAtPointOcclusionToValue(HPVector e1pos, GLfloat e1rad, Entity* e2,
-                                   OOSunEntity* the_sun, float* outValue) {
-  *outValue = 1.5f;  // initial 'fully lit' value
+// A value of 1 means it's just being occluded.
+Occlusion shadowAtPointOcclusion(HPVector e1pos, GLfloat e1rad, Entity* e2,
+                                 oo::SunEntity* the_sun) {
+  float value = 1.5f;  // initial 'fully lit' value
 
   GLfloat cr_e2;
   if (EntityIsShip(e2)) {
@@ -413,7 +416,7 @@ bool shadowAtPointOcclusionToValue(HPVector e1pos, GLfloat e1rad, Entity* e2,
   }
   if (cr_e2 < e1rad) {
     // smaller can't shade bigger
-    return false;
+    return {false, value};
   }
 
   // tested in construction of e2 list
@@ -422,9 +425,10 @@ bool shadowAtPointOcclusionToValue(HPVector e1pos, GLfloat e1rad, Entity* e2,
   // more.
   //
   // check projected sizes of discs
-  GLfloat d2_sun = HPdistance2(e1pos, the_sun->position);
-  GLfloat d2_e2sun = HPdistance2(e2->position, the_sun->position);
-  GLfloat d2_e2 = HPdistance2(e1pos, e2->position);
+  GLfloat d2_sun = static_cast<GLfloat>(HPdistance2(e1pos, the_sun->position));
+  GLfloat d2_e2sun =
+      static_cast<GLfloat>(HPdistance2(e2->position, the_sun->position));
+  GLfloat d2_e2 = static_cast<GLfloat>(HPdistance2(e1pos, e2->position));
 
   if (d2_e2sun > d2_sun) {
     // you are nearer the sun than the potential occluder, so it
@@ -462,11 +466,11 @@ bool shadowAtPointOcclusionToValue(HPVector e1pos, GLfloat e1rad, Entity* e2,
        * - CIM
        */
       if (d2_e2 < minbb * minbb) {
-        *outValue = 0.1;
-        return true;
+        value = static_cast<float>(0.1);
+        return {true, value};
       }
     }
-    return false;
+    return {false, value};
   }
 
   GLfloat cr_sun = the_sun->collision_radius;
@@ -475,7 +479,7 @@ bool shadowAtPointOcclusionToValue(HPVector e1pos, GLfloat e1rad, Entity* e2,
   if (cr_e2 * cr_e2 < cr2_sun_scaled) {
     // if solar disc projected to the distance of e2 > collision radius it can't
     // be shaded by e2
-    return false;
+    return {false, value};
   }
 
   // check angles subtended by sun and occluder
@@ -488,7 +492,7 @@ bool shadowAtPointOcclusionToValue(HPVector e1pos, GLfloat e1rad, Entity* e2,
   if (d2_e < cr_e2) {
     // then we're "inside" the object. Calculate as if we were on
     // the edge of it to avoid taking asin(x>1)
-    theta_diff = asin(1) - asin(cr_sun / sqrt(d2_sun));
+    theta_diff = static_cast<float>(asin(1) - asin(cr_sun / sqrt(d2_sun)));
   } else {
     theta_diff = asin(cr_e2 / d2_e) - asin(cr_sun / sqrt(d2_sun));
   }
@@ -502,25 +506,25 @@ bool shadowAtPointOcclusionToValue(HPVector e1pos, GLfloat e1rad, Entity* e2,
   Vector v_e2 = HPVectorToVector(HPvector_subtract(p_e2, p_e1));
   v_e2 = vector_normal_or_xbasis(v_e2);
 
-  float phi = acos(dot_product(
-      v_sun, v_e2));  // angle between sun and e2 from e1's viewpoint
-  *outValue = (phi / theta_diff);  // 1 means just occluded, < 1 means in shadow
+  // angle between sun and e2 from e1's viewpoint
+  float phi = acos(dot_product(v_sun, v_e2));
+  value = (phi / theta_diff);  // 1 means just occluded, < 1 means in shadow
 
   if (phi > theta_diff) {
     // sun is not occluded
-    return false;
+    return {false, value};
   }
 
   // all tests done e1 is in shade!
-  return true;
+  return {true, value};
 }
 
 namespace {
 
-inline bool testEntityOccludedByEntity(Entity* e1, Entity* e2,
-                                       OOSunEntity* the_sun) {
-  float tmp;  // we're not interested in the amount of occlusion just now.
-  return entityByEntityOcclusionToValue(e1, e2, the_sun, &tmp);
+bool testEntityOccludedByEntity(Entity* e1, Entity* e2,
+                                oo::SunEntity* the_sun) {
+  // we're not interested in the amount of occlusion just now.
+  return entityByEntityOcclusion(e1, e2, the_sun).occluded;
 }
 
 }  // namespace
@@ -537,15 +541,15 @@ void CollisionRegion::findShadowedEntities() {
   if ((UNIVERSE != nullptr ? UNIVERSE->reducedDetail() : false))
     return;  // don't do this in reduced detail mode
 
-  ::OOSunEntity* the_sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+  ::oo::SunEntity* the_sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
 
   if (the_sun == nullptr) {
     return;  // sun is required
   }
 
   unsigned ent_count = UNIVERSE->n_entities;
-  Entity** uni_entities =
-      UNIVERSE->sortedEntities;  // grab the public sorted list
+  // grab the public sorted list
+  Entity** uni_entities = UNIVERSE->sortedEntities;
   std::vector<Entity*> planets(ent_count);
   unsigned n_planets = 0;
   std::vector<Entity*> ships(ent_count);
@@ -557,17 +561,15 @@ void CollisionRegion::findShadowedEntities() {
       if (EntityIsPlanet(uni_entities[i])) {
         //	don't bother retaining - nothing will happen to them!
         planets[n_planets++] = uni_entities[i];
-      }
-
-      // and a list of shipentities large enough that they might cast a
-      // noticeable shadow if we can't see it, it can't be shadowing anything
-      // important
-      else if (EntityIsShip(uni_entities[i]) &&
-               EntityIsVisible(uni_entities[i]) &&
-               uni_entities[i]->collision_radius >=
-                   MINIMUM_SHADOWING_ENTITY_RADIUS) {
-        ships[n_ships++] = uni_entities[i];  //	don't bother retaining - nothing
-                                             // will happen to them!
+      } else if (EntityIsShip(uni_entities[i]) &&
+                 EntityIsVisible(uni_entities[i]) &&
+                 uni_entities[i]->collision_radius >=
+                     MINIMUM_SHADOWING_ENTITY_RADIUS) {
+        // and a list of shipentities large enough that they might cast a
+        // noticeable shadow if we can't see it, it can't be shadowing anything
+        // important
+        // don't bother retaining - nothing will happen to them!
+        ships[n_ships++] = uni_entities[i];
       }
     }
   }
@@ -582,7 +584,7 @@ void CollisionRegion::findShadowedEntities() {
       continue;  // don't check shading of objects we can't see
     }
     bool occluder_moved = false;
-    if (EntityStatus(e1) == OOEntityStatus::kCockpitDisplay) {
+    if (EntityStatusOf(e1) == oo::EntityStatus::kCockpitDisplay) {
       e1->isSunlit = true;
       e1->shadingEntityID = NO_TARGET;
       continue;  // don't check shading in demo mode
@@ -621,9 +623,10 @@ void CollisionRegion::findShadowedEntities() {
 
       // test planets
       for (j = 0; j < n_planets; j++) {
-        float occlusionNumber;
-        if (entityByEntityOcclusionToValue(e1, planets[j], the_sun,
-                                           &occlusionNumber)) {
+        const Occlusion occlusion =
+            entityByEntityOcclusion(e1, planets[j], the_sun);
+        const float occlusionNumber = occlusion.value;
+        if (occlusion.occluded) {
           e1->isSunlit = false;
           e1->shadingEntityID = EntityUniversalID(planets[j]);
           break;

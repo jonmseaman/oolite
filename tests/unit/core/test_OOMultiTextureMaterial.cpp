@@ -22,27 +22,33 @@
 #include <string>
 #include <vector>
 
-#include "OOCombinedEmissionMapGenerator.h"
-#include "OOMultiTextureMaterial.h"
-#include "OOOpenGLExtensionManager.h"
-#include "OORegExpMatcher.h"
-#include "OOTexture.h"
+#include <gtest/gtest.h>
+
+#include "CombinedEmissionMapGenerator.h"
+#include "MultiTextureMaterial.h"
+#include "OpenGLExtensionManager.h"
+#include "RegExpMatcher.h"
+#include "Texture.h"
 #include "oo_gl_test_context.hpp"
-#include "oo_test.hpp"
 #include "oofnd/String.hpp"
 
 // --- Stubs
 // --------------------------------------------------------------------------------------
 
 // OOLogging.mm's (it would bring the resource manager into the link).
-void OOLogGenericSubclassResponsibilityForFunction(const char* inFunction) {
+namespace oo {
+
+void LogGenericSubclassResponsibilityForFunction(const char* inFunction) {
   (void)inFunction;
 }
-void OOLogGenericParameterErrorForFunction(const char* inFunction) {
+void LogGenericParameterErrorForFunction(const char* inFunction) {
   (void)inFunction;
 }
-void OOLogIndent(void) {}
-void OOLogOutdent(void) {}
+void LogIndent(void) {}
+void LogOutdent(void) {}
+
+}  // namespace oo
+
 
 // The extension manager's collaborators, as test_OOOpenGLExtensionManager stubs
 // them.
@@ -58,17 +64,22 @@ oo::PList ResourceManager::dictionaryFromFilesNamed(
 }
 
 // OORegExpMatcher: the stub answers no match.
-std::shared_ptr<OORegExpMatcher> OORegExpMatcher::regExpMatcher() {
-  return oo::makeShared<OORegExpMatcher>();
+std::shared_ptr<oo::RegExpMatcher> oo::RegExpMatcher::regExpMatcher() {
+  return oo::makeShared<oo::RegExpMatcher>();
 }
-bool OORegExpMatcher::string(const std::string&, const std::string&) {
+bool oo::RegExpMatcher::string(const std::string&, const std::string&) {
   return false;
 }
-OORegExpMatcher::~OORegExpMatcher() {}
+namespace oo {
 
-OOShaderSetting OOShaderSettingFromString(const std::string& string) {
-  return string == "SHADERS_FULL" ? OOShaderSetting::kFull : OOShaderSetting::kNotSupported;
+RegExpMatcher::~RegExpMatcher() {}
+
+ShaderSetting ShaderSettingFromString(const std::string& string) {
+  return string == "SHADERS_FULL" ? ShaderSetting::kFull : ShaderSetting::kNotSupported;
 }
+
+}  // namespace oo
+
 
 // A specifier as text: its string, or "-".
 static std::string Str(const oo::PList& plist) {
@@ -91,7 +102,7 @@ static std::vector<std::pair<oo::PList, uint32_t>>
 // members the material calls, TestTexture (what they answer), and the root's
 // own members; the short description is every texture's here (they are all
 // TestTextures).
-class TestTexture final : public OOTexture {
+class TestTexture final : public oo::Texture {
  public:
   ~TestTexture() override { gTexturesDeallocated++; }
   void apply() override { _applies++; }
@@ -102,19 +113,19 @@ class TestTexture final : public OOTexture {
   int _ensures = 0;
 };
 
-static TestTexture* AsTest(const std::shared_ptr<OOTexture>& texture) {
+static TestTexture* AsTest(const std::shared_ptr<oo::Texture>& texture) {
   return static_cast<TestTexture*>(texture.get());
 }
 
-void OOTexture::applyNone() { gTextureApplyNones++; }
+void oo::Texture::applyNone() { gTextureApplyNones++; }
 
-std::shared_ptr<OOTexture> OOTexture::textureWithConfiguration(
+std::shared_ptr<oo::Texture> oo::Texture::textureWithConfiguration(
     const oo::PList& configuration) {
-  return textureWithConfiguration(configuration, OOTextureFlags::kNone);
+  return textureWithConfiguration(configuration, oo::TextureFlags::kNone);
 }
 
-std::shared_ptr<OOTexture> OOTexture::textureWithConfiguration(
-    const oo::PList& configuration, OOTextureFlags extraOptions) {
+std::shared_ptr<oo::Texture> oo::Texture::textureWithConfiguration(
+    const oo::PList& configuration, oo::TextureFlags extraOptions) {
   gTextureConfigurations.emplace_back(configuration, oo::ToUnderlying(extraOptions));
   if (configuration.isNull()) return nullptr;
   std::shared_ptr<TestTexture> texture = oo::makeShared<TestTexture>();
@@ -122,44 +133,49 @@ std::shared_ptr<OOTexture> OOTexture::textureWithConfiguration(
   return texture;
 }
 
-std::shared_ptr<OOTexture> OOTexture::textureWithGenerator(
-    ::OOTextureGenerator* generator) {
+std::shared_ptr<oo::Texture> oo::Texture::textureWithGenerator(
+    ::oo::TextureGenerator* generator) {
   if (generator == nullptr) return nullptr;
   std::shared_ptr<TestTexture> texture = oo::makeShared<TestTexture>();
   texture->_configuration = oo::PList("generated");
   return texture;
 }
 
-OOTexture::OOTexture() {}
-OOTexture::~OOTexture() {}
-void OOTexture::apply() {}
-void OOTexture::ensureFinishedLoading() {}
-bool OOTexture::isFinishedLoading() { return true; }
-std::optional<std::string> OOTexture::cacheKey() { return std::nullopt; }
-NSSize OOTexture::dimensions() { return NSSize{}; }
-NSSize OOTexture::originalDimensions() { return dimensions(); }
-bool OOTexture::isMipMapped() { return false; }
-OOPixMap OOTexture::copyPixMapRepresentation() { return OOPixMap{}; }
-bool OOTexture::isRectangleTexture() { return false; }
-bool OOTexture::isCubeMap() { return false; }
-NSSize OOTexture::texCoordsScale() { return NSSize{1.0, 1.0}; }
-GLint OOTexture::glTextureName() { return 0; }
+oo::Texture::Texture() {}
+namespace oo {
+
+Texture::~Texture() {}
+
+}  // namespace oo
+
+void oo::Texture::apply() {}
+void oo::Texture::ensureFinishedLoading() {}
+bool oo::Texture::isFinishedLoading() { return true; }
+std::optional<std::string> oo::Texture::cacheKey() { return std::nullopt; }
+NSSize oo::Texture::dimensions() { return NSSize{}; }
+NSSize oo::Texture::originalDimensions() { return dimensions(); }
+bool oo::Texture::isMipMapped() { return false; }
+oo::PixMap oo::Texture::copyPixMapRepresentation() { return oo::PixMap{}; }
+bool oo::Texture::isRectangleTexture() { return false; }
+bool oo::Texture::isCubeMap() { return false; }
+NSSize oo::Texture::texCoordsScale() { return NSSize{1.0, 1.0}; }
+GLint oo::Texture::glTextureName() { return 0; }
 #ifndef NDEBUG
-std::optional<std::string> OOTexture::name() { return std::nullopt; }
+std::optional<std::string> oo::Texture::name() { return std::nullopt; }
 #endif
-std::optional<std::string> OOTexture::descriptionComponents() const {
+std::optional<std::string> oo::Texture::descriptionComponents() const {
   return std::nullopt;
 }
-std::optional<std::string> OOTexture::shortDescriptionComponents() const {
+std::optional<std::string> oo::Texture::shortDescriptionComponents() const {
   return std::nullopt;
 }
-std::string OOTexture::description() const {
+std::string oo::Texture::description() const {
   return oo::str::format("<OOTexture %s>",
                          oo::str::pointerDescription(this).c_str());
 }
-std::string OOTexture::className() const { return "OOTexture"; }
-void OOTexture::forceRebind() {}
-std::string OOTexture::shortDescription() const {
+std::string oo::Texture::className() const { return "OOTexture"; }
+void oo::Texture::forceRebind() {}
+std::string oo::Texture::shortDescription() const {
   return "tex:" + Str(static_cast<const TestTexture*>(this)->_configuration);
 }
 
@@ -173,36 +189,40 @@ std::string OOTexture::shortDescription() const {
 */
 static std::vector<std::string> gGenerators;
 
-OOTextureLoader::OOTextureLoader() {}
-OOTextureLoader::~OOTextureLoader() {}
-bool OOTextureLoader::getResult(OOPixMap*, OOTextureDataFormat*, uint32_t*,
-                                uint32_t*) {
-  return false;
-}
-std::optional<std::string> OOTextureLoader::cacheKey() { return std::nullopt; }
-std::optional<std::string> OOTextureLoader::descriptionComponents() const {
-  return std::nullopt;
-}
-std::optional<std::string> OOTextureLoader::shortDescriptionComponents() const {
-  return std::nullopt;
-}
-void OOTextureLoader::loadTexture() {}
-// The loader is the work manager's task (its vtable): never reached.
-void OOTextureLoader::performAsyncTask() { std::abort(); }
-void OOTextureLoader::completeAsyncTask() { std::abort(); }
-OOTextureFlags OOTextureGenerator::textureOptions() { return OOTextureFlags::kNone; }
-GLfloat OOTextureGenerator::anisotropy() { return 0; }
-GLfloat OOTextureGenerator::lodBias() { return 0; }
-std::optional<std::string> OOTextureGenerator::cacheKey() {
-  return std::nullopt;
-}
-bool OOTextureGenerator::enqueue() { return false; }
+oo::TextureLoader::TextureLoader() {}
+namespace oo {
 
-std::shared_ptr<OOCombinedEmissionMapGenerator>
-OOCombinedEmissionMapGenerator::generatorWithEmissionMapSpec(
-    const oo::PList& emissionMapSpec, OOColor* emissionColor,
-    OOTexture* diffuseMap, OOColor* diffuseColor,
-    const oo::PList& illuminationMapSpec, OOColor* illuminationColor,
+TextureLoader::~TextureLoader() {}
+
+}  // namespace oo
+
+std::optional<oo::TextureLoader::Result> oo::TextureLoader::getResult() {
+  return std::nullopt;
+}
+std::optional<std::string> oo::TextureLoader::cacheKey() { return std::nullopt; }
+std::optional<std::string> oo::TextureLoader::descriptionComponents() const {
+  return std::nullopt;
+}
+std::optional<std::string> oo::TextureLoader::shortDescriptionComponents() const {
+  return std::nullopt;
+}
+void oo::TextureLoader::loadTexture() {}
+// The loader is the work manager's task (its vtable): never reached.
+void oo::TextureLoader::performAsyncTask() { std::abort(); }
+void oo::TextureLoader::completeAsyncTask() { std::abort(); }
+oo::TextureFlags oo::TextureGenerator::textureOptions() { return oo::TextureFlags::kNone; }
+GLfloat oo::TextureGenerator::anisotropy() { return 0; }
+GLfloat oo::TextureGenerator::lodBias() { return 0; }
+std::optional<std::string> oo::TextureGenerator::cacheKey() {
+  return std::nullopt;
+}
+bool oo::TextureGenerator::enqueue() { return false; }
+
+std::shared_ptr<oo::CombinedEmissionMapGenerator>
+oo::CombinedEmissionMapGenerator::generatorWithEmissionMapSpec(
+    const oo::PList& emissionMapSpec, oo::Color* emissionColor,
+    oo::Texture* diffuseMap, oo::Color* diffuseColor,
+    const oo::PList& illuminationMapSpec, oo::Color* illuminationColor,
     const oo::PList& spec) {
   gGenerators.push_back(
       "emission:" + Str(emissionMapSpec) +
@@ -212,42 +232,52 @@ OOCombinedEmissionMapGenerator::generatorWithEmissionMapSpec(
       " illumination:" + Str(illuminationMapSpec) + " illuminationColor:" +
       (illuminationColor != nullptr ? "yes" : "no") + " options:" + Str(spec));
   if (emissionMapSpec.isNull() && illuminationMapSpec.isNull()) return {};
-  return oo::makeShared<OOCombinedEmissionMapGenerator>();
+  return oo::makeShared<oo::CombinedEmissionMapGenerator>();
 }
 
-std::shared_ptr<OOCombinedEmissionMapGenerator>
-OOCombinedEmissionMapGenerator::generatorWithEmissionAndIlluminationMapSpec(
-    const oo::PList& emissionAndIlluminationMapSpec, OOTexture* diffuseMap,
-    OOColor*, OOColor*, OOColor*, const oo::PList& spec) {
+std::shared_ptr<oo::CombinedEmissionMapGenerator>
+oo::CombinedEmissionMapGenerator::generatorWithEmissionAndIlluminationMapSpec(
+    const oo::PList& emissionAndIlluminationMapSpec, oo::Texture* diffuseMap,
+    oo::Color*, oo::Color*, oo::Color*, const oo::PList& spec) {
   gGenerators.push_back(
       "emissionAndIllumination:" + Str(emissionAndIlluminationMapSpec) +
       " diffuseMap:" + (diffuseMap != nullptr ? "yes" : "no") +
       " options:" + Str(spec));
-  return oo::makeShared<OOCombinedEmissionMapGenerator>();
+  return oo::makeShared<oo::CombinedEmissionMapGenerator>();
 }
 
-OOCombinedEmissionMapGenerator::~OOCombinedEmissionMapGenerator() {}
+namespace oo {
+
+CombinedEmissionMapGenerator::~CombinedEmissionMapGenerator() {}
+
+}  // namespace oo
+
 #ifndef NDEBUG
 std::optional<std::string>
-OOCombinedEmissionMapGenerator::descriptionComponents() const {
+oo::CombinedEmissionMapGenerator::descriptionComponents() const {
   return std::nullopt;
 }
 #endif
-OOTextureFlags OOCombinedEmissionMapGenerator::textureOptions() { return OOTextureFlags::kNone; }
-GLfloat OOCombinedEmissionMapGenerator::anisotropy() { return 0; }
-GLfloat OOCombinedEmissionMapGenerator::lodBias() { return 0; }
-std::optional<std::string> OOCombinedEmissionMapGenerator::cacheKey() {
+oo::TextureFlags oo::CombinedEmissionMapGenerator::textureOptions() { return oo::TextureFlags::kNone; }
+GLfloat oo::CombinedEmissionMapGenerator::anisotropy() { return 0; }
+GLfloat oo::CombinedEmissionMapGenerator::lodBias() { return 0; }
+std::optional<std::string> oo::CombinedEmissionMapGenerator::cacheKey() {
   return std::nullopt;
 }
-void OOCombinedEmissionMapGenerator::loadTexture() {}
+void oo::CombinedEmissionMapGenerator::loadTexture() {}
 
 // OOTexture.mm's specifier of a map value: the value itself, or the default
 // name, or none.
-oo::PList OOTextureSpecFromObject(
+namespace oo {
+
+oo::PList TextureSpecFromObject(
     const oo::PList& object, const std::optional<std::string>& defaultName) {
   if (!object.isNull()) return object;
   return defaultName.has_value() ? oo::PList(*defaultName) : oo::PList();
 }
+
+}  // namespace oo
+
 
 // UNIVERSE is gSharedUniverse: nil, so not reduced detail and no shaders.
 // UNIVERSE stays nil here, so the code under test's guarded calls never reach
@@ -264,13 +294,13 @@ namespace {
 
 bool CombinersSupported() {
   return OOTestGLContext() &&
-         OOOpenGLExtensionManager::sharedManager()->textureCombinersSupported();
+         oo::OpenGLExtensionManager::sharedManager()->textureCombinersSupported();
 }
 
-std::shared_ptr<OOMultiTextureMaterial> Make(const char* name, oo::PList::Dict config) {
+std::shared_ptr<oo::MultiTextureMaterial> Make(const char* name, oo::PList::Dict config) {
   gTextureConfigurations.clear();
   gGenerators.clear();
-  return OOMultiTextureMaterial::materialWithName(std::string(name),
+  return oo::MultiTextureMaterial::materialWithName(std::string(name),
                                                   oo::PList(std::move(config)));
 }
 
@@ -284,47 +314,47 @@ GLint TexEnvMode(GLenum unit) {
 
 }  // namespace
 
-OO_TEST(combinersRequired) {
+TEST(OOMultiTextureMaterial, combinersRequired) {
   if (!OOTestGLContext()) {
-    OO_CHECK(false);
+    EXPECT_TRUE(false);
     return;
   }
   {
     // On a GL without texture combiners the initialiser answers nil; this
     // context has them.
-    OO_CHECK(CombinersSupported());
-    OO_CHECK(Make("Hull", {}) != nullptr);
+    EXPECT_TRUE(CombinersSupported());
+    EXPECT_TRUE(Make("Hull", {}) != nullptr);
   }
 }
 
-OO_TEST(mapsFromTheConfiguration) {
+TEST(OOMultiTextureMaterial, mapsFromTheConfiguration) {
   if (!CombinersSupported()) {
-    OO_CHECK(false);
+    EXPECT_TRUE(false);
     return;
   }
   {
     // Only a name: the diffuse map is named after it, and there is no emission
     // map to bake.
-    std::shared_ptr<OOMultiTextureMaterial> m = Make("hull.png", {});
-    OO_CHECK(gTextureConfigurations.size() == 1 &&
+    std::shared_ptr<oo::MultiTextureMaterial> m = Make("hull.png", {});
+    EXPECT_TRUE(gTextureConfigurations.size() == 1 &&
              gTextureConfigurations[0].first == oo::PList("hull.png") &&
              gTextureConfigurations[0].second == 0);
-    OO_CHECK(gGenerators ==
+    EXPECT_TRUE(gGenerators ==
              std::vector<std::string>{
                  "emission:- emissionColor:no diffuseMap:yes diffuseColor:no "
                  "illumination:- illuminationColor:no options:-"});
-    OO_CHECK(m->textureUnitCount() == 1 &&
+    EXPECT_TRUE(m->textureUnitCount() == 1 &&
              m->countOfTextureUnitsWithBaseCoordinates() == 1);
 
     // A plain emission map: loaded shrunk, not baked.
     m = Make("Hull", {{"diffuse_map", oo::PList("d.png")},
                       {"emission_map", oo::PList("e.png")}});
-    OO_CHECK(gTextureConfigurations.size() == 2);
-    OO_CHECK(gTextureConfigurations[0].first == oo::PList("d.png") &&
+    EXPECT_TRUE(gTextureConfigurations.size() == 2);
+    EXPECT_TRUE(gTextureConfigurations[0].first == oo::PList("d.png") &&
              gTextureConfigurations[0].second == 0);
-    OO_CHECK(gTextureConfigurations[1].first == oo::PList("e.png") &&
+    EXPECT_TRUE(gTextureConfigurations[1].first == oo::PList("e.png") &&
              gTextureConfigurations[1].second == kExtraShrink);
-    OO_CHECK(gGenerators.empty() && m->textureUnitCount() == 2);
+    EXPECT_TRUE(gGenerators.empty() && m->textureUnitCount() == 2);
 
     // An emission map with a modulating colour: baked, and the basic material's
     // emission colour is dropped from what it is given.
@@ -335,109 +365,109 @@ OO_TEST(mapsFromTheConfiguration) {
                          {"emission_color", oo::PList("greenColor")},
                          {"diffuse_color", oo::PList("blueColor")},
                      });
-    OO_CHECK(
+    EXPECT_TRUE(
         gGenerators ==
         std::vector<std::string>{
             "emission:e.png emissionColor:yes diffuseMap:yes diffuseColor:yes "
             "illumination:- illuminationColor:no options:e.png"});
     GLfloat c[4] = {};
     m->getEmissionComponents(c);
-    OO_CHECK(c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 1);
+    EXPECT_TRUE(c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 1);
     m->getDiffuseComponents(c);
-    OO_CHECK(c[0] == 0 && c[2] == 1);
-    OO_CHECK(m->textureUnitCount() == 2);
+    EXPECT_TRUE(c[0] == 0 && c[2] == 1);
+    EXPECT_TRUE(m->textureUnitCount() == 2);
 
     // An illumination map alone: baked, with it as the options specifier; the
     // emission colour stays.
     m = Make("Hull", {{"illumination_map", oo::PList("i.png")},
                       {"emission_color", oo::PList("greenColor")}});
-    OO_CHECK(gGenerators ==
+    EXPECT_TRUE(gGenerators ==
              std::vector<std::string>{
                  "emission:- emissionColor:no diffuseMap:yes diffuseColor:no "
                  "illumination:i.png illuminationColor:no options:i.png"});
     m->getEmissionComponents(c);
-    OO_CHECK(c[1] == 1);
+    EXPECT_TRUE(c[1] == 1);
 
     // The combined map: the other generator.
     m = Make("Hull", {{"emission_and_illumination_map", oo::PList("ei.png")}});
-    OO_CHECK(
+    EXPECT_TRUE(
         gGenerators ==
         std::vector<std::string>{
             "emissionAndIllumination:ei.png diffuseMap:yes options:ei.png"});
-    OO_CHECK(m->textureUnitCount() == 2);
+    EXPECT_TRUE(m->textureUnitCount() == 2);
   }
 }
 
-OO_TEST(texturesKeptAndAsked) {
+TEST(OOMultiTextureMaterial, texturesKeptAndAsked) {
   if (!CombinersSupported()) {
-    OO_CHECK(false);
+    EXPECT_TRUE(false);
     return;
   }
   const int deallocated = gTexturesDeallocated;
-  std::shared_ptr<OOMultiTextureMaterial> m;
+  std::shared_ptr<oo::MultiTextureMaterial> m;
   {
     m = Make("Hull", {{"diffuse_map", oo::PList("d.png")},
                       {"emission_map", oo::PList("e.png")}});
   }
-  OO_CHECK(gTexturesDeallocated == deallocated);
+  EXPECT_TRUE(gTexturesDeallocated == deallocated);
   {
     m->ensureFinishedLoading();
 #ifndef NDEBUG
-    const std::vector<std::shared_ptr<OOTexture>> textures = m->allTextures();
-    OO_CHECK(textures.size() == 2 && AsTest(textures[0])->_ensures == 1 &&
+    const std::vector<std::shared_ptr<oo::Texture>> textures = m->allTextures();
+    EXPECT_TRUE(textures.size() == 2 && AsTest(textures[0])->_ensures == 1 &&
              AsTest(textures[1])->_ensures == 1);
-    OO_CHECK(AsTest(textures[0])->_configuration == oo::PList("d.png") &&
+    EXPECT_TRUE(AsTest(textures[0])->_configuration == oo::PList("d.png") &&
              AsTest(textures[1])->_configuration == oo::PList("e.png"));
 #endif
     const std::string text = m->description();
-    OO_CHECK(text.starts_with("<OOMultiTextureMaterial 0x"));
-    OO_CHECK(text.ends_with(
+    EXPECT_TRUE(text.starts_with("<OOMultiTextureMaterial 0x"));
+    EXPECT_TRUE(text.ends_with(
         ">{\"Hull\" - diffuse map: tex:d.png,emission map: tex:e.png}"));
   }
   m = nullptr;
-  OO_CHECK(gTexturesDeallocated == deallocated + 2);
+  EXPECT_TRUE(gTexturesDeallocated == deallocated + 2);
 
   {
     // No diffuse map (no name): only the emission map.
     gTextureConfigurations.clear();
-    const std::shared_ptr<OOMultiTextureMaterial> emissive =
-        OOMultiTextureMaterial::materialWithName(
+    const std::shared_ptr<oo::MultiTextureMaterial> emissive =
+        oo::MultiTextureMaterial::materialWithName(
             std::nullopt,
             oo::PList(oo::PList::Dict{{"emission_map", oo::PList("e.png")}}));
-    OO_CHECK(emissive->textureUnitCount() == 1);
+    EXPECT_TRUE(emissive->textureUnitCount() == 1);
 #ifndef NDEBUG
-    OO_CHECK(emissive->allTextures().size() == 1);
+    EXPECT_TRUE(emissive->allTextures().size() == 1);
 #endif
-    OO_CHECK(emissive->description().ends_with(
+    EXPECT_TRUE(emissive->description().ends_with(
         ">{\"(null)\" - emission map: tex:e.png}"));
   }
 }
 
-OO_TEST(applyAndUnapply) {
+TEST(OOMultiTextureMaterial, applyAndUnapply) {
   if (!CombinersSupported()) {
-    OO_CHECK(false);
+    EXPECT_TRUE(false);
     return;
   }
   {
-    const std::shared_ptr<OOMultiTextureMaterial> two =
+    const std::shared_ptr<oo::MultiTextureMaterial> two =
         Make("Two", {{"diffuse_map", oo::PList("d.png")},
                      {"emission_map", oo::PList("e.png")}});
-    const std::shared_ptr<OOMultiTextureMaterial> one = Make("one.png", {});
+    const std::shared_ptr<oo::MultiTextureMaterial> one = Make("one.png", {});
 #ifndef NDEBUG
     TestTexture *diffuse = AsTest(two->allTextures()[0]),
                 *emission = AsTest(two->allTextures()[1]);
 #endif
 
     two->apply();
-    OO_CHECK(OOMaterial::current().get() == two.get());
+    EXPECT_TRUE(oo::Material::current().get() == two.get());
 #ifndef NDEBUG
-    OO_CHECK(diffuse->_applies == 1 && emission->_applies == 1);
+    EXPECT_TRUE(diffuse->_applies == 1 && emission->_applies == 1);
 #endif
-    OO_CHECK(TexEnvMode(GL_TEXTURE0_ARB) == GL_COMBINE_ARB &&
+    EXPECT_TRUE(TexEnvMode(GL_TEXTURE0_ARB) == GL_COMBINE_ARB &&
              TexEnvMode(GL_TEXTURE1_ARB) == GL_COMBINE_ARB);
     GLint active = 0;
     glGetIntegerv(GL_ACTIVE_TEXTURE_ARB, &active);
-    OO_CHECK(active == GL_TEXTURE0_ARB);
+    EXPECT_TRUE(active == GL_TEXTURE0_ARB);
 
     // The next material uses two units: nothing to clear, and it is a basic
     // material.
@@ -445,77 +475,75 @@ OO_TEST(applyAndUnapply) {
     two->unapplyWithNext(Make("Other", {{"diffuse_map", oo::PList("x.png")},
                                         {"emission_map", oo::PList("y.png")}})
                              .get());
-    OO_CHECK(gTextureApplyNones == applyNones);
+    EXPECT_TRUE(gTextureApplyNones == applyNones);
 
     // One unit: the second is cleared, back to modulate.
     two->unapplyWithNext(one.get());
-    OO_CHECK(gTextureApplyNones == applyNones + 1 &&
+    EXPECT_TRUE(gTextureApplyNones == applyNones + 1 &&
              TexEnvMode(GL_TEXTURE1_ARB) == GL_MODULATE);
 
     // Nothing: the default material (no texture), then both units cleared.
     applyNones = gTextureApplyNones;
-    OOMaterial::applyNone();
-    OO_CHECK(gTextureApplyNones == applyNones + 3 &&
+    oo::Material::applyNone();
+    EXPECT_TRUE(gTextureApplyNones == applyNones + 3 &&
              TexEnvMode(GL_TEXTURE0_ARB) == GL_MODULATE);
-    OO_CHECK(OOMaterial::current() == nullptr);
-    OO_CHECK(glGetError() == GL_NO_ERROR);
+    EXPECT_TRUE(oo::Material::current() == nullptr);
+    EXPECT_TRUE(glGetError() == GL_NO_ERROR);
   }
 }
 
 // --- The C++ class and the root
 // -----------------------------------------
 
-OO_TEST(cxxAPI) {
+TEST(OOMultiTextureMaterial, cxxAPI) {
   if (!CombinersSupported()) {
-    OO_CHECK(false);
+    EXPECT_TRUE(false);
     return;
   }
   {
     gTextureConfigurations.clear();
-    const std::shared_ptr<OOMultiTextureMaterial> m =
-        OOMultiTextureMaterial::materialWithName(
+    const std::shared_ptr<oo::MultiTextureMaterial> m =
+        oo::MultiTextureMaterial::materialWithName(
             std::string("Cxx"),
             oo::PList(oo::PList::Dict{{"diffuse_map", oo::PList("d.png")},
                                       {"emission_map", oo::PList("e.png")}}));
-    OO_CHECK(m != nullptr && m->textureUnitCount() == 2 &&
+    EXPECT_TRUE(m != nullptr && m->textureUnitCount() == 2 &&
              m->countOfTextureUnitsWithBaseCoordinates() == 2);
-    OO_CHECK(m->descriptionComponents() ==
+    EXPECT_TRUE(m->descriptionComponents() ==
              std::optional<std::string>(
                  "\"Cxx\" - diffuse map: tex:d.png,emission map: tex:e.png"));
 #ifndef NDEBUG
-    OO_CHECK(m->allTextures().size() == 2);
+    EXPECT_TRUE(m->allTextures().size() == 2);
 #endif
 
     // apply() is virtual: through a root pointer, twice.
-    OOMaterial* root = m.get();
+    oo::Material* root = m.get();
     root->apply();
 #ifndef NDEBUG
-    OO_CHECK(AsTest(m->allTextures()[0])->_applies == 1 &&
+    EXPECT_TRUE(AsTest(m->allTextures()[0])->_applies == 1 &&
              AsTest(m->allTextures()[1])->_applies == 1);
 #endif
-    OO_CHECK(OOMaterial::current().get() == m.get());
+    EXPECT_TRUE(oo::Material::current().get() == m.get());
     root->apply();
 #ifndef NDEBUG
-    OO_CHECK(AsTest(m->allTextures()[0])->_applies == 2);
+    EXPECT_TRUE(AsTest(m->allTextures()[0])->_applies == 2);
 #endif
     const int applyNones = gTextureApplyNones;
-    OOMaterial::applyNone();
-    OO_CHECK(gTextureApplyNones == applyNones + 3);
+    oo::Material::applyNone();
+    EXPECT_TRUE(gTextureApplyNones == applyNones + 3);
   }
 }
 
 // The description names the C++ class.
-OO_TEST(descriptionNamesTheClass) {
+TEST(OOMultiTextureMaterial, descriptionNamesTheClass) {
   if (!CombinersSupported()) {
-    OO_CHECK(false);
+    EXPECT_TRUE(false);
     return;
   }
   {
-    const std::shared_ptr<OOMultiTextureMaterial> m =
-        OOMultiTextureMaterial::materialWithName(std::string("Cxx"),
+    const std::shared_ptr<oo::MultiTextureMaterial> m =
+        oo::MultiTextureMaterial::materialWithName(std::string("Cxx"),
                                                  oo::PList());
-    OO_CHECK(m->description().starts_with("<OOMultiTextureMaterial 0x"));
+    EXPECT_TRUE(m->description().starts_with("<OOMultiTextureMaterial 0x"));
   }
 }
-
-OO_TEST_MAIN()

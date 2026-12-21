@@ -29,25 +29,10 @@ MA 02110-1301, USA.
 
 #include <quickjs.h>
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
-#include "OOFoundation.h"
+#include "Foundation.h"
 
 void InitOOJSEquipmentInfo(JSContext* context, JSValueConst global);
 
@@ -58,9 +43,16 @@ void InitOOJSEquipmentInfo(JSContext* context, JSValueConst global);
         JSValueToEquipmentKeyRelaxed() will return any string that does not end
         with _DAMAGED.
  */
-class OOEquipmentType;  // C++ (OOEquipmentType.h)
+namespace oo {
 
-OOEquipmentType* JSValueToEquipmentType(JSContext* context, JSValueConst value);
+class EquipmentType;
+
+}  // namespace oo
+
+// C++ (OOEquipmentType.h)
+
+oo::EquipmentType* JSValueToEquipmentType(JSContext* context,
+                                          JSValueConst value);
 // C++ results; nullopt where there is none
 std::optional<std::string> JSValueToEquipmentKey(JSContext* context,
                                                  JSValueConst value);
@@ -73,4 +65,4 @@ std::optional<std::string> JSValueToEquipmentKeyRelaxed(JSContext* context,
 /*	The JS class name of OOEquipmentType's OOJSPrivateObject members,
    defined in OOJSEquipmentInfo.cpp.
 */
-std::optional<std::string> OOJSEquipmentInfoJSClassName(void);
+std::optional<std::string> OOJSEquipmentInfoJSClassName();

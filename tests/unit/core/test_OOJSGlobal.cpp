@@ -16,17 +16,19 @@
 	Run: bash tests/run.sh unit
 */
 
-#include "OOFoundation.h"
-#include "OOColor.h"
+#include <gtest/gtest.h>
+
+#include "Foundation.h"
+#include "Color.h"
 #include "GuiDisplayGen.h"
 #include "OOJSGuiScreenKeyDefinition.h"
-#include "OOStringExpander.h"
-#include "OOTypes.h"
+#include "StringExpander.h"
+#include "Types.h"
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
-#include "OODescription.h"
+#include "Description.h"
 #include "OOConstToJSString.h"
 #include "oofnd/Log.hpp"
 
@@ -44,15 +46,15 @@ class MyOpenGLView;
 class PlayerEntity
 {
 public:
-	OOGalaxyID currentGalaxyID();
-	OOGUIScreenID guiScreen();
+	oo::GalaxyID currentGalaxyID();
+	oo::GUIScreenID guiScreen();
 	std::optional<std::string> keyBindingDescription2(const std::string &binding);
-	void clearExtraGuiScreenKeys(OOGUIScreenID gui, const std::string &key);
+	void clearExtraGuiScreenKeys(oo::GUIScreenID gui, const std::string &key);
 	void setEquipScreenBackgroundDescriptor(const oo::PList &descriptor);
-	bool setExtraGuiScreenKeys(OOGUIScreenID gui, ::OOJSGuiScreenKeyDefinition *definition);
+	bool setExtraGuiScreenKeys(oo::GUIScreenID gui, ::OOJSGuiScreenKeyDefinition *definition);
 
-	OOGalaxyID _galaxy = {};
-	OOGUIScreenID _screen = {};
+	oo::GalaxyID _galaxy = {};
+	oo::GUIScreenID _screen = {};
 	std::string _lastKeys;
 	std::shared_ptr<OOJSGuiScreenKeyDefinition> _definition;
 	oo::PList _equipBackground;
@@ -72,7 +74,7 @@ public:
 	OO_UNIVERSE_STAND_IN_VIRTUAL_MEMBERS
 
 	double _timeAcceleration;
-	OOViewID _view;
+	oo::ViewID _view;
 	GuiDisplayGen *_gui;
 	std::map<std::string, oo::PList> _screenTextures;
 	int _paused;
@@ -85,7 +87,7 @@ public:
 	void pauseGame();
 	void quitGame();
 	oo::PList getMissiontext();
-	std::optional<std::string> getSystemInhabitants(OOSystemID, bool);
+	std::optional<std::string> getSystemInhabitants(oo::SystemID, bool);
 	oo::PList screenTextureDescriptorForKey(const std::string &);
 	void setScreenTextureDescriptorForKey(const std::string &, const oo::PList &);
 };
@@ -93,7 +95,7 @@ public:
 class StandInUniverse : public Universe
 {
 public:
-	OOViewID getViewDirection() override	{ return _view; }
+	oo::ViewID getViewDirection() override	{ return _view; }
 	::GuiDisplayGen *getGui() override	{ return _gui; }
 	::MyOpenGLView *getGameView() override	{ return nullptr; }
 };
@@ -117,7 +119,6 @@ public:
 #include "OOJSEngineCore.h"
 #include "OOJSGlobal.h"
 
-#include "oo_test.hpp"
 
 #include <cstdarg>
 #include <cstdint>
@@ -137,26 +138,26 @@ std::shared_ptr<GuiDisplayGen> sGui;
 // colours it holds (the facade stand-in's ivars).
 oo::PList sGuiBackground;
 oo::PList sGuiForeground;
-std::map<std::string, std::shared_ptr<OOColor>> sGuiColors;
+std::map<std::string, std::shared_ptr<oo::Color>> sGuiColors;
 }  // namespace
 
-OOGalaxyID PlayerEntity::currentGalaxyID()  { return _galaxy; }
-OOGUIScreenID PlayerEntity::guiScreen()  { return _screen; }
+oo::GalaxyID PlayerEntity::currentGalaxyID()  { return _galaxy; }
+oo::GUIScreenID PlayerEntity::guiScreen()  { return _screen; }
 std::optional<std::string> PlayerEntity::keyBindingDescription2(const std::string &binding)
 {
 	if (binding == "none")  return std::nullopt;
 	return "key for " + binding;
 }
-void PlayerEntity::clearExtraGuiScreenKeys(OOGUIScreenID gui, const std::string &key)
+void PlayerEntity::clearExtraGuiScreenKeys(oo::GUIScreenID gui, const std::string &key)
 {
 	_lastKeys = "clear " + std::to_string(static_cast<int>(gui)) + " " + key;
 }
 void PlayerEntity::setEquipScreenBackgroundDescriptor(const oo::PList &descriptor)  { _equipBackground = descriptor; }
-bool PlayerEntity::setExtraGuiScreenKeys(OOGUIScreenID gui, ::OOJSGuiScreenKeyDefinition *definition)
+bool PlayerEntity::setExtraGuiScreenKeys(oo::GUIScreenID gui, ::OOJSGuiScreenKeyDefinition *definition)
 {
 	_lastKeys = "set " + std::to_string(static_cast<int>(gui)) + " " + definition->name().value_or("(none)") + " " + oo::DescriptionOf(definition->registerKeys());
 	_definition = oo::share(definition);
-	return gui != OOGUIScreenID::kShipyard;	// the player refuses the shipyard here
+	return gui != oo::GUIScreenID::kShipyard;	// the player refuses the shipyard here
 }
 
 
@@ -166,14 +167,14 @@ void Universe::pauseGame()	{ _paused++; }
 void Universe::quitGame()	{ _quit++; }
 oo::PList Universe::getMissiontext()
 {
-	if (_raise)  OORaiseException(OOInvalidArgumentException, "missiontext %s", "boom");
+	if (_raise)  oo::RaiseException(oo::InvalidArgumentException, "missiontext %s", "boom");
 	if (_throwCxx)  throw std::runtime_error("cxx boom");
 	oo::PList::Dict text;
 	text["greeting"] = oo::PList(std::string("Hello [name]"));
 	text["number"] = oo::PList(5.0);
 	return oo::PList(std::move(text));
 }
-std::optional<std::string> Universe::getSystemInhabitants(OOSystemID sys, bool plural)
+std::optional<std::string> Universe::getSystemInhabitants(oo::SystemID sys, bool plural)
 {
 	(void)sys;
 	return plural ? std::string("Furry Felines") : std::string("Furry Feline");
@@ -213,13 +214,13 @@ oo::PList GuiDisplayGen::textureDescriptorFromJSValue(JSValue value, JSContext *
 bool GuiDisplayGen::setBackgroundTextureDescriptor(const oo::PList &descriptor)  { sGuiBackground = descriptor; return !descriptor.isNull(); }
 bool GuiDisplayGen::setForegroundTextureDescriptor(const oo::PList &descriptor)  { sGuiForeground = descriptor; return !descriptor.isNull(); }
 
-std::shared_ptr<OOColor> GuiDisplayGen::colorFromSetting(const std::optional<std::string> &setting, OOColor *def)
+std::shared_ptr<oo::Color> GuiDisplayGen::colorFromSetting(const std::optional<std::string> &setting, oo::Color *def)
 {
 	auto found = sGuiColors.find(setting.value_or(""));
 	return found != sGuiColors.end() ? found->second : oo::share(def);
 }
 
-void GuiDisplayGen::setGuiColorSettingFromKey(const std::string &key, OOColor *col)
+void GuiDisplayGen::setGuiColorSettingFromKey(const std::string &key, oo::Color *col)
 {
 	if (col == nullptr)  sGuiColors.erase(key);
 	else  sGuiColors[key] = oo::share(col);
@@ -227,22 +228,22 @@ void GuiDisplayGen::setGuiColorSettingFromKey(const std::string &key, OOColor *c
 
 // The GUI's virtual members the binding does not call (its vtable needs them): never run.
 void GuiDisplayGen::setTitle(const std::optional<std::string> &)  { std::abort(); }
-OOColor *GuiDisplayGen::getTextColor()  { std::abort(); }
-void GuiDisplayGen::setTextColor(OOColor *)  { std::abort(); }
-OOColor *GuiDisplayGen::getTextCommsColor()  { std::abort(); }
-void GuiDisplayGen::setTextCommsColor(OOColor *)  { std::abort(); }
-void GuiDisplayGen::setColor(OOColor *, OOGUIRow)  { std::abort(); }
-OOGUIRow GuiDisplayGen::getSelectedRow()  { std::abort(); }
-bool GuiDisplayGen::setSelectedRow(OOGUIRow)  { std::abort(); }
+oo::Color *GuiDisplayGen::getTextColor()  { std::abort(); }
+void GuiDisplayGen::setTextColor(oo::Color *)  { std::abort(); }
+oo::Color *GuiDisplayGen::getTextCommsColor()  { std::abort(); }
+void GuiDisplayGen::setTextCommsColor(oo::Color *)  { std::abort(); }
+void GuiDisplayGen::setColor(oo::Color *, oo::GUIRow)  { std::abort(); }
+oo::GUIRow GuiDisplayGen::getSelectedRow()  { std::abort(); }
+bool GuiDisplayGen::setSelectedRow(oo::GUIRow)  { std::abort(); }
 void GuiDisplayGen::setSelectableRange(NSRange)  { std::abort(); }
-void GuiDisplayGen::setTabStops(OOGUITabSettings)  { std::abort(); }
+void GuiDisplayGen::setTabStops(oo::GUITabSettings)  { std::abort(); }
 void GuiDisplayGen::clearAndKeepBackground(bool)  { std::abort(); }
-void GuiDisplayGen::setKey(const std::string &, OOGUIRow)  { std::abort(); }
-void GuiDisplayGen::setText(const std::string &, OOGUIRow)  { std::abort(); }
-void GuiDisplayGen::setText(const std::optional<std::string> &, OOGUIRow, OOGUIAlignment)  { std::abort(); }
+void GuiDisplayGen::setKey(const std::string &, oo::GUIRow)  { std::abort(); }
+void GuiDisplayGen::setText(const std::string &, oo::GUIRow)  { std::abort(); }
+void GuiDisplayGen::setText(const std::optional<std::string> &, oo::GUIRow, oo::GUIAlignment)  { std::abort(); }
 std::optional<std::string> GuiDisplayGen::reflowTextForMFD(const std::optional<std::string> &)  { std::abort(); }
-OOGUIRow GuiDisplayGen::addLongText(const std::optional<std::string> &, OOGUIRow, OOGUIAlignment)  { std::abort(); }
-void GuiDisplayGen::setArray(const std::vector<std::string> &, OOGUIRow)  { std::abort(); }
+oo::GUIRow GuiDisplayGen::addLongText(const std::optional<std::string> &, oo::GUIRow, oo::GUIAlignment)  { std::abort(); }
+void GuiDisplayGen::setArray(const std::vector<std::string> &, oo::GUIRow)  { std::abort(); }
 
 
 bool MyOpenGLView::snapShot(const std::optional<std::string> &filename)  { (void)filename; std::abort(); }	// never run
@@ -311,22 +312,27 @@ void OOJSScript::popScript(OOJSScript *)  { std::abort(); }
 // MARK: What the rest of the game provides --------------------------------------------------------
 
 // The expander: "<string>", with each override "{key=value}" after it, in key order.
-std::optional<std::string> OOExpandDescriptionString(Random_Seed, const std::string &string, const oo::PList &overrides, const oo::PList &, const std::optional<std::string> &, OOExpandOptions options)
+namespace oo {
+
+std::optional<std::string> ExpandDescriptionString(Random_Seed, const std::string &string, const oo::PList &overrides, const oo::PList &, const std::optional<std::string> &, ExpandOptions options)
 {
 	std::string result = "<" + string + ">";
 	if (const oo::PList::Dict *dict = overrides.getIf<oo::PList::Dict>())
 	{
 		for (const auto &entry : *dict)  result += "{" + entry.first + "=" + oo::DescriptionOf(entry.second) + "}";
 	}
-	if (oo::Any(options & OOExpandOptions::kBackslashN))  result += "\\n";
+	if (oo::Any(options & ExpandOptions::kBackslashN))  result += "\\n";
 	return result;
 }
 
 
-Random_Seed OOStringExpanderDefaultRandomSeed(void)
+Random_Seed StringExpanderDefaultRandomSeed(void)
 {
 	return Random_Seed{};
 }
+
+}  // namespace oo
+
 
 
 std::string CommodityDisplayNameForSymbolicName(const std::string &symbolicName)
@@ -499,11 +505,16 @@ namespace {
 std::vector<std::function<void()>> sDeferredCalls;
 }
 
-void OOScheduleDeferredCall(std::function<void()> call, double delay)
+namespace oo {
+
+void ScheduleDeferredCall(std::function<void()> call, double delay)
 {
 	(void)delay;
 	sDeferredCalls.push_back(std::move(call));
 }
+
+}  // namespace oo
+
 
 
 void OOJSReportBadPropertySelector(JSContext *context, JSValueConst, int, const JSCFunctionListEntry *, size_t)
@@ -561,11 +572,11 @@ void SetUpContext()
 
 	sPlayer = new PlayerEntity;	// kept for the life of the test
 	sPlayer->_galaxy = 3;
-	sPlayer->_screen = OOGUIScreenID::kStatus;
+	sPlayer->_screen = oo::GUIScreenID::kStatus;
 	gOOPlayer = sPlayer;
 	sUniverse = new StandInUniverse();
 	sUniverse->_timeAcceleration = 1;
-	sUniverse->_view = OOViewID::kGUIDisplay;
+	sUniverse->_view = oo::ViewID::kGUIDisplay;
 	sGui = oo::makeShared<GuiDisplayGen>();	// kept for the life of the test
 	sUniverse->_gui = sGui.get();
 	gSharedUniverse = sUniverse;
@@ -624,14 +635,14 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(globalObject)
+TEST(OOJSGlobal, globalObject)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("global === this && global.global === global", "true");
@@ -640,14 +651,14 @@ OO_TEST(globalObject)
 }
 
 
-OO_TEST(properties)
+TEST(OOJSGlobal, properties)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("galaxyNumber", "3");
 	OO_CHECK_EVAL("guiScreen", "GUI_SCREEN_STATUS");
-	sPlayer->_screen = OOGUIScreenID::kMission;
+	sPlayer->_screen = oo::GUIScreenID::kMission;
 	OO_CHECK_EVAL("guiScreen", "GUI_SCREEN_MISSION");
-	sPlayer->_screen = OOGUIScreenID::kStatus;
+	sPlayer->_screen = oo::GUIScreenID::kStatus;
 	OO_CHECK_EVAL("timeAccelerationFactor", "1");
 	OO_CHECK_EVAL("(function () { timeAccelerationFactor = 4; return timeAccelerationFactor; })()", "4");
 	OO_CHECK_EVAL("(function () { timeAccelerationFactor = 'x'; return timeAccelerationFactor; })()", "NaN");
@@ -656,26 +667,26 @@ OO_TEST(properties)
 }
 
 
-OO_TEST(log)
+TEST(OOJSGlobal, log)
 {
 	SetUpContext();
 	sMonitorMessages.clear();
 	OO_CHECK_EVAL("log()", "undefined");
-	OO_CHECK(sMonitorMessages.empty());
+	EXPECT_TRUE(sMonitorMessages.empty());
 	OO_CHECK_EVAL("log('hello')", "undefined");
 	OO_CHECK_EVAL("log(null)", "undefined");
 	OO_CHECK_EVAL("log('script.debug.message', 'a', 2, null)", "undefined");
-	OO_CHECK_EQ(sMonitorMessages.size(), 3u);
+	EXPECT_EQ(sMonitorMessages.size(), 3u);
 	if (sMonitorMessages.size() == 3)
 	{
-		OO_CHECK_EQ(sMonitorMessages[0], std::string("(no class): hello"));
-		OO_CHECK_EQ(sMonitorMessages[1], std::string("(no class): (null)"));
-		OO_CHECK_EQ(sMonitorMessages[2], std::string("(no class): a, 2, null"));
+		EXPECT_EQ(sMonitorMessages[0], std::string("(no class): hello"));
+		EXPECT_EQ(sMonitorMessages[1], std::string("(no class): (null)"));
+		EXPECT_EQ(sMonitorMessages[2], std::string("(no class): a, 2, null"));
 	}
 }
 
 
-OO_TEST(expansion)
+TEST(OOJSGlobal, expansion)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("expandDescription('[x]')", "<[x]>");
@@ -702,30 +713,30 @@ OO_TEST(expansion)
 }
 
 
-OO_TEST(screens)
+TEST(OOJSGlobal, screens)
 {
 	SetUpContext();
 	sLastWarning.clear();
 	OO_CHECK_EVAL("setScreenBackground({name: 'bg.png'})", "true");
-	OO_CHECK_EQ(oo::DescriptionOf(sGuiBackground), oo::DescriptionOf(oo::PList(oo::PList::Dict{ { "name", oo::PList(std::string("bg.png")) } })));
-	OO_CHECK(sPlayer->_equipBackground.isNull());
-	sPlayer->_screen = OOGUIScreenID::kEquipShip;
+	EXPECT_EQ(oo::DescriptionOf(sGuiBackground), oo::DescriptionOf(oo::PList(oo::PList::Dict{ { "name", oo::PList(std::string("bg.png")) } })));
+	EXPECT_TRUE(sPlayer->_equipBackground.isNull());
+	sPlayer->_screen = oo::GUIScreenID::kEquipShip;
 	OO_CHECK_EVAL("setScreenBackground({name: 'eq.png'})", "true");
-	OO_CHECK(!sPlayer->_equipBackground.isNull());
-	sPlayer->_screen = OOGUIScreenID::kStatus;
+	EXPECT_TRUE(!sPlayer->_equipBackground.isNull());
+	sPlayer->_screen = oo::GUIScreenID::kStatus;
 	OO_CHECK_EVAL("setScreenBackground(null)", "false");
 	OO_CHECK_EVAL("setScreenBackground()", "false");
-	OO_CHECK_EQ(sLastWarning, std::string("Usage error: setScreenBackground() called with no arguments. Treating as setScreenBackground(null). This call may fail in a future version of Oolite."));
+	EXPECT_EQ(sLastWarning, std::string("Usage error: setScreenBackground() called with no arguments. Treating as setScreenBackground(null). This call may fail in a future version of Oolite."));
 	OO_CHECK_EVAL("setScreenBackground(undefined)", "threw: bad arguments: -.setScreenBackground(1) - / GUI texture descriptor");
 	OO_CHECK_EVAL("setScreenOverlay({name: 'fg.png'})", "true");
-	OO_CHECK(!sGuiForeground.isNull());
+	EXPECT_TRUE(!sGuiForeground.isNull());
 	OO_CHECK_EVAL("setScreenOverlay(undefined)", "threw: bad arguments: -.setScreenOverlay(1) - / GUI texture descriptor");
 	// Not on a GUI view: nothing is set.
-	sUniverse->_view = OOViewID::kForward;
+	sUniverse->_view = oo::ViewID::kForward;
 	sGuiForeground = oo::PList();
 	OO_CHECK_EVAL("setScreenOverlay({name: 'fg.png'})", "false");
-	OO_CHECK(sGuiForeground.isNull());
-	sUniverse->_view = OOViewID::kGUIDisplay;
+	EXPECT_TRUE(sGuiForeground.isNull());
+	sUniverse->_view = oo::ViewID::kGUIDisplay;
 	// Backgrounds by key.
 	OO_CHECK_EVAL("setScreenBackgroundForKey('long_range_chart', {name: 'lrc.png'})", "true");
 	OO_CHECK_EVAL("getScreenBackgroundForKey('long_range_chart').name", "lrc.png");
@@ -739,7 +750,7 @@ OO_TEST(screens)
 }
 
 
-OO_TEST(guiColors)
+TEST(OOJSGlobal, guiColors)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("getGuiColorSettingForKey('screen_title_color')", "null");
@@ -757,14 +768,14 @@ OO_TEST(guiColors)
 }
 
 
-OO_TEST(extraGuiScreenKeys)
+TEST(OOJSGlobal, extraGuiScreenKeys)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("setExtraGuiScreenKeys('myKeys', {guiScreen: 'GUI_SCREEN_STATUS', registerKeys: {keys: ['a', 'b']}, callback: function () {}})", "true");
-	OO_CHECK_EQ(sPlayer->_lastKeys, std::string("set ") + std::to_string(static_cast<int>(OOGUIScreenID::kStatus)) + " myKeys " + oo::DescriptionOf(oo::PList(oo::PList::Dict{ { "keys", oo::PList(oo::PList::Array{ oo::PList(std::string("a")), oo::PList(std::string("b")) }) } })));
-	OO_CHECK(sPlayer->_definition.get() != nullptr && IsObject(sPlayer->_definition->callback()) && !IsObject(sPlayer->_definition->callbackThis()));
+	EXPECT_EQ(sPlayer->_lastKeys, std::string("set ") + std::to_string(static_cast<int>(oo::GUIScreenID::kStatus)) + " myKeys " + oo::DescriptionOf(oo::PList(oo::PList::Dict{ { "keys", oo::PList(oo::PList::Array{ oo::PList(std::string("a")), oo::PList(std::string("b")) }) } })));
+	EXPECT_TRUE(sPlayer->_definition.get() != nullptr && IsObject(sPlayer->_definition->callback()) && !IsObject(sPlayer->_definition->callbackThis()));
 	OO_CHECK_EVAL("setExtraGuiScreenKeys('myKeys', {guiScreen: 'GUI_SCREEN_STATUS', registerKeys: null, callback: function () {}, cbThis: global})", "true");
-	OO_CHECK(IsSameObject(sPlayer->_definition->callbackThis(), sGlobal));
+	EXPECT_TRUE(IsSameObject(sPlayer->_definition->callbackThis(), sGlobal));
 	OO_CHECK_EVAL("setExtraGuiScreenKeys('myKeys', {guiScreen: 'GUI_SCREEN_SHIPYARD', registerKeys: {}, callback: function () {}})", "false");
 	// The count of definition arguments given, at most 2 (#768's defArgc).
 	OO_CHECK_EVAL("setExtraGuiScreenKeys('k')", "threw: bad arguments: global.setExtraGuiScreenKeys(0) - / key, definition: definition is not a valid dictionary.");
@@ -776,32 +787,32 @@ OO_TEST(extraGuiScreenKeys)
 	OO_CHECK_EVAL("setExtraGuiScreenKeys('k', {guiScreen: 'GUI_SCREEN_STATUS', registerKeys: {}})", "threw: bad arguments: global.setExtraGuiScreenKeys(1) - / key, definition; must have a 'callback' property.");
 	OO_CHECK_EVAL("setExtraGuiScreenKeys('k', {guiScreen: 'GUI_SCREEN_STATUS', registerKeys: {}, callback: 5})", "threw: bad arguments: global.setExtraGuiScreenKeys(1) - / key, definition; 'callback' property must be a function.");
 	OO_CHECK_EVAL("clearExtraGuiScreenKeys('myKeys', 'GUI_SCREEN_STATUS')", "true");
-	OO_CHECK_EQ(sPlayer->_lastKeys, "clear " + std::to_string(static_cast<int>(OOGUIScreenID::kStatus)) + " myKeys");
+	EXPECT_EQ(sPlayer->_lastKeys, "clear " + std::to_string(static_cast<int>(oo::GUIScreenID::kStatus)) + " myKeys");
 	OO_CHECK_EVAL("clearExtraGuiScreenKeys('myKeys', 'NOT_A_SCREEN')", "threw: bad arguments: -.clearExtraGuiScreenKeys(0) - / guiScreen invalid entry");
 	OO_CHECK_EVAL("clearExtraGuiScreenKeys('', 'GUI_SCREEN_STATUS')", "threw: bad arguments: -.clearExtraGuiScreenKeys(1) - / key");
 	OO_CHECK_EVAL("clearExtraGuiScreenKeys('k')", "threw: bad arguments: -.setExtraGuiScreenKeys(0) - / missing arguments");
 }
 
 
-OO_TEST(pauseAndQuit)
+TEST(OOJSGlobal, pauseAndQuit)
 {
 	SetUpContext();
 	sUniverse->_paused = 0;
 	OO_CHECK_EVAL("pauseGame()", "true");
-	OO_CHECK_EQ(sUniverse->_paused, 1);
-	sPlayer->_screen = OOGUIScreenID::kMission;
+	EXPECT_EQ(sUniverse->_paused, 1);
+	sPlayer->_screen = oo::GUIScreenID::kMission;
 	OO_CHECK_EVAL("pauseGame()", "false");
-	OO_CHECK_EQ(sUniverse->_paused, 1);
-	sPlayer->_screen = OOGUIScreenID::kStatus;
+	EXPECT_EQ(sUniverse->_paused, 1);
+	sPlayer->_screen = oo::GUIScreenID::kStatus;
 	OO_CHECK_EVAL("quitGame()", "true");
-	OO_CHECK_EQ(sUniverse->_quit, 0);	// deferred until the script returns
+	EXPECT_EQ(sUniverse->_quit, 0);	// deferred until the script returns
 	RunDeferredCalls();
-	OO_CHECK_EQ(sUniverse->_quit, 1);
+	EXPECT_EQ(sUniverse->_quit, 1);
 	OO_CHECK_EVAL("takeSnapShot('bad name!')", "threw: bad arguments: -.takeSnapShot(1) - / alphanumeric string");
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSGlobal, nativeExceptions)
 {
 	SetUpContext();
 	sUniverse->_raise = true;
@@ -811,9 +822,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("expandMissionText('greeting')", "threw: Native exception: cxx boom");
 	sUniverse->_throwCxx = false;
 	OO_CHECK_EVAL("expandMissionText('greeting')", "<Hello [name]>\\n");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

@@ -40,7 +40,7 @@ SOFTWARE.
 #include <vector>
 
 #include "oofnd/Log.hpp"
-#include "oofnd/objc/OOAssert.h"
+#include "oofnd/objc/Assert.h"
 #endif
 
 /*	The SpiderMonkey version of this file implemented the time limiter
@@ -54,7 +54,7 @@ SOFTWARE.
 
         The profiler is the SpiderMonkey one. JavaScript functions are profiled
         through the function call hook added by Oolite's QuickJS-ng patch
-        (subprojects/packagefiles/quickjs-ng/0004-oolite-function-call-hook.patch),
+        (third_party/packagefiles/quickjs-ng/0004-oolite-function-call-hook.patch),
         which stands in for SpiderMonkey's MOZ_TRACE_JSCALLS function callback.
         OOJS_QUICKJS_CALL_HOOK is set when building with the bundled, patched
         QuickJS-ng; with a system QuickJS-ng, only natives are profiled.
@@ -71,10 +71,13 @@ namespace {
 static bool sProfiling = false;
 static bool sTracing = false;
 }  // namespace
+
 static OOJSProfileStackFrame* sProfileStack = nullptr;
+
 // Profile key (native name or JS function, by pointer) -> entry, retained.
 namespace {
-static std::unordered_map<const void*, std::shared_ptr<OOTimeProfileEntry>>*
+static std::unique_ptr<
+    std::unordered_map<const void*, std::shared_ptr<OOTimeProfileEntry>>>
     sProfileInfo;
 
 static OOTimeProfileEntry* ProfileEntryForKey(const void* key) {
@@ -82,10 +85,11 @@ static OOTimeProfileEntry* ProfileEntryForKey(const void* key) {
   return (found != sProfileInfo->end()) ? found->second.get() : nullptr;
 }
 }  // namespace
+
 static double sProfilerOverhead;
 static double sProfilerTotalNativeTime;
 static double sProfilerEntryTimeLimit;
-static OOHighResTimeValue sProfilerStartTime;
+static oo::HighResTimeValue sProfilerStartTime;
 
 #if OOJS_QUICKJS_CALL_HOOK
 static double sProfilerTotalJavaScriptTime;
@@ -102,7 +106,8 @@ static std::size_t sProfiledFunctionCapacity;
 namespace {
 static void FunctionCallHook(JSContext* context, JSValueConst function,
                              const void* code, JSValueConst thisObj, int argc,
-                             JSValueConst* argv, bool entering, void* opaque);
+                             JSValueConst* argv, bool entering,
+                             void* /*opaque*/);
 }  // namespace
 #endif
 
@@ -110,8 +115,8 @@ void OOJSBeginProfiling(bool trace) {
   assert(sProfiling == false);
   sProfiling = true;
   sTracing = trace;
-  sProfileInfo =
-      new std::unordered_map<const void*, std::shared_ptr<OOTimeProfileEntry>>;
+  sProfileInfo = std::make_unique<
+      std::unordered_map<const void*, std::shared_ptr<OOTimeProfileEntry>>>();
   sProfileInfo->reserve(100);
   sProfilerOverhead = 0.0;
   sProfilerTotalNativeTime = 0.0;
@@ -136,7 +141,7 @@ void OOJSBeginProfiling(bool trace) {
 
 std::shared_ptr<OOTimeProfile> OOJSEndProfiling() {
   // This should be at the top for precision.
-  OOHighResTimeValue now = OOGetHighResTime();
+  oo::HighResTimeValue now = OOGetHighResTime();
   // Time limiter should be as close to outermost as practical.
   OOJSPauseTimeLimiter();
 
@@ -146,7 +151,7 @@ std::shared_ptr<OOTimeProfile> OOJSEndProfiling() {
 
   std::shared_ptr<OOTimeProfile> result = oo::makeShared<OOTimeProfile>();
 
-  result->setTotalTime(OOHighResTimeDeltaInSeconds(sProfilerStartTime, now));
+  result->setTotalTime(oo::HighResTimeDeltaInSeconds(sProfilerStartTime, now));
   result->setNativeTime(sProfilerTotalNativeTime);
 #if OOJS_QUICKJS_CALL_HOOK
   result->setJavaScriptTime(sProfilerTotalJavaScriptTime);
@@ -165,7 +170,7 @@ std::shared_ptr<OOTimeProfile> OOJSEndProfiling() {
   std::stable_sort(entries.begin(), entries.end(),
                    [](const auto& a, const auto& b) {
                      return a->compareBySelfTimeReverse(b.get()) ==
-                            OOComparisonResult::kAscending;
+                            oo::ComparisonResult::kAscending;
                    });
   result->setProfileEntries(entries);
 
@@ -186,11 +191,10 @@ std::shared_ptr<OOTimeProfile> OOJSEndProfiling() {
   OOJSRelinquishContext(context);
 #endif
 
-  delete sProfileInfo;
-  sProfileInfo = nullptr;
-  OODisposeHighResTime(sProfilerStartTime);
+  sProfileInfo.reset();
+  oo::DisposeHighResTime(sProfilerStartTime);
 
-  OODisposeHighResTime(now);
+  oo::DisposeHighResTime(now);
 
   OOJSResumeTimeLimiter();
   return result;
@@ -199,12 +203,12 @@ std::shared_ptr<OOTimeProfile> OOJSEndProfiling() {
 bool OOJSIsProfiling() { return sProfiling; }
 
 namespace {
-static void UpdateProfileForFrame(OOHighResTimeValue now,
+static void UpdateProfileForFrame(oo::HighResTimeValue now,
                                   OOJSProfileStackFrame* frame);
 
 #if OOJS_QUICKJS_CALL_HOOK
 static void CleanUpJSFrame(OOJSProfileStackFrame* frame) {
-  OODisposeHighResTime(frame->startTime);
+  oo::DisposeHighResTime(frame->startTime);
   free(frame);
 }
 
@@ -251,10 +255,12 @@ static void TraceEnterJSFunction(JSContext* context, JSValueConst thisObj,
 
 static void FunctionCallHook(JSContext* context, JSValueConst function,
                              const void* code, JSValueConst thisObj, int argc,
-                             JSValueConst* argv, bool entering, void* opaque) {
-  if (EXPECT(!sProfiling)) return;
+                             JSValueConst* argv, bool entering,
+                             void* /*opaque*/) {
+  if (!sProfiling) [[likely]]
+    return;
 
-  OOHighResTimeValue start = OOGetHighResTime();
+  oo::HighResTimeValue start = OOGetHighResTime();
   bool startOwnedByFrame = false;
 
   {
@@ -269,9 +275,8 @@ static void FunctionCallHook(JSContext* context, JSValueConst function,
         HoldProfiledFunction(context, function);
       }
 
-      if (EXPECT_NOT(sTracing)) {
-        // We use EXPECT_NOT here because profiles are time-critical and traces
-        // are not.
+      if (sTracing) [[unlikely]] {
+        // Profiles are time-critical and traces are not.
         TraceEnterJSFunction(context, thisObj, argc, argv, entry);
       }
 
@@ -280,13 +285,13 @@ static void FunctionCallHook(JSContext* context, JSValueConst function,
           malloc(sizeof(OOJSProfileStackFrame)));
       assert(frame != nullptr);
 
-      *frame = (OOJSProfileStackFrame){.back = sProfileStack,
-                                       .key = code,
-                                       .function = nullptr,
-                                       .startTime = start,
-                                       .subTime = 0.0,
-                                       .total = &sProfilerTotalJavaScriptTime,
-                                       .cleanup = CleanUpJSFrame};
+      *frame = OOJSProfileStackFrame{.back = sProfileStack,
+                                     .key = code,
+                                     .function = nullptr,
+                                     .startTime = start,
+                                     .subTime = 0.0,
+                                     .total = &sProfilerTotalJavaScriptTime,
+                                     .cleanup = CleanUpJSFrame};
 
       sProfileStack = frame;
       startOwnedByFrame = true;
@@ -299,37 +304,39 @@ static void FunctionCallHook(JSContext* context, JSValueConst function,
     }
   }
 
-  OOHighResTimeValue end = OOGetHighResTime();
-  double currentOverhead = OOHighResTimeDeltaInSeconds(start, end);
+  oo::HighResTimeValue end = OOGetHighResTime();
+  double currentOverhead = oo::HighResTimeDeltaInSeconds(start, end);
   sProfilerOverhead += currentOverhead;
   OOJSExcludeTimeFromLimiter(currentOverhead);
-  if (!startOwnedByFrame) OODisposeHighResTime(start);
-  OODisposeHighResTime(end);
+  if (!startOwnedByFrame) oo::DisposeHighResTime(start);
+  oo::DisposeHighResTime(end);
 }
 #endif
 }  // namespace
 
 void OOJSProfileEnter(OOJSProfileStackFrame* frame, const char* function) {
-  if (EXPECT(!sProfiling)) return;
-  if (EXPECT_NOT(sTracing)) {
+  if (!sProfiling) [[likely]]
+    return;
+  if (sTracing) [[unlikely]] {
     // We use EXPECT_NOT here because profiles are time-critical and traces are
     // not.
     OO_LOG("script.javaScript.trace.ON", ">> {} [ON]", function);
     oo::log::indent();
   }
 
-  *frame = (OOJSProfileStackFrame){.back = sProfileStack,
-                                   .key = function,
-                                   .function = function,
-                                   .startTime = OOGetHighResTime(),
-                                   .subTime = 0,
-                                   .total = &sProfilerTotalNativeTime,
-                                   .cleanup = nullptr};
+  *frame = OOJSProfileStackFrame{.back = sProfileStack,
+                                 .key = function,
+                                 .function = function,
+                                 .startTime = OOGetHighResTime(),
+                                 .subTime = 0,
+                                 .total = &sProfilerTotalNativeTime,
+                                 .cleanup = nullptr};
   sProfileStack = frame;
 }
 
 void OOJSProfileExit(OOJSProfileStackFrame* frame) {
-  if (EXPECT(!sProfiling)) return;
+  if (!sProfiling) [[likely]]
+    return;
 
   /*	A frame entered before profiling started (such as the console's
           profile() itself) is not on the profile stack.
@@ -338,7 +345,7 @@ void OOJSProfileExit(OOJSProfileStackFrame* frame) {
   while (search != nullptr && search != frame) search = search->back;
   if (search == nullptr) return;
 
-  OOHighResTimeValue now = OOGetHighResTime();
+  oo::HighResTimeValue now = OOGetHighResTime();
   {
     bool done = false;
 
@@ -348,23 +355,24 @@ void OOJSProfileExit(OOJSProfileStackFrame* frame) {
 
       done = (sProfileStack == frame);
       UpdateProfileForFrame(now, sProfileStack);
-      if (EXPECT(done)) break;
+      if (done) [[likely]]
+        break;
     }
   }
 
-  OODisposeHighResTime(frame->startTime);
+  oo::DisposeHighResTime(frame->startTime);
 
-  OOHighResTimeValue end = OOGetHighResTime();
-  double currentOverhead = OOHighResTimeDeltaInSeconds(now, end);
+  oo::HighResTimeValue end = OOGetHighResTime();
+  double currentOverhead = oo::HighResTimeDeltaInSeconds(now, end);
   sProfilerOverhead += currentOverhead;
   OOJSExcludeTimeFromLimiter(currentOverhead);
 
-  OODisposeHighResTime(now);
-  OODisposeHighResTime(end);
+  oo::DisposeHighResTime(now);
+  oo::DisposeHighResTime(end);
 }
 
 namespace {
-static void UpdateProfileForFrame(OOHighResTimeValue now,
+static void UpdateProfileForFrame(oo::HighResTimeValue now,
                                   OOJSProfileStackFrame* frame) {
   sProfileStack = frame->back;
 
@@ -376,8 +384,8 @@ static void UpdateProfileForFrame(OOHighResTimeValue now,
     entry = made.get();
   }
 
-  OOTimeDelta time = OOHighResTimeDeltaInSeconds(frame->startTime, now);
-  OOTimeDelta selfTime = time - frame->subTime;
+  oo::TimeDelta time = oo::HighResTimeDeltaInSeconds(frame->startTime, now);
+  oo::TimeDelta selfTime = time - frame->subTime;
   entry->addSampleWithTotalTime(time, selfTime);
 
   *(frame->total) += selfTime;
@@ -385,7 +393,8 @@ static void UpdateProfileForFrame(OOHighResTimeValue now,
 
   if (frame->cleanup != nullptr) frame->cleanup(frame);
 
-  if (EXPECT_NOT(sTracing)) oo::log::outdent();
+  if (sTracing) [[unlikely]]
+    oo::log::outdent();
 }
 }  // namespace
 
@@ -416,7 +425,7 @@ std::optional<std::string> OOTimeProfile::description() {
           "\n{:>60}  {}{:7} {:8.2f} {:8.2f}   {:5.1f}   {:5.1f} {:8.2f}",
           entry->function().value_or("(null)"),
           entry->isJavaScriptFrame() ? 'J' : 'N',
-          static_cast<unsigned long>(entry->hitCount()),
+          static_cast<std::uint64_t>(entry->hitCount()),
           entry->totalTimeSum() * 1000.0, entry->selfTimeSum() * 1000.0,
           totalPc, selfPc, entry->selfTimeMax() * 1000.0);
     }
@@ -526,8 +535,8 @@ OOTimeProfileEntry::OOTimeProfileEntry(JSValueConst function,
 }
 #endif
 
-void OOTimeProfileEntry::addSampleWithTotalTime(OOTimeDelta totalTime,
-                                                OOTimeDelta selfTime) {
+void OOTimeProfileEntry::addSampleWithTotalTime(oo::TimeDelta totalTime,
+                                                oo::TimeDelta selfTime) {
   _hitCount++;
   _totalTimeSum += totalTime;
   _selfTimeSum += selfTime;
@@ -542,10 +551,10 @@ std::optional<std::string> OOTimeProfileEntry::description() {
   if (_hitCount == 0) return std::format("{}: --", function);
 
   // Convert everything to milliseconds.
-  float totalTimeSum = _totalTimeSum * 1000.0;
-  float selfTimeSum = _selfTimeSum * 1000.0;
-  float totalTimeMax = _totalTimeMax * 1000.0;
-  float selfTimeMax = _selfTimeMax * 1000.0;
+  float totalTimeSum = static_cast<float>(_totalTimeSum * 1000.0);
+  float selfTimeSum = static_cast<float>(_selfTimeSum * 1000.0);
+  float totalTimeMax = static_cast<float>(_totalTimeMax * 1000.0);
+  float selfTimeMax = static_cast<float>(_selfTimeMax * 1000.0);
 
   if (totalTimeSum == selfTimeSum && totalTimeMax == selfTimeMax) {
     if (_hitCount == 1) {
@@ -553,7 +562,8 @@ std::optional<std::string> OOTimeProfileEntry::description() {
     } else {
       return std::format(
           "{}: {} times, total {:g} ms, avg {:g} ms, max {:g} ms", function,
-          _hitCount, totalTimeSum, totalTimeSum / _hitCount, totalTimeMax);
+          _hitCount, totalTimeSum, totalTimeSum / static_cast<float>(_hitCount),
+          totalTimeMax);
     }
   } else {
     if (_hitCount == 1) {
@@ -564,7 +574,8 @@ std::optional<std::string> OOTimeProfileEntry::description() {
           "{}: {} times, total {:g} ms (self {:g} ms), avg {:g} ms (self {:g} "
           "ms), max {:g} ms, max self {:g} ms",
           function, _hitCount, totalTimeSum, selfTimeSum,
-          totalTimeSum / _hitCount, selfTimeSum / _hitCount, totalTimeMax,
+          totalTimeSum / static_cast<float>(_hitCount),
+          selfTimeSum / static_cast<float>(_hitCount), totalTimeMax,
           selfTimeMax);
     }
   }
@@ -579,11 +590,11 @@ double OOTimeProfileEntry::totalTimeSum() { return _totalTimeSum; }
 double OOTimeProfileEntry::selfTimeSum() { return _selfTimeSum; }
 
 double OOTimeProfileEntry::totalTimeAverage() {
-  return _hitCount ? (_totalTimeSum / _hitCount) : 0.0;
+  return _hitCount ? (_totalTimeSum / static_cast<double>(_hitCount)) : 0.0;
 }
 
 double OOTimeProfileEntry::selfTimeAverage() {
-  return _hitCount ? (_selfTimeSum / _hitCount) : 0.0;
+  return _hitCount ? (_selfTimeSum / static_cast<double>(_hitCount)) : 0.0;
 }
 
 double OOTimeProfileEntry::totalTimeMax() { return _totalTimeMax; }
@@ -592,38 +603,38 @@ double OOTimeProfileEntry::selfTimeMax() { return _selfTimeMax; }
 
 bool OOTimeProfileEntry::isJavaScriptFrame() { return _isJavaScriptFrame; }
 
-OOComparisonResult OOTimeProfileEntry::compareByTotalTime(
+oo::ComparisonResult OOTimeProfileEntry::compareByTotalTime(
     OOTimeProfileEntry* other) {
-  return static_cast<OOComparisonResult>(
+  return static_cast<oo::ComparisonResult>(
       -oo::ToUnderlying(compareByTotalTimeReverse(other)));
 }
 
-OOComparisonResult OOTimeProfileEntry::compareByTotalTimeReverse(
+oo::ComparisonResult OOTimeProfileEntry::compareByTotalTimeReverse(
     OOTimeProfileEntry* other) {
   double selfTotal = totalTimeSum();
   double otherTotal = (other != nullptr) ? other->totalTimeSum()
                                          : 0.0;  // (a message to nil gave 0)
 
-  if (selfTotal < otherTotal) return OOComparisonResult::kDescending;
-  if (selfTotal > otherTotal) return OOComparisonResult::kAscending;
-  return OOComparisonResult::kSame;
+  if (selfTotal < otherTotal) return oo::ComparisonResult::kDescending;
+  if (selfTotal > otherTotal) return oo::ComparisonResult::kAscending;
+  return oo::ComparisonResult::kSame;
 }
 
-OOComparisonResult OOTimeProfileEntry::compareBySelfTime(
+oo::ComparisonResult OOTimeProfileEntry::compareBySelfTime(
     OOTimeProfileEntry* other) {
-  return static_cast<OOComparisonResult>(
+  return static_cast<oo::ComparisonResult>(
       -oo::ToUnderlying(compareBySelfTimeReverse(other)));
 }
 
-OOComparisonResult OOTimeProfileEntry::compareBySelfTimeReverse(
+oo::ComparisonResult OOTimeProfileEntry::compareBySelfTimeReverse(
     OOTimeProfileEntry* other) {
   double selfTotal = selfTimeSum();
   double otherTotal = (other != nullptr) ? other->selfTimeSum()
                                          : 0.0;  // (a message to nil gave 0)
 
-  if (selfTotal < otherTotal) return OOComparisonResult::kDescending;
-  if (selfTotal > otherTotal) return OOComparisonResult::kAscending;
-  return OOComparisonResult::kSame;
+  if (selfTotal < otherTotal) return oo::ComparisonResult::kDescending;
+  if (selfTotal > otherTotal) return oo::ComparisonResult::kAscending;
+  return oo::ComparisonResult::kSame;
 }
 
 JSValue OOTimeProfileEntry::oo_jsValueInContext(JSContext* context) {
@@ -643,8 +654,7 @@ oo::PList OOTimeProfileEntry::propertyListRepresentation() {
     result.emplace("selfTimeAverage", oo::PList(selfTimeAverage()));
     result.emplace("totalTimeMax", oo::PList(totalTimeMax()));
     result.emplace("selfTimeMax", oo::PList(selfTimeMax()));
-    result.emplace("isJavaScriptFrame",
-                   oo::PList(static_cast<bool>(isJavaScriptFrame())));
+    result.emplace("isJavaScriptFrame", oo::PList(isJavaScriptFrame()));
   }
   return oo::PList(std::move(result));
 }

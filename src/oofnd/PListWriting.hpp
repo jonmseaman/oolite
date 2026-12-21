@@ -41,17 +41,29 @@
         Both writers treat a string holding a lone surrogate as GNUstep does:
    its UTF-8 conversion fails, so the old-style writer fails as a whole and the
    XML writer writes nothing for it.
+
+        JSON5 (oo::writeJSON5PList, no Objective-C original; read back by
+   oofnd/PListJSON5.hpp): tab indentation, one entry per line, a comma after
+   every entry; keys in the dict's own (byte) order, bare when they are ASCII
+   identifiers ([A-Za-z$_][A-Za-z0-9$_]*), otherwise double-quoted; strings
+   double-quoted, escaping " \ and the C0 controls, and writing a lone
+   surrogate as \uXXXX; integers in decimal; reals in the shortest form that
+   reads back the same, always with a '.' or an exponent (Infinity, -Infinity,
+   NaN); data as {$data: "<base64>"} and dates as {$date:
+   "YYYY-MM-DDTHH:MM:SSZ"} (whole seconds, as the XML writer). It fails on a
+   null, on a foreign object, and on a dict whose only entry is a string under
+   "$data" or "$date", which would read back as data or a date.
 */
 // clang-format on
 
 #pragma once
 
 #include <algorithm>
+#include <charconv>
 #include <cinttypes>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <expected>
 #include <format>
 #include <string>
@@ -79,31 +91,32 @@ inline bool hasLoneSurrogate(std::u16string_view u) noexcept {
 
 // Seconds since 2001-01-01Z -> "%Y-%m-%d?%H:%M:%S" fields in UTC (proleptic
 // Gregorian).
-inline void breakDate(double sinceReferenceDate, long& y, int& mo, int& d,
-                      int& h, int& mi, int& s) {
+inline void breakDate(double sinceReferenceDate, std::int64_t& y, int& mo,
+                      int& d, int& h, int& mi, int& s) {
   const double t = std::floor(sinceReferenceDate);
-  const long long days = static_cast<long long>(std::floor(t / 86400.0));
-  const long long secs = static_cast<long long>(t) - days * 86400;
+  const std::int64_t days = static_cast<std::int64_t>(std::floor(t / 86400.0));
+  const std::int64_t secs = static_cast<std::int64_t>(t) - days * 86400;
   // civil_from_days (H. Hinnant) on days since 1970-01-01; 2001-01-01 is day
   // 11323.
-  const long long z = days + 11323 + 719468;
-  const long long era = (z >= 0 ? z : z - 146096) / 146097;
-  const long long doe = z - era * 146097;
-  const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-  long long year = yoe + era * 400;
-  const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-  const long long mp = (5 * doy + 2) / 153;
+  const std::int64_t z = days + 11323 + 719468;
+  const std::int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+  const std::int64_t doe = z - era * 146097;
+  const std::int64_t yoe =
+      (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  std::int64_t year = yoe + era * 400;
+  const std::int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const std::int64_t mp = (5 * doy + 2) / 153;
   d = static_cast<int>(doy - (153 * mp + 2) / 5 + 1);
   mo = static_cast<int>(mp < 10 ? mp + 3 : mp - 9);
   if (mo <= 2) ++year;
-  y = static_cast<long>(year);
+  y = year;
   h = static_cast<int>(secs / 3600);
   mi = static_cast<int>((secs % 3600) / 60);
   s = static_cast<int>(secs % 60);
 }
 
 inline void appendBase64(std::string& out, const Data& data) {
-  static constexpr char kB64[] =
+  static constexpr std::string_view kB64 =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const std::uint8_t* src = data.bytes();
   const std::size_t n = data.length();
@@ -242,7 +255,7 @@ class OldStyleWriter {
   // forever for more than 32 bytes at indentation 0. Byte-identical for 0-4 and
   // 8 bytes.
   static void formatData(const Data& d, unsigned indent, std::string& out) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
+    static constexpr std::string_view kHex = "0123456789ABCDEF";
     const std::uint8_t* b = d.bytes();
     out += '<';
     for (std::size_t i = 0; i != d.length(); ++i) {
@@ -268,8 +281,8 @@ class OldStyleWriter {
         newLineAndIndent(out, indent + 1);
       }
       if (!conforms(a[i])) {
-        error = "non-plist object in dictionary";  // (sic: GNUstep's text, for
-                                                   // arrays too)
+        // (sic: GNUstep's text, for arrays too)
+        error = "non-plist object in dictionary";
         return false;
       }
       if (!format(a[i], indent + 1, out)) return false;
@@ -347,7 +360,7 @@ inline void appendXMLString(std::string& out, const std::string& s) {
     out += s;
     return;
   }
-  static constexpr char kHex[] = "0123456789ABCDEF";
+  static constexpr std::string_view kHex = "0123456789ABCDEF";
   std::u16string map;
   map.reserve(u.size() + 16);
   for (std::size_t i = 0; i < u.size(); ++i) {
@@ -387,8 +400,8 @@ inline void appendXMLString(std::string& out, const std::string& s) {
         break;
     }
   }
-  applyInitWithCharactersBOM(
-      map);  // the escaped text becomes an NSString from units
+  // the escaped text becomes an NSString from units
+  applyInitWithCharactersBOM(map);
   out += utf16ToUtf8(map);
 }
 
@@ -420,7 +433,7 @@ inline std::string_view xmlIndent(unsigned index) noexcept {
       "\t\t\t\t\t      ",
       "\t\t\t\t\t\t",
   };
-  constexpr unsigned count = sizeof kIndents / sizeof kIndents[0];
+  constexpr unsigned count = std::size(kIndents);
   return kIndents[index < count ? index : count - 1];
 }
 
@@ -445,11 +458,13 @@ inline void appendXML(std::string& out, const PList& v, unsigned level) {
     }
     case PList::Type::kReal:
       out += "<real>";
-      out += v.isSinglePrecision()
-                 ? std::format("{:.7g}",
-                               static_cast<double>(static_cast<float>(
-                                   *v.getIf<double>())))  // +numberWithFloat:
-                 : std::format("{:.16g}", *v.getIf<double>());
+      out +=
+          v.isSinglePrecision()
+              ? std::format(
+                    "{:.7g}",
+                    // +numberWithFloat:
+                    static_cast<double>(static_cast<float>(*v.getIf<double>())))
+              : std::format("{:.16g}", *v.getIf<double>());
       out += "</real>\n";
       return;
     case PList::Type::kData:
@@ -458,7 +473,7 @@ inline void appendXML(std::string& out, const PList& v, unsigned level) {
       out += "</data>\n";
       return;
     case PList::Type::kDate: {
-      long y;
+      std::int64_t y;
       int mo, d, h, mi, s;
       breakDate(v.getIf<PList::Date>()->sinceReferenceDate, y, mo, d, h, mi, s);
       out += "<date>";
@@ -516,7 +531,196 @@ inline void appendXML(std::string& out, const PList& v, unsigned level) {
   }
 }
 
+// --- JSON5 ---------------------------------------------------------------
+
+inline bool isJSON5BareKey(std::string_view key) noexcept {
+  if (key.empty()) return false;
+  const auto start = [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '$' ||
+           c == '_';
+  };
+  if (!start(key[0])) return false;
+  return std::all_of(key.begin() + 1, key.end(), [&](char c) {
+    return start(c) || (c >= '0' && c <= '9');
+  });
+}
+
+// A PList string (UTF-8, or WTF-8 with lone surrogates) as a double-quoted
+// JSON5 string.
+inline void appendJSON5String(std::string& out, const std::string& s) {
+  const std::u16string units = utf8ToUtf16(s);
+  out += '"';
+  for (std::size_t i = 0; i < units.size(); ++i) {
+    const char16_t u = units[i];
+    switch (u) {
+      case u'"':
+        out += "\\\"";
+        continue;
+      case u'\\':
+        out += "\\\\";
+        continue;
+      case u'\b':
+        out += "\\b";
+        continue;
+      case u'\f':
+        out += "\\f";
+        continue;
+      case u'\n':
+        out += "\\n";
+        continue;
+      case u'\r':
+        out += "\\r";
+        continue;
+      case u'\t':
+        out += "\\t";
+        continue;
+      case u'\v':
+        out += "\\v";
+        continue;
+      default:
+        break;
+    }
+    if (u < 0x20) {
+      out += std::format("\\x{:02X}", static_cast<unsigned>(u));
+    } else if (u >= 0xD800 && u <= 0xDBFF && i + 1 < units.size() &&
+               units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF) {
+      appendUtf16AsUtf8(out, &units[i], 2);
+      ++i;
+    } else if (u >= 0xD800 && u <= 0xDFFF) {
+      out += std::format("\\u{:04X}", static_cast<unsigned>(u));
+    } else {
+      appendUtf16AsUtf8(out, &units[i], 1);
+    }
+  }
+  out += '"';
+}
+
+inline void appendJSON5Key(std::string& out, const std::string& key) {
+  if (isJSON5BareKey(key))
+    out += key;
+  else
+    appendJSON5String(out, key);
+}
+
+// A real that reads back as the same double, and as a real.
+inline void appendJSON5Real(std::string& out, double d) {
+  if (std::isnan(d)) {
+    out += "NaN";
+    return;
+  }
+  if (std::isinf(d)) {
+    out += d < 0 ? "-Infinity" : "Infinity";
+    return;
+  }
+  char buf[64];
+  const std::to_chars_result r = std::to_chars(buf, buf + sizeof buf, d);
+  const std::string_view text(buf, static_cast<std::size_t>(r.ptr - buf));
+  out += text;
+  if (text.find_first_of(".e") == std::string_view::npos) out += ".0";
+}
+
+class JSON5Writer {
+ public:
+  std::string error;
+
+  bool format(const PList& v, unsigned level, std::string& out) {
+    switch (v.type()) {
+      case PList::Type::kString:
+        appendJSON5String(out, *v.getIf<std::string>());
+        return true;
+      case PList::Type::kBool:
+        out += *v.getIf<bool>() ? "true" : "false";
+        return true;
+      case PList::Type::kInteger: {
+        const PList::Integer& i = *v.getIf<PList::Integer>();
+        out += i.isUnsigned ? std::to_string(i.unsignedValue())
+                            : std::to_string(i.value);
+        return true;
+      }
+      case PList::Type::kReal:
+        appendJSON5Real(out, *v.getIf<double>());
+        return true;
+      case PList::Type::kData:
+        out += "{$data: \"";
+        appendBase64(out, *v.getIf<Data>());
+        out += "\"}";
+        return true;
+      case PList::Type::kDate: {
+        std::int64_t y;
+        int mo, d, h, mi, s;
+        breakDate(v.getIf<PList::Date>()->sinceReferenceDate, y, mo, d, h, mi,
+                  s);
+        out +=
+            std::format("{{$date: \"{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z\"}}",
+                        y, mo, d, h, mi, s);
+        return true;
+      }
+      case PList::Type::kArray: {
+        const PList::Array& array = *v.getIf<PList::Array>();
+        if (array.empty()) {
+          out += "[]";
+          return true;
+        }
+        out += "[\n";
+        for (const PList& e : array) {
+          out.append(level + 1, '\t');
+          if (!format(e, level + 1, out)) return false;
+          out += ",\n";
+        }
+        out.append(level, '\t');
+        out += ']';
+        return true;
+      }
+      case PList::Type::kDict: {
+        const PList::Dict& dict = *v.getIf<PList::Dict>();
+        if (dict.empty()) {
+          out += "{}";
+          return true;
+        }
+        const std::string& firstKey = dict.begin()->first;
+        if (dict.size() == 1 && (firstKey == "$data" || firstKey == "$date") &&
+            dict.begin()->second.isString()) {
+          error = "a dict whose only entry is a string under \"" + firstKey +
+                  "\" cannot be written as JSON5 (it would read back as " +
+                  (firstKey == "$data" ? "data)" : "a date)");
+          return false;
+        }
+        out += "{\n";
+        for (const auto& [key, value] : dict) {
+          out.append(level + 1, '\t');
+          appendJSON5Key(out, key);
+          out += ": ";
+          if (!format(value, level + 1, out)) return false;
+          out += ",\n";
+        }
+        out.append(level, '\t');
+        out += '}';
+        return true;
+      }
+      case PList::Type::kNull:
+        error = "null cannot be written as JSON5";
+        return false;
+      case PList::Type::kObject:
+        error = "Class " + v.getIf<PList::Object>()->get()->className() +
+                " does not support JSON5 writing";
+        return false;
+    }
+    return false;
+  }
+};
+
 }  // namespace plist_detail
+
+// The JSON5 form of a property list (see the comment at the top), ending in a
+// newline.
+inline std::expected<Data, PListError> writeJSON5PList(const PList& plist) {
+  plist_detail::JSON5Writer writer;
+  std::string out;
+  if (!writer.format(plist, 0, out))
+    return std::unexpected(PListError{writer.error});
+  out += '\n';
+  return Data(out.data(), out.size());
+}
 
 // -[NSObject(OldSchoolPropertyListWriting)
 // oldSchoolPListFormatWithErrorDescription:]

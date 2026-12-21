@@ -26,50 +26,56 @@ MA 02110-1301, USA.
 #include "ShipEntityLoadRestore.h"
 
 #include <array>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include "AI.h"
-#include "OOEquipmentType.h"
-#include "OOPListGameTypes.h"
-#include "OORoleSet.h"
-#include "OOShipGroup.h"
-#include "OOShipRegistry.h"
+#include "EquipmentType.h"
+#include "PListGameTypes.h"
+#include "RoleSet.h"
 #include "ShipEntityAI.h"
+#include "ShipGroup.h"
+#include "ShipRegistry.h"
 #include "StationEntity.h"
 #include "Universe.h"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/PListGet.hpp"
-#include "oofnd/objc/OOAssert.h"
+#include "oofnd/objc/Assert.h"
 
-#define KEY_SHIP_KEY "ship_key"
-#define KEY_SHIPDATA_OVERRIDES "shipdata_overrides"
-#define KEY_SHIPDATA_DELETES "shipdata_deletes"
-#define KEY_PRIMARY_ROLE "primary_role"
-#define KEY_POSITION "position"
-#define KEY_ORIENTATION "orientation"
-#define KEY_ROLES "roles"
-#define KEY_FUEL "fuel"
-#define KEY_BOUNTY "bounty"
-#define KEY_ENERGY_LEVEL "energy_level"
-#define KEY_EQUIPMENT "equipment"
-#define KEY_MISSILES "missiles"
-#define KEY_FORWARD_WEAPON "forward_weapon_type"
-#define KEY_AFT_WEAPON "aft_weapon_type"
-#define KEY_SCAN_CLASS "scan_class"
+constexpr std::string_view kKeyShipKey = "ship_key";
+constexpr std::string_view kKeyShipdataOverrides = "shipdata_overrides";
+constexpr std::string_view kKeyShipdataDeletes = "shipdata_deletes";
+constexpr std::string_view kKeyPrimaryRole = "primary_role";
+constexpr std::string_view kKeyPosition = "position";
+constexpr std::string_view kKeyOrientation = "orientation";
+constexpr std::string_view kKeyRoles = "roles";
+constexpr std::string_view kKeyFuel = "fuel";
+constexpr std::string_view kKeyBounty = "bounty";
+constexpr std::string_view kKeyEnergyLevel = "energy_level";
+constexpr std::string_view kKeyEquipment = "equipment";
+constexpr std::string_view kKeyMissiles = "missiles";
+constexpr std::string_view kKeyForwardWeapon = "forward_weapon_type";
+constexpr std::string_view kKeyAftWeapon = "aft_weapon_type";
+constexpr std::string_view kKeyScanClass = "scan_class";
 
 // AI is a complete pickled AI state.
-#define KEY_AI "AI"
+constexpr std::string_view kKeyAi = "AI";
 
 // Group IDs are numbers synchronised through the context object.
-#define KEY_GROUP_ID "group"
-#define KEY_GROUP_NAME "group_name"
-#define KEY_IS_GROUP_LEADER "is_group_leader"
-#define KEY_ESCORT_GROUP_ID "escort_group"
+constexpr std::string_view kKeyGroupId = "group";
+constexpr std::string_view kKeyGroupName = "group_name";
+constexpr std::string_view kKeyIsGroupLeader = "is_group_leader";
+constexpr std::string_view kKeyEscortGroupId = "escort_group";
 
 namespace {
 
 void StripIgnoredKeys(oo::PList::Dict& dict);
-std::size_t GroupIDForGroup(OOShipGroup* group, OOShipSaveContext& context);
-OOShipGroup* GroupForGroupID(std::size_t groupID, OOShipSaveContext& context);
+std::size_t GroupIDForGroup(oo::ShipGroup* group, oo::ShipSaveContext& context);
+oo::ShipGroup* GroupForGroupID(std::size_t groupID,
+                               oo::ShipSaveContext& context);
 oo::PList::Dict DictFrom(const oo::PList& plist);
 oo::PList ArrayFromStrings(const std::vector<std::string>& strings);
 std::optional<std::string> OptionalStringForKey(const oo::PList& dict,
@@ -83,55 +89,58 @@ std::optional<std::string> OptionalStringForKey(const oo::PList& dict,
  */
 
 oo::PList ShipEntity::savedShipDictionaryWithContext(
-    OOShipSaveContext* context) {
+    oo::ShipSaveContext* context) {
   oo::PList::Dict result;
-  OOShipSaveContext localContext;
+  oo::ShipSaveContext localContext;
   if (context == nullptr) context = &localContext;
 
-  result[KEY_SHIP_KEY] =
-      _shipKey.value_or(std::string());  // nil as "", as oo::StdString gave
+  // nil as "", as oo::StdString gave
+  result[std::string(kKeyShipKey)] = _shipKey.value_or(std::string());
 
   oo::PList::Dict updatedShipInfo = DictFrom(shipinfoDictionary);
 
   // A role set without a role string (nil before, which -setObject:forKey:
   // refused) adds no key.
-  const std::shared_ptr<OORoleSet> roles = getRoleSet();
+  const std::shared_ptr<oo::RoleSet> roles = getRoleSet();
   if (const std::optional<std::string> roleString =
           (roles != nullptr) ? roles->roleString() : std::nullopt)
-    updatedShipInfo[KEY_ROLES] = *roleString;
-  updatedShipInfo[KEY_FUEL] = oo::PList::unsignedInteger(fuel);
-  updatedShipInfo[KEY_BOUNTY] = oo::PList::unsignedInteger(bounty);
-  updatedShipInfo[KEY_FORWARD_WEAPON] =
-      OOStringFromWeaponType(forward_weapon_type).value_or("");
-  updatedShipInfo[KEY_AFT_WEAPON] =
-      OOStringFromWeaponType(aft_weapon_type).value_or("");
-  updatedShipInfo[KEY_SCAN_CLASS] = OOStringFromScanClass(scanClass);
+    updatedShipInfo[std::string(kKeyRoles)] = *roleString;
+  updatedShipInfo[std::string(kKeyFuel)] = oo::PList::unsignedInteger(fuel);
+  updatedShipInfo[std::string(kKeyBounty)] = oo::PList::unsignedInteger(bounty);
+  updatedShipInfo[std::string(kKeyForwardWeapon)] =
+      oo::StringFromWeaponType(forward_weapon_type).value_or("");
+  updatedShipInfo[std::string(kKeyAftWeapon)] =
+      oo::StringFromWeaponType(aft_weapon_type).value_or("");
+  updatedShipInfo[std::string(kKeyScanClass)] =
+      oo::StringFromScanClass(scanClass);
 
   std::vector<std::string> deletes;
   simplifyShipdata(updatedShipInfo, &deletes);
 
-  result[KEY_SHIPDATA_OVERRIDES] = oo::PList(std::move(updatedShipInfo));
+  result[std::string(kKeyShipdataOverrides)] =
+      oo::PList(std::move(updatedShipInfo));
   if (!deletes.empty())
-    result[KEY_SHIPDATA_DELETES] = ArrayFromStrings(deletes);
+    result[std::string(kKeyShipdataDeletes)] = ArrayFromStrings(deletes);
 
   if (!HPvector_equal(getPosition(), kZeroHPVector)) {
-    result[KEY_POSITION] = OOPListFromHPVector(getPosition());
+    result[std::string(kKeyPosition)] = oo::PListFromHPVector(getPosition());
   }
   if (!quaternion_equal(normalOrientation(), kIdentityQuaternion)) {
-    result[KEY_ORIENTATION] = OOPListFromQuaternion(normalOrientation());
+    result[std::string(kKeyOrientation)] =
+        oo::PListFromQuaternion(normalOrientation());
   }
 
   // -oo_setFloat:forKey: stored a double.
   if (energy != maxEnergy)
-    result[KEY_ENERGY_LEVEL] =
+    result[std::string(kKeyEnergyLevel)] =
         oo::PList(static_cast<double>(energy / maxEnergy));
 
-  result[KEY_PRIMARY_ROLE] = getPrimaryRole().value_or("");
+  result[std::string(kKeyPrimaryRole)] = getPrimaryRole().value_or("");
 
   // Add equipment.
   const std::vector<std::string> equipment = equipmentKeys();
   if (equipment.size() != 0)
-    result[KEY_EQUIPMENT] = ArrayFromStrings(equipment);
+    result[std::string(kKeyEquipment)] = ArrayFromStrings(equipment);
 
   // Add missiles.
   if (missiles > 0) {
@@ -143,35 +152,35 @@ oo::PList ShipEntity::savedShipDictionaryWithContext(
                                       : std::optional<std::string>());
       if (missileType.has_value()) missileArray.push_back(*missileType);
     }
-    result[KEY_MISSILES] = ArrayFromStrings(missileArray);
+    result[std::string(kKeyMissiles)] = ArrayFromStrings(missileArray);
   }
 
   // Add groups.
   if (_group != nullptr) {
-    result[KEY_GROUP_ID] =
+    result[std::string(kKeyGroupId)] =
         oo::PList::unsignedInteger(GroupIDForGroup(_group.get(), *context));
     if ((_group != nullptr ? _group->leader()
                            : static_cast<::ShipEntity*>(nullptr)) == this)
-      result[KEY_IS_GROUP_LEADER] = oo::PList(static_cast<bool>(true));
+      result[std::string(kKeyIsGroupLeader)] = oo::PList(true);
     const std::optional<std::string> groupName =
         (_group != nullptr ? _group->name() : std::optional<std::string>());
     if (groupName.has_value()) {
-      result[KEY_GROUP_NAME] = *groupName;
+      result[std::string(kKeyGroupName)] = *groupName;
     }
   }
   if (_escortGroup != nullptr) {
-    result[KEY_ESCORT_GROUP_ID] = oo::PList::unsignedInteger(
+    result[std::string(kKeyEscortGroupId)] = oo::PList::unsignedInteger(
         GroupIDForGroup(_escortGroup.get(), *context));
-  }
-  /*	Eric:
-          The escortGroup property is removed from the lead ship, on entering
-     witchspace. But it is needed in the save file to correctly restore an
-     escorted group.
-  */
-  else if (_group != nullptr &&
-           (_group != nullptr ? _group->leader()
-                              : static_cast<::ShipEntity*>(nullptr)) == this) {
-    result[KEY_ESCORT_GROUP_ID] =
+  } else if (_group != nullptr &&
+             (_group != nullptr
+                  ? _group->leader()
+                  : static_cast<::ShipEntity*>(nullptr)) == this) {
+    /*	Eric:
+    The escortGroup property is removed from the lead ship, on entering
+    witchspace. But it is needed in the save file to correctly restore an
+    escorted group.
+    */
+    result[std::string(kKeyEscortGroupId)] =
         oo::PList::unsignedInteger(GroupIDForGroup(_group.get(), *context));
   }
 
@@ -185,10 +194,10 @@ oo::PList ShipEntity::savedShipDictionaryWithContext(
     if (const std::optional<std::string> js =
             (getAI() != nullptr ? getAI()->associatedJS()
                                 : std::optional<std::string>()))
-      result[KEY_AI] = *js;
+      result[std::string(kKeyAi)] = *js;
     // if there isn't, loading nullAI.js will load nullAI.plist anyway
   } else {
-    result[KEY_AI] =
+    result[std::string(kKeyAi)] =
         (getAI() != nullptr ? getAI()->name() : std::optional<std::string>())
             .value_or(std::string());
   }
@@ -197,35 +206,35 @@ oo::PList ShipEntity::savedShipDictionaryWithContext(
 }
 
 ::ShipEntity* ShipEntity::shipRestoredFromDictionary(
-    const oo::PList& dict, bool fallback, OOShipSaveContext* context) {
+    const oo::PList& dict, bool fallback, oo::ShipSaveContext* context) {
   if (dict.isNull()) return nullptr;
-  OOShipSaveContext localContext;
+  oo::ShipSaveContext localContext;
   if (context == nullptr) context = &localContext;
 
   ::ShipEntity* ship = nullptr;
 
-  const std::string shipKey =
-      dict.get<std::string>(KEY_SHIP_KEY);  // "" finds no ship, as nil did
+  // "" finds no ship, as nil did
+  const std::string shipKey = dict.get<std::string>(kKeyShipKey);
   const oo::PList shipData =
-      OOShipRegistry::sharedRegistry()->shipInfoForKey(shipKey);
+      oo::ShipRegistry::sharedRegistry()->shipInfoForKey(shipKey);
 
   if (shipData) {
     oo::PList::Dict mergedData = DictFrom(shipData);
 
     StripIgnoredKeys(mergedData);
     if (const oo::PList* deletes =
-            dict.get<oo::PList::Array>(KEY_SHIPDATA_DELETES)) {
+            dict.get<oo::PList::Array>(kKeyShipdataDeletes)) {
       for (const oo::PList& key : *deletes->getIf<oo::PList::Array>()) {
         if (const std::string* name = key.getIf<std::string>())
           mergedData.erase(*name);
       }
     }
     if (const oo::PList* overrides =
-            dict.get<oo::PList::Dict>(KEY_SHIPDATA_OVERRIDES)) {
+            dict.get<oo::PList::Dict>(kKeyShipdataOverrides)) {
       for (const auto& [key, value] : *overrides->getIf<oo::PList::Dict>())
         mergedData.insert_or_assign(key, value);
     }
-    mergedData["auto_ai"] = oo::PList(static_cast<bool>(false));
+    mergedData["auto_ai"] = oo::PList(false);
     mergedData["escorts"] = oo::PList::unsignedInteger(0);
 
     const oo::PList mergedPlist(std::move(mergedData));
@@ -240,19 +249,21 @@ oo::PList ShipEntity::savedShipDictionaryWithContext(
 
     // FIXME: restore AI.
     if (ship != nullptr)
-      ship->setAITo(dict.get<std::string>(KEY_AI, "nullAI.plist"));
+      ship->setAITo(dict.get<std::string>(kKeyAi, "nullAI.plist"));
 
     const std::optional<std::string> primaryRole =
-        OptionalStringForKey(dict, KEY_PRIMARY_ROLE);
+        OptionalStringForKey(dict, kKeyPrimaryRole);
     if (primaryRole.has_value()) {
-      if (ship != nullptr) ship->setPrimaryRole(*primaryRole);
-    } else
+      if (ship != nullptr) {
+        ship->setPrimaryRole(*primaryRole);
+      }
+    } else {
       ship->primaryRole = std::nullopt;  // as -setPrimaryRole: stored nil
-
+    }
   } else {
     // Unknown ship; fall back on role if desired and possible.
     const std::optional<std::string> shipPrimaryRole =
-        OptionalStringForKey(dict, KEY_PRIMARY_ROLE);
+        OptionalStringForKey(dict, kKeyPrimaryRole);
     if (!fallback || !shipPrimaryRole.has_value()) return nullptr;
 
     ship = oo::ToShip(oo::autorelease(
@@ -265,18 +276,18 @@ oo::PList ShipEntity::savedShipDictionaryWithContext(
   // fallback.
   if (ship != nullptr)
     ship->setPosition(
-        OOHPVectorFromPList(dict.find(KEY_POSITION), kZeroHPVector));
+        oo::HPVectorFromPList(dict.find(kKeyPosition), kZeroHPVector));
   if (ship != nullptr)
-    ship->setNormalOrientation(
-        OOQuaternionFromPList(dict.find(KEY_ORIENTATION), kIdentityQuaternion));
+    ship->setNormalOrientation(oo::QuaternionFromPList(
+        dict.find(kKeyOrientation), kIdentityQuaternion));
 
-  float energyLevel = dict.get<float>(KEY_ENERGY_LEVEL, 1.0f);
+  float energyLevel = dict.get<float>(kKeyEnergyLevel, 1.0f);
   if (ship != nullptr)
     ship->setEnergy(energyLevel *
                     (ship != nullptr ? ship->getMaxEnergy() : 0.0f));
 
   if (ship != nullptr) ship->removeAllEquipment();
-  if (const oo::PList* equipment = dict.get<oo::PList::Array>(KEY_EQUIPMENT)) {
+  if (const oo::PList* equipment = dict.get<oo::PList::Array>(kKeyEquipment)) {
     for (const oo::PList& eqKey : *equipment->getIf<oo::PList::Array>()) {
       if (const std::string* key = eqKey.getIf<std::string>()) {
         if (ship != nullptr) ship->addEquipmentItem(*key, false, "loading");
@@ -285,7 +296,7 @@ oo::PList ShipEntity::savedShipDictionaryWithContext(
   }
 
   if (ship != nullptr) ship->removeMissiles();
-  if (const oo::PList* missileList = dict.get<oo::PList::Array>(KEY_MISSILES)) {
+  if (const oo::PList* missileList = dict.get<oo::PList::Array>(kKeyMissiles)) {
     for (const oo::PList& eqKey : *missileList->getIf<oo::PList::Array>()) {
       if (const std::string* key = eqKey.getIf<std::string>()) {
         if (ship != nullptr) ship->addEquipmentItem(*key, false, "loading");
@@ -294,15 +305,16 @@ oo::PList ShipEntity::savedShipDictionaryWithContext(
   }
 
   // Groups.
-  std::size_t groupID = dict.get<std::ptrdiff_t>(KEY_GROUP_ID, oo::kNotFound);
+  std::size_t groupID = static_cast<std::size_t>(
+      dict.get<std::ptrdiff_t>(kKeyGroupId, oo::kNotFound));
   if (groupID != oo::kNotFound) {
-    ::OOShipGroup* group = GroupForGroupID(groupID, *context);
+    ::oo::ShipGroup* group = GroupForGroupID(groupID, *context);
     if (ship != nullptr) ship->setGroup(group);  // Handles adding to group
-    if (dict.get<bool>(KEY_IS_GROUP_LEADER)) {
+    if (dict.get<bool>(kKeyIsGroupLeader)) {
       if (group != nullptr) group->setLeader(ship);
     }
     const std::optional<std::string> groupName =
-        OptionalStringForKey(dict, KEY_GROUP_NAME);
+        OptionalStringForKey(dict, kKeyGroupName);
     if (groupName.has_value()) {
       if (group != nullptr) group->setName(groupName);
     }
@@ -316,9 +328,10 @@ oo::PList ShipEntity::savedShipDictionaryWithContext(
     }
   }
 
-  groupID = dict.get<std::ptrdiff_t>(KEY_ESCORT_GROUP_ID, oo::kNotFound);
+  groupID = static_cast<std::size_t>(
+      dict.get<std::ptrdiff_t>(kKeyEscortGroupId, oo::kNotFound));
   if (groupID != oo::kNotFound) {
-    ::OOShipGroup* group = GroupForGroupID(groupID, *context);
+    ::oo::ShipGroup* group = GroupForGroupID(groupID, *context);
     if (group != nullptr) group->setLeader(ship);
     if (group != nullptr) group->setName(std::string("escort group"));
     if (ship != nullptr) ship->setEscortGroup(group);
@@ -334,7 +347,7 @@ void ShipEntity::simplifyShipdata(oo::PList::Dict& data,
 
   // Get original ship data.
   oo::PList::Dict referenceData =
-      DictFrom(OOShipRegistry::sharedRegistry()->shipInfoForKey(
+      DictFrom(oo::ShipRegistry::sharedRegistry()->shipInfoForKey(
           shipDataKey().value_or(std::string())));
 
   // Discard stuff that we handle separately.
@@ -366,7 +379,8 @@ void StripIgnoredKeys(oo::PList::Dict& dict) {
   }
 }
 
-std::size_t GroupIDForGroup(OOShipGroup* group, OOShipSaveContext& context) {
+std::size_t GroupIDForGroup(oo::ShipGroup* group,
+                            oo::ShipSaveContext& context) {
   const auto found = context.groupIDs.find(group);
   unsigned groupID;
   if (found == context.groupIDs.end()) {
@@ -388,10 +402,11 @@ std::size_t GroupIDForGroup(OOShipGroup* group, OOShipSaveContext& context) {
   return groupID;
 }
 
-OOShipGroup* GroupForGroupID(std::size_t groupID, OOShipSaveContext& context) {
-  std::shared_ptr<OOShipGroup>& group = context.groupsByID[groupID];
+oo::ShipGroup* GroupForGroupID(std::size_t groupID,
+                               oo::ShipSaveContext& context) {
+  std::shared_ptr<oo::ShipGroup>& group = context.groupsByID[groupID];
   if (group == nullptr) {
-    group = OOShipGroup::groupWithName(std::nullopt);  // -init
+    group = oo::ShipGroup::groupWithName(std::nullopt);  // -init
   }
 
   return group.get();

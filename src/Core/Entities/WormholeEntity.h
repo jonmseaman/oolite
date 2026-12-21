@@ -28,31 +28,20 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
 #include "Entity.h"
-#include "OOEnumFlags.h"
+#include "EnumFlags.h"
 #include "oofnd/PList.hpp"
 
-#define WORMHOLE_EXPIRES_TIMEINTERVAL 900.0
-#define WORMHOLE_SHRINK_RATE 4000.0
-#define WORMHOLE_LEADER_SPEED_FACTOR 0.25
+inline constexpr double WORMHOLE_EXPIRES_TIMEINTERVAL = 900.0;
+inline constexpr double WORMHOLE_SHRINK_RATE = 4000.0;
+inline constexpr double WORMHOLE_LEADER_SPEED_FACTOR = 0.25;
 
 class Universe;
 class ShipEntity;
@@ -94,12 +83,16 @@ constexpr std::string_view OOEnumName(WORMHOLE_SCANINFO value) noexcept {
 
 // A ship in transit (the old entry dictionary's "ship", "time" and
 // "shipBeacon").
-struct OOWormholeTransit {
+namespace oo {
+
+struct WormholeTransit {
   oo::EntityHold ship;  // the ship, its object held
   double time;          // arrival relative to the wormhole's arrival_time
   std::optional<std::string>
       beacon;  // the ship's beacon code when it entered, if any
 };
+
+}  // namespace oo
 
 /*	The player and the ships make it with oo::makeShared<WormholeEntity>()
    and an initialiser, and find it again with dynamic_cast. The universe's and
@@ -115,14 +108,14 @@ class WormholeEntity : public Entity {
    * wormhole (after init()).
    */
   void initWithDict(const oo::PList& dict);
-  void initWormholeTo(OOSystemID s, ::ShipEntity* ship);
+  void initWormholeTo(oo::SystemID s, ::ShipEntity* ship);
 
   bool suckInShip(::ShipEntity* ship);
   void disgorgeShips();
   void setExitPosition(HPVector pos);
 
-  OOSystemID getOrigin();       // -origin (the ivar keeps the name)
-  OOSystemID getDestination();  // -destination
+  oo::SystemID getOrigin();       // -origin (the ivar keeps the name)
+  oo::SystemID getDestination();  // -destination
   NSPoint originCoordinates();
   NSPoint destinationCoordinates();
 
@@ -134,23 +127,24 @@ class WormholeEntity : public Entity {
   double exitSpeed();               // exit speed from this wormhole
   void setExitSpeed(double speed);  // set exit speed from this wormhole
 
-  double expiryTime();            // Time at which the wormholes entrance closes
-  double arrivalTime();           // Time at which the wormholes exit opens
-  double estimatedArrivalTime();  // Time when wormhole should open (different
-                                  // from arrival_time for misjump wormholes)
+  double expiryTime();   // Time at which the wormholes entrance closes
+  double arrivalTime();  // Time at which the wormholes exit opens
+  // Time when wormhole should open (different from arrival_time for misjump
+  // wormholes)
+  double estimatedArrivalTime();
   double travelTime();  // Time needed for a ship to traverse the wormhole
   double scanTime();    // Time when wormhole was scanned
   void setScannedAt(double time);
-  void setContainsPlayer(
-      bool val);  // mark the wormhole as waiting for player exit
+  // mark the wormhole as waiting for player exit
+  void setContainsPlayer(bool val);
 
   bool isScanned();  // True if the wormhole has been scanned by the player
   WORMHOLE_SCANINFO scanInfo();  // Stage of scanning
   void setScanInfo(WORMHOLE_SCANINFO scanInfo);
 
-  oo::PList getShipsInTransit();  // -shipsInTransit (the ivar keeps the name).
-                                  // Dicts: "ship" (an Object node), "time",
-                                  // "shipBeacon" when set
+  // -shipsInTransit (the ivar keeps the name). Dicts: "ship" (an Object node),
+  // "time", "shipBeacon" when set
+  oo::PList getShipsInTransit();
 
   std::optional<std::string> identFromShip(::ShipEntity* ship);
 
@@ -159,7 +153,7 @@ class WormholeEntity : public Entity {
   std::optional<std::string> descriptionComponents() const override;
   bool canCollide() override;
   bool checkCloseCollisionWith(Entity* other) override;
-  void update(OOTimeDelta delta_t) override;
+  void update(oo::TimeDelta delta_t) override;
   void drawImmediate(bool immediate, bool translucent) override;
   void dumpSelfState() override;
 
@@ -174,20 +168,21 @@ class WormholeEntity : public Entity {
   double expiry_time = {};   // Time when wormhole entrance closes
   double travel_time = {};   // Time taken for a ship to traverse the wormhole
   double arrival_time = {};  // Time when wormhole exit opens
-  double estimated_arrival_time =
-      {};  // Time when wormhole should open (be different to arrival_time for
-           // misjump wormholes)
+  // Time when wormhole should open (be different to arrival_time for misjump
+  // wormholes)
+  double estimated_arrival_time = {};
   double scan_time = {};  // Time when wormhole was scanned
 
-  OOSystemID origin = {};
-  OOSystemID destination = {};
+  oo::SystemID origin = {};
+  oo::SystemID destination = {};
 
-  NSPoint originCoords = {};  // May not equal our origin system if the wormhole
-                              // opens from Interstellar Space
-  NSPoint destinationCoords =
-      {};  // May not equal the destination system if the wormhole misjumps
+  // May not equal our origin system if the wormhole opens from Interstellar
+  // Space
+  NSPoint originCoords = {};
+  // May not equal the destination system if the wormhole misjumps
+  NSPoint destinationCoords = {};
 
-  std::vector<OOWormholeTransit> shipsInTransit;
+  std::vector<oo::WormholeTransit> shipsInTransit;
 
   double witch_mass = {};
   double shrink_factor = {};  // used during nova mission

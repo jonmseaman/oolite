@@ -25,11 +25,13 @@ MA 02110-1301, USA.
 
 #include "OOJSClock.h"
 
-#include "OODebugStandards.h"
+#include <string>
+
+#include "DebugStandards.h"
 #include "OOJSPlayer.h"
 #include "OOJavaScriptEngine.h"
-#include "OOStringParsing.h"
 #include "PlayerEntity.h"
+#include "StringParsing.h"
 #include "Universe.h"
 
 static JSValue ClockGetProperty(OOJS_GETTER_ARGS);
@@ -126,8 +128,9 @@ static JSValue ClockGetProperty(OOJS_GETTER_ARGS) {
   double clockTime;
 
   clockTime = (player != nullptr ? player->PlayerEntity::clockTime()
-                                 : 0.0);  // qualified: the final overrider, so
-                                          // the binding test stands in for it
+                                 // qualified: the final overrider, so the
+                                 // binding test stands in for it
+                                 : 0.0);
 
   /*	INT_TO_JSVAL() truncated its (double) argument to an integer;
      JS_NewInt32() does the same through the implicit conversion.
@@ -148,17 +151,20 @@ static JSValue ClockGetProperty(OOJS_GETTER_ARGS) {
       return JS_NewNumber(context, floor(clockTime / 3600.0));
 
     case kSecondsComponent:
-      return JS_NewInt32(context, fmod(clockTime, 60.0));
+      return JS_NewInt32(context, static_cast<int32_t>(fmod(clockTime, 60.0)));
 
     case kMinutesComponent:
-      return JS_NewInt32(context, fmod(floor(clockTime / 60.0), 60.0));
+      return JS_NewInt32(
+          context, static_cast<int32_t>(fmod(floor(clockTime / 60.0), 60.0)));
 
     case kHoursComponent:
-      return JS_NewInt32(context, fmod(floor(clockTime / 3600.0), 24.0));
+      return JS_NewInt32(
+          context, static_cast<int32_t>(fmod(floor(clockTime / 3600.0), 24.0)));
 
     case kDays:
     case kDaysComponent:
-      return JS_NewInt32(context, floor(clockTime / 86400.0));
+      return JS_NewInt32(context,
+                         static_cast<int32_t>(floor(clockTime / 86400.0)));
 
     case kClockString:
       return OOJSValueFromPList(
@@ -173,13 +179,14 @@ static JSValue ClockGetProperty(OOJS_GETTER_ARGS) {
       return JS_NewNumber(
           context,
           (player != nullptr ? player->PlayerEntity::clockTimeAdjusted()
-                             : 0.0));  // qualified: the final overrider, so the
-                                       // binding test stands in for it
+                             // qualified: the final overrider, so the binding
+                             // test stands in for it
+                             : 0.0));
 
     case kLegacyScriptTimer:
-      OOStandardsDeprecated("The legacy_scriptTimer property is deprecated");
-      return JS_NewNumber(
-          context, (player != nullptr ? player->scriptTimer() : OOTimeDelta{}));
+      oo::StandardsDeprecated("The legacy_scriptTimer property is deprecated");
+      return JS_NewNumber(context, (player != nullptr ? player->scriptTimer()
+                                                      : oo::TimeDelta{}));
 
     default:
       OOJSReportBadPropertySelector(context, thisObj, magic, sClockProperties,
@@ -193,7 +200,8 @@ static JSValue ClockGetProperty(OOJS_GETTER_ARGS) {
 // *** Methods ***
 
 // toString() : String
-static JSValue JSClockToString(OOJS_NATIVE_ARGS) {
+static JSValue JSClockToString(JSContext* context, JSValueConst /*oojsThis*/,
+                               int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -204,12 +212,14 @@ static JSValue JSClockToString(OOJS_NATIVE_ARGS) {
 }
 
 // clockStringForTime(time : Number) : String
-static JSValue ClockClockStringForTime(OOJS_NATIVE_ARGS) {
+static JSValue ClockClockStringForTime(JSContext* context,
+                                       JSValueConst /*oojsThis*/, int argc,
+                                       JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   double time;
 
-  if (EXPECT_NOT(argc < 1 || JS_ToFloat64(context, &time, OOJS_ARGV[0]) < 0)) {
+  if (argc < 1 || JS_ToFloat64(context, &time, OOJS_ARGV[0]) < 0) [[unlikely]] {
     if (JS_HasException(context))
       JS_FreeValue(context, JS_GetException(context));
     JSValueConst arg = JS_UNDEFINED;
@@ -226,13 +236,14 @@ static JSValue ClockClockStringForTime(OOJS_NATIVE_ARGS) {
 }
 
 // addSeconds(seconds : Number) : String
-static JSValue ClockAddSeconds(OOJS_NATIVE_ARGS) {
+static JSValue ClockAddSeconds(JSContext* context, JSValueConst /*oojsThis*/,
+                               int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   double time;
   const double kMaxTime = 30.0 * 24.0 * 3600.0;  // 30 days
 
-  if (EXPECT_NOT(argc < 1 || JS_ToFloat64(context, &time, OOJS_ARGV[0]) < 0)) {
+  if (argc < 1 || JS_ToFloat64(context, &time, OOJS_ARGV[0]) < 0) [[unlikely]] {
     if (JS_HasException(context))
       JS_FreeValue(context, JS_GetException(context));
     JSValueConst arg = JS_UNDEFINED;

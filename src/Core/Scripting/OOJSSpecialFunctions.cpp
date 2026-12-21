@@ -23,8 +23,6 @@ MA 02110-1301, USA.
 
 */
 
-#define OO_PLAIN_CPP_UNIT \
-  1  // a plain C++ unit: the shared headers' game-unit parts stay out of it
 #include "OOJSSpecialFunctions.h"
 
 static JSValue SpecialJSWarning(OOJS_NATIVE_ARGS);
@@ -66,10 +64,11 @@ JSValue JSSpecialFunctionsObjectWrapper(JSContext* context) {
   return special;
 }
 
-static JSValue SpecialJSWarning(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER  // These functions are exception-safe
+static JSValue SpecialJSWarning(JSContext* context, JSValueConst /*oojsThis*/,
+                                int argc, JSValueConst* oojsArgv) {
+  OOJS_PROFILE_SCOPE();  // These functions are exception-safe
 
-      if (EXPECT_NOT(argc < 1)) {
+  if (argc < 1) [[unlikely]] {
     OOJSReportBadArguments(context, "special", "jsWarning", argc, OOJS_ARGV,
                            std::nullopt, "string");
     return JS_EXCEPTION;
@@ -82,12 +81,13 @@ static JSValue SpecialJSWarning(OOJS_NATIVE_ARGS) {
   OOJSSetWarningOrErrorStackSkip(0);
 
   OOJS_RETURN_VOID;
-
-  OOJS_PROFILE_EXIT
 }
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-static JSValue SpecialMarkConsoleEntryPoint(OOJS_NATIVE_ARGS) {
+static JSValue SpecialMarkConsoleEntryPoint(JSContext* /*context*/,
+                                            JSValueConst /*oojsThis*/,
+                                            int /*argc*/,
+                                            JSValueConst* /*oojsArgv*/) {
   /*	The SpiderMonkey version recorded the calling stack frame (in eval() in
           console.script.evaluate()) with OOJSMarkConsoleEvalLocation(), so that
           OOJSDescribeLocation() could describe locations in console-evaluated

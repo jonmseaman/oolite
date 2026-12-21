@@ -40,17 +40,16 @@ OOJSSystem.m (QuickJS-ng)
 #include <utility>
 #include <vector>
 
+#include "DebugStandards.h"
+#include "Description.h"
 #include "Entity.h"
+#include "EntityFilterPredicate.h"
+#include "EntityHold.h"
 #include "EntityOOJavaScriptExtensions.h"
 #include "EntityPListForeign.h"
+#include "Foundation.h"
+#include "HPVector.h"
 #include "OOConstToJSString.h"
-#include "OODebugStandards.h"
-#include "OODescription.h"
-#include "OOEntityFilterPredicate.h"
-#include "OOEntityHold.h"
-#include "OOFoundation.h"
-#include "OOFunctionAttributes.h"
-#include "OOHPVector.h"
 #include "OOJSEngineNativeWrappers.h"
 #include "OOJSEntity.h"
 #include "OOJSPlayer.h"
@@ -61,21 +60,21 @@ OOJSSystem.m (QuickJS-ng)
 #include "OOJSSystemInfo.h"
 #include "OOJSVector.h"
 #include "OOJavaScriptEngine.h"
-#include "OOPlanetEntity.h"
-#include "OOQuaternion.h"
-#include "OOScanClass.h"
-#include "OOShipGroup.h"
-#include "OOSunEntity.h"  // the sun is C++
-#include "OOSystemDescriptionManager.h"
-#include "OOTypes.h"
-#include "OOVector.h"
+#include "PlanetEntity.h"
+#include "Quaternion.h"
+#include "ScanClass.h"
 #include "ShipEntity.h"
+#include "ShipGroup.h"
 #include "StationEntity.h"  // IWYU pragma: keep: converting StationEntity* to Entity* needs the complete type
+#include "SunEntity.h"      // the sun is C++
+#include "SystemDescriptionManager.h"
+#include "Types.h"
 #include "Universe.h"
+#include "Vector.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOFoundationTypes.h"
+#include "oofnd/objc/FoundationTypes.h"
 static JSClassID sSystemClassID;
 
 // Support functions for entity search methods.
@@ -89,8 +88,8 @@ static std::vector<oo::EntityHold> FindJSVisibleEntities(
 static std::vector<oo::EntityHold> FindShips(EntityFilterPredicate predicate,
                                              void* parameter,
                                              Entity* relativeTo, double range);
-static OOComparisonResult CompareEntitiesByDistance(Entity* a, Entity* b,
-                                                    Entity* relativeTo);
+static oo::ComparisonResult CompareEntitiesByDistance(Entity* a, Entity* b,
+                                                      Entity* relativeTo);
 
 static JSValue SystemAddShipsOrGroup(JSContext* context, int argc,
                                      JSValueConst* argv, bool isGroup);
@@ -175,7 +174,6 @@ enum class SystemProperty : std::int16_t {
   kTechLevel,               // tech level ID, integer, read/write
   kWaypoints,               // dictionary of current player waypoints, read-only
   kWormholes,               // list of active entry wormholes, read-only
-
 };
 
 }  // namespace
@@ -288,8 +286,8 @@ void InitOOJSSystem(JSContext* context, JSValueConst global) {
                 OOJS_COUNT(sSystemStaticMethods));
 
   // Create system object as a property of the global object.
-  JSValue systemObject =
-      JS_NewObjectClass(context, static_cast<int>(sSystemClassID));
+  JSValue systemObject = JS_NewObjectClass(
+      context, static_cast<JSClassID>(static_cast<int>(sSystemClassID)));
   JS_DefinePropertyValueStr(context, global, "system", systemObject,
                             OOJS_PROP_READONLY);
 }
@@ -417,7 +415,7 @@ static JSValue SystemGetProperty(OOJS_GETTER_ARGS) {
     case kInfo:
       return GetJSSystemInfoForSystem(
           context,
-          (player != nullptr ? player->currentGalaxyID() : OOGalaxyID{}),
+          (player != nullptr ? player->currentGalaxyID() : oo::GalaxyID{}),
           (player != nullptr ? player->currentSystemID() : 0));
 
     case kPseudoRandomNumber:
@@ -426,14 +424,16 @@ static JSValue SystemGetProperty(OOJS_GETTER_ARGS) {
           (player != nullptr ? player->systemPseudoRandomFloat() : 0.0));
 
     case kPseudoRandom100:
-      return JS_NewInt32(context, player != nullptr
-                                      ? player->systemPseudoRandom100()
-                                      : unsigned{});
+      return JS_NewInt32(
+          context, player != nullptr
+                       ? static_cast<int32_t>(player->systemPseudoRandom100())
+                       : unsigned{});
 
     case kPseudoRandom256:
-      return JS_NewInt32(context, player != nullptr
-                                      ? player->systemPseudoRandom256()
-                                      : unsigned{});
+      return JS_NewInt32(
+          context, player != nullptr
+                       ? static_cast<int32_t>(player->systemPseudoRandom256())
+                       : unsigned{});
 
     case kBreakPattern:
       return OOJSValueFromBOOL(
@@ -450,8 +450,8 @@ static JSValue SystemGetProperty(OOJS_GETTER_ARGS) {
 
   if (!handled) {
     // Handle cases which do require systemData.
-    if (EXPECT(
-            !(UNIVERSE != nullptr ? UNIVERSE->inInterstellarSpace() : false))) {
+    if (!(UNIVERSE != nullptr ? UNIVERSE->inInterstellarSpace() : false))
+        [[likely]] {
       const oo::PList systemData =
           (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList());
 
@@ -473,38 +473,34 @@ static JSValue SystemGetProperty(OOJS_GETTER_ARGS) {
           break;
 
         case kGovernment:
-          return JS_NewInt32(context,
-                             systemData.get<int>(std::string(KEY_GOVERNMENT)));
+          return JS_NewInt32(context, systemData.get<int>(KEY_GOVERNMENT));
 
         case kGovernmentDescription:
           result =
-              oo::PList(OODisplayStringFromGovernmentID(
-                            systemData.get<int>(std::string(KEY_GOVERNMENT)))
+              oo::PList(oo::DisplayStringFromGovernmentID(
+                            static_cast<oo::GovernmentID>(
+                                systemData.get<int>(KEY_GOVERNMENT)))
                             .value_or(std::string(OO_DESC("not-applicable"))));
           break;
 
         case kEconomy:
-          return JS_NewInt32(context,
-                             systemData.get<int>(std::string(KEY_ECONOMY)));
+          return JS_NewInt32(context, systemData.get<int>(KEY_ECONOMY));
 
         case kEconomyDescription:
-          result =
-              oo::PList(OODisplayStringFromEconomyID(
-                            systemData.get<int>(std::string(KEY_ECONOMY)))
-                            .value_or(std::string(OO_DESC("not-applicable"))));
+          result = oo::PList(
+              oo::DisplayStringFromEconomyID(
+                  static_cast<oo::EconomyID>(systemData.get<int>(KEY_ECONOMY)))
+                  .value_or(std::string(OO_DESC("not-applicable"))));
           break;
 
         case kTechLevel:
-          return JS_NewInt32(context,
-                             systemData.get<int>(std::string(KEY_TECHLEVEL)));
+          return JS_NewInt32(context, systemData.get<int>(KEY_TECHLEVEL));
 
         case kPopulation:
-          return JS_NewInt32(context,
-                             systemData.get<int>(std::string(KEY_POPULATION)));
+          return JS_NewInt32(context, systemData.get<int>(KEY_POPULATION));
 
         case kProductivity:
-          return JS_NewInt32(
-              context, systemData.get<int>(std::string(KEY_PRODUCTIVITY)));
+          return JS_NewInt32(context, systemData.get<int>(KEY_PRODUCTIVITY));
 
         default:
           OOJSReportBadPropertySelector(context, thisObj, magic,
@@ -569,25 +565,26 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = nullptr;
-  OOGalaxyID galaxy;
-  OOSystemID system;
+  oo::GalaxyID galaxy;
+  oo::SystemID system;
   std::optional<std::string> stringValue;
-  oo::PList manifest;  // the running script's manifest identifier, handed on as
-                       // it was read
+  // the running script's manifest identifier, handed on as it was read
+  oo::PList manifest;
   double fValue;
   int32_t iValue;
   int bValue;
 
   player = OOPlayerForScripting();
 
-  galaxy = (player != nullptr ? player->currentGalaxyID() : OOGalaxyID{});
+  galaxy = (player != nullptr ? player->currentGalaxyID() : oo::GalaxyID{});
   system = (player != nullptr ? player->currentSystemID() : 0);
 
   switch (static_cast<SystemProperty>(magic)) {
     using enum SystemProperty;
     case kAmbientLevel:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        if (UNIVERSE != nullptr) UNIVERSE->setAmbientLightLevel(fValue);
+        if (UNIVERSE != nullptr)
+          UNIVERSE->setAmbientLightLevel(static_cast<float>(fValue));
         if (UNIVERSE != nullptr) UNIVERSE->setLighting();
         return JS_UNDEFINED;
       }
@@ -626,7 +623,7 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
         if (UNIVERSE != nullptr)
           UNIVERSE->setSystemDataForGalaxy(
               galaxy, system, std::string(KEY_NAME), oo::PList(*stringValue),
-              manifestID, OOSystemLayer::kOXPDynamic);
+              manifestID, oo::SystemLayer::kOXPDynamic);
         return JS_UNDEFINED;
       }
       break;
@@ -635,9 +632,10 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
       stringValue = OOStringFromJSValue(context, value);
       if (stringValue.has_value()) {
         if (UNIVERSE != nullptr)
-          UNIVERSE->setSystemDataForGalaxy(
-              galaxy, system, std::string(KEY_DESCRIPTION),
-              oo::PList(*stringValue), manifestID, OOSystemLayer::kOXPDynamic);
+          UNIVERSE->setSystemDataForGalaxy(galaxy, system,
+                                           std::string(KEY_DESCRIPTION),
+                                           oo::PList(*stringValue), manifestID,
+                                           oo::SystemLayer::kOXPDynamic);
         return JS_UNDEFINED;
       }
       break;
@@ -646,9 +644,10 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
       stringValue = OOStringFromJSValue(context, value);
       if (stringValue.has_value()) {
         if (UNIVERSE != nullptr)
-          UNIVERSE->setSystemDataForGalaxy(
-              galaxy, system, std::string(KEY_INHABITANTS),
-              oo::PList(*stringValue), manifestID, OOSystemLayer::kOXPDynamic);
+          UNIVERSE->setSystemDataForGalaxy(galaxy, system,
+                                           std::string(KEY_INHABITANTS),
+                                           oo::PList(*stringValue), manifestID,
+                                           oo::SystemLayer::kOXPDynamic);
         return JS_UNDEFINED;
       }
       break;
@@ -661,7 +660,7 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
           UNIVERSE->setSystemDataForGalaxy(
               galaxy, system, std::string(KEY_GOVERNMENT),
               oo::PList::signedInteger(iValue), manifestID,
-              OOSystemLayer::kOXPDynamic);
+              oo::SystemLayer::kOXPDynamic);
         return JS_UNDEFINED;
       }
       break;
@@ -674,7 +673,7 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
           UNIVERSE->setSystemDataForGalaxy(
               galaxy, system, std::string(KEY_ECONOMY),
               oo::PList::signedInteger(iValue), manifestID,
-              OOSystemLayer::kOXPDynamic);
+              oo::SystemLayer::kOXPDynamic);
         return JS_UNDEFINED;
       }
       break;
@@ -687,7 +686,7 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
           UNIVERSE->setSystemDataForGalaxy(
               galaxy, system, std::string(KEY_TECHLEVEL),
               oo::PList::signedInteger(iValue), manifestID,
-              OOSystemLayer::kOXPDynamic);
+              oo::SystemLayer::kOXPDynamic);
         return JS_UNDEFINED;
       }
       break;
@@ -698,7 +697,7 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
           UNIVERSE->setSystemDataForGalaxy(
               galaxy, system, std::string(KEY_POPULATION),
               oo::PList::signedInteger(iValue), manifestID,
-              OOSystemLayer::kOXPDynamic);
+              oo::SystemLayer::kOXPDynamic);
         return JS_UNDEFINED;
       }
       break;
@@ -709,7 +708,7 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
           UNIVERSE->setSystemDataForGalaxy(
               galaxy, system, std::string(KEY_PRODUCTIVITY),
               oo::PList::signedInteger(iValue), manifestID,
-              OOSystemLayer::kOXPDynamic);
+              oo::SystemLayer::kOXPDynamic);
         return JS_UNDEFINED;
       }
       break;
@@ -730,7 +729,8 @@ static JSValue SystemSetProperty(OOJS_SETTER_ARGS) {
 // *** Methods ***
 
 // toString() : String
-static JSValue SystemToString(OOJS_NATIVE_ARGS) {
+static JSValue SystemToString(JSContext* context, JSValueConst /*oojsThis*/,
+                              int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -738,11 +738,11 @@ static JSValue SystemToString(OOJS_NATIVE_ARGS) {
 
   const oo::PList systemData =
       (UNIVERSE != nullptr ? UNIVERSE->currentSystemData() : oo::PList());
-  const oo::PList* systemName =
-      systemData.find(KEY_NAME);  // -objectForKey:; "(null)" for none
+  // -objectForKey:; "(null)" for none
+  const oo::PList* systemName = systemData.find(KEY_NAME);
   systemDesc = std::format(
       "[System {}:{} \"{}\"]",
-      (player != nullptr ? player->currentGalaxyID() : OOGalaxyID{}),
+      (player != nullptr ? player->currentGalaxyID() : oo::GalaxyID{}),
       static_cast<unsigned int>(
           (player != nullptr ? player->currentSystemID() : 0)),
       oo::DescriptionOf(systemName != nullptr ? *systemName : oo::PList()));
@@ -752,59 +752,63 @@ static JSValue SystemToString(OOJS_NATIVE_ARGS) {
 }
 
 // addPlanet(key : String) : Planet
-static JSValue SystemAddPlanet(OOJS_NATIVE_ARGS) {
+static JSValue SystemAddPlanet(JSContext* context, JSValueConst /*oojsThis*/,
+                               int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
   std::optional<std::string> key;
-  OOPlanetEntity* planet = nullptr;
+  oo::PlanetEntity* planet = nullptr;
 
   if (argc > 0) key = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!key.has_value())) {
-    OOJSReportBadArguments(context, "System", "addPlanet", MIN(argc, 1),
+  if (!key.has_value()) [[unlikely]] {
+    OOJSReportBadArguments(context, "System", "addPlanet", std::min(argc, 1),
                            OOJS_ARGV, std::nullopt, "string (planet key)");
     return OOJSNativeFailure(context);
   }
 
   OOJS_BEGIN_FULL_NATIVE(context)
   planet = (player != nullptr ? player->addPlanetEntity(*key)
-                              : static_cast<OOPlanetEntity*>(nullptr));
+                              : static_cast<oo::PlanetEntity*>(nullptr));
   OOJS_END_FULL_NATIVE
 
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, planet));  // the C++ planet's JS value
+  // the C++ planet's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, planet));
 
   OOJS_NATIVE_EXIT
 }
 
 // addMoon(key : String) : Planet
-static JSValue SystemAddMoon(OOJS_NATIVE_ARGS) {
+static JSValue SystemAddMoon(JSContext* context, JSValueConst /*oojsThis*/,
+                             int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
   std::optional<std::string> key;
-  OOPlanetEntity* planet = nullptr;
+  oo::PlanetEntity* planet = nullptr;
 
   if (argc > 0) key = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!key.has_value())) {
-    OOJSReportBadArguments(context, "System", "addMoon", MIN(argc, 1),
+  if (!key.has_value()) [[unlikely]] {
+    OOJSReportBadArguments(context, "System", "addMoon", std::min(argc, 1),
                            OOJS_ARGV, std::nullopt, "string (planet key)");
     return OOJSNativeFailure(context);
   }
 
   OOJS_BEGIN_FULL_NATIVE(context)
   planet = (player != nullptr ? player->addMoonEntity(*key)
-                              : static_cast<OOPlanetEntity*>(nullptr));
+                              : static_cast<oo::PlanetEntity*>(nullptr));
   OOJS_END_FULL_NATIVE
 
-  OOJS_RETURN(
-      OOJSValueFromCxxObject(context, planet));  // the C++ planet's JS value
+  // the C++ planet's JS value
+  OOJS_RETURN(OOJSValueFromCxxObject(context, planet));
 
   OOJS_NATIVE_EXIT
 }
 
 // sendAllShipsAway()
-static JSValue SystemSendAllShipsAway(OOJS_NATIVE_ARGS) {
+static JSValue SystemSendAllShipsAway(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int /*argc*/,
+                                      JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -817,7 +821,10 @@ static JSValue SystemSendAllShipsAway(OOJS_NATIVE_ARGS) {
 
 // countShipsWithPrimaryRole(role : String [, relativeTo : Entity [, range :
 // Number]]) : Number
-static JSValue SystemCountShipsWithPrimaryRole(OOJS_NATIVE_ARGS) {
+static JSValue SystemCountShipsWithPrimaryRole(JSContext* context,
+                                               JSValueConst /*oojsThis*/,
+                                               int argc,
+                                               JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> role;
@@ -826,9 +833,9 @@ static JSValue SystemCountShipsWithPrimaryRole(OOJS_NATIVE_ARGS) {
   unsigned result;
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!role.has_value())) {
+  if (!role.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "System", "countShipsWithPrimaryRole",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (role)");
     return OOJSNativeFailure(context);
   }
@@ -836,8 +843,8 @@ static JSValue SystemCountShipsWithPrimaryRole(OOJS_NATIVE_ARGS) {
   // Get optional arguments
   argc -= 1;
   JSValueConst* argv = OOJS_ARGV + 1;
-  if (EXPECT_NOT(!GetRelativeToAndRange(context, "countShipsWithPrimaryRole",
-                                        &argc, &argv, &relativeTo, &range)))
+  if (!GetRelativeToAndRange(context, "countShipsWithPrimaryRole", &argc, &argv,
+                             &relativeTo, &range)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   OOJS_BEGIN_FULL_NATIVE(context)
@@ -846,14 +853,16 @@ static JSValue SystemCountShipsWithPrimaryRole(OOJS_NATIVE_ARGS) {
                 : 0u);
   OOJS_END_FULL_NATIVE
 
-  OOJS_RETURN_INT(result);
+  OOJS_RETURN_INT(static_cast<int32_t>(result));
 
   OOJS_NATIVE_EXIT
 }
 
 // countShipsWithRole(role : String [, relativeTo : Entity [, range : Number]])
 // : Number
-static JSValue SystemCountShipsWithRole(OOJS_NATIVE_ARGS) {
+static JSValue SystemCountShipsWithRole(JSContext* context,
+                                        JSValueConst /*oojsThis*/, int argc,
+                                        JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> role;
@@ -862,9 +871,9 @@ static JSValue SystemCountShipsWithRole(OOJS_NATIVE_ARGS) {
   unsigned result;
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!role.has_value())) {
+  if (!role.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "System", "countShipsWithRole",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (role)");
     return OOJSNativeFailure(context);
   }
@@ -872,8 +881,8 @@ static JSValue SystemCountShipsWithRole(OOJS_NATIVE_ARGS) {
   // Get optional arguments
   argc -= 1;
   JSValueConst* argv = OOJS_ARGV + 1;
-  if (EXPECT_NOT(!GetRelativeToAndRange(context, "countShipsWithRole", &argc,
-                                        &argv, &relativeTo, &range)))
+  if (!GetRelativeToAndRange(context, "countShipsWithRole", &argc, &argv,
+                             &relativeTo, &range)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   OOJS_BEGIN_FULL_NATIVE(context)
@@ -882,14 +891,16 @@ static JSValue SystemCountShipsWithRole(OOJS_NATIVE_ARGS) {
                 : 0u);
   OOJS_END_FULL_NATIVE
 
-  OOJS_RETURN_INT(result);
+  OOJS_RETURN_INT(static_cast<int32_t>(result));
 
   OOJS_NATIVE_EXIT
 }
 
 // shipsWithPrimaryRole(role : String [, relativeTo : Entity [, range :
 // Number]]) : Array (Entity)
-static JSValue SystemShipsWithPrimaryRole(OOJS_NATIVE_ARGS) {
+static JSValue SystemShipsWithPrimaryRole(JSContext* context,
+                                          JSValueConst /*oojsThis*/, int argc,
+                                          JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> role;
@@ -898,9 +909,9 @@ static JSValue SystemShipsWithPrimaryRole(OOJS_NATIVE_ARGS) {
   std::vector<oo::EntityHold> result;
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!role.has_value())) {
+  if (!role.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "System", "countShipsWithRole",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (role)");
     return OOJSNativeFailure(context);
   }
@@ -908,8 +919,8 @@ static JSValue SystemShipsWithPrimaryRole(OOJS_NATIVE_ARGS) {
   // Get optional arguments
   argc -= 1;
   JSValueConst* argv = OOJS_ARGV + 1;
-  if (EXPECT_NOT(!GetRelativeToAndRange(context, "shipsWithPrimaryRole", &argc,
-                                        &argv, &relativeTo, &range)))
+  if (!GetRelativeToAndRange(context, "shipsWithPrimaryRole", &argc, &argv,
+                             &relativeTo, &range)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   // Search for entities
@@ -924,7 +935,9 @@ static JSValue SystemShipsWithPrimaryRole(OOJS_NATIVE_ARGS) {
 
 // shipsWithRole(role : String [, relativeTo : Entity [, range : Number]]) :
 // Array (Entity)
-static JSValue SystemShipsWithRole(OOJS_NATIVE_ARGS) {
+static JSValue SystemShipsWithRole(JSContext* context,
+                                   JSValueConst /*oojsThis*/, int argc,
+                                   JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> role;
@@ -933,17 +946,18 @@ static JSValue SystemShipsWithRole(OOJS_NATIVE_ARGS) {
   std::vector<oo::EntityHold> result;
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!role.has_value())) {
-    OOJSReportBadArguments(context, "System", "shipsWithRole", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "string (role)");
+  if (!role.has_value()) [[unlikely]] {
+    OOJSReportBadArguments(context, "System", "shipsWithRole",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string (role)");
     return OOJSNativeFailure(context);
   }
 
   // Get optional arguments
   argc -= 1;
   JSValueConst* subargv = OOJS_ARGV + 1;
-  if (EXPECT_NOT(!GetRelativeToAndRange(context, "shipsWithRole", &argc,
-                                        &subargv, &relativeTo, &range)))
+  if (!GetRelativeToAndRange(context, "shipsWithRole", &argc, &subargv,
+                             &relativeTo, &range)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   // Search for entities
@@ -958,18 +972,21 @@ static JSValue SystemShipsWithRole(OOJS_NATIVE_ARGS) {
 
 // countEntitiesWithScanClass(scanClass : String [, relativeTo : Entity [, range
 // : Number]]) : Number
-static JSValue SystemCountEntitiesWithScanClass(OOJS_NATIVE_ARGS) {
+static JSValue SystemCountEntitiesWithScanClass(JSContext* context,
+                                                JSValueConst /*oojsThis*/,
+                                                int argc,
+                                                JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  OOScanClass scanClass = OOScanClass::kNotSet;
+  oo::ScanClass scanClass = oo::ScanClass::kNotSet;
   Entity* relativeTo = nullptr;  // the C++ entity
   double range = -1;
   unsigned result;
 
   if (argc > 0) scanClass = OOScanClassFromJSValue(context, OOJS_ARGV[0]);
-  if (scanClass == OOScanClass::kNotSet) {
+  if (scanClass == oo::ScanClass::kNotSet) {
     OOJSReportBadArguments(context, "System", "countEntitiesWithScanClass",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (scan class)");
     return OOJSNativeFailure(context);
   }
@@ -977,8 +994,8 @@ static JSValue SystemCountEntitiesWithScanClass(OOJS_NATIVE_ARGS) {
   // Get optional arguments
   argc -= 1;
   JSValueConst* argv = OOJS_ARGV + 1;
-  if (EXPECT_NOT(!GetRelativeToAndRange(context, "countEntitiesWithScanClass",
-                                        &argc, &argv, &relativeTo, &range)))
+  if (!GetRelativeToAndRange(context, "countEntitiesWithScanClass", &argc,
+                             &argv, &relativeTo, &range)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   OOJS_BEGIN_FULL_NATIVE(context)
@@ -987,25 +1004,27 @@ static JSValue SystemCountEntitiesWithScanClass(OOJS_NATIVE_ARGS) {
                                 : 0u);
   OOJS_END_FULL_NATIVE
 
-  OOJS_RETURN_INT(result);
+  OOJS_RETURN_INT(static_cast<int32_t>(result));
 
   OOJS_NATIVE_EXIT
 }
 
 // entitiesWithScanClass(scanClass : String [, relativeTo : Entity [, range :
 // Number]]) : Array (Entity)
-static JSValue SystemEntitiesWithScanClass(OOJS_NATIVE_ARGS) {
+static JSValue SystemEntitiesWithScanClass(JSContext* context,
+                                           JSValueConst /*oojsThis*/, int argc,
+                                           JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  OOScanClass scanClass = OOScanClass::kNotSet;
+  oo::ScanClass scanClass = oo::ScanClass::kNotSet;
   Entity* relativeTo = nullptr;  // the C++ entity
   double range = -1;
   std::vector<oo::EntityHold> result;
 
   if (argc > 0) scanClass = OOScanClassFromJSValue(context, OOJS_ARGV[0]);
-  if (scanClass == OOScanClass::kNotSet) {
+  if (scanClass == oo::ScanClass::kNotSet) {
     OOJSReportBadArguments(context, "System", "countEntitiesWithScanClass",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "string (scan class)");
     return OOJSNativeFailure(context);
   }
@@ -1013,8 +1032,8 @@ static JSValue SystemEntitiesWithScanClass(OOJS_NATIVE_ARGS) {
   // Get optional arguments
   argc -= 1;
   JSValueConst* argv = OOJS_ARGV + 1;
-  if (EXPECT_NOT(!GetRelativeToAndRange(context, "entitiesWithScanClass", &argc,
-                                        &argv, &relativeTo, &range)))
+  if (!GetRelativeToAndRange(context, "entitiesWithScanClass", &argc, &argv,
+                             &relativeTo, &range)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   // Search for entities
@@ -1030,7 +1049,9 @@ static JSValue SystemEntitiesWithScanClass(OOJS_NATIVE_ARGS) {
 
 // filteredEntities(this : Object, predicate : Function [, relativeTo : Entity
 // [, range : Number]]) : Array (Entity)
-static JSValue SystemFilteredEntities(OOJS_NATIVE_ARGS) {
+static JSValue SystemFilteredEntities(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int argc,
+                                      JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   JSValue jsThis = JS_UNDEFINED;
@@ -1067,8 +1088,8 @@ static JSValue SystemFilteredEntities(OOJS_NATIVE_ARGS) {
   // Get optional arguments
   argc -= 2;
   JSValueConst* argv = OOJS_ARGV + 2;
-  if (EXPECT_NOT(!GetRelativeToAndRange(context, "filteredEntities", &argc,
-                                        &argv, &relativeTo, &range))) {
+  if (!GetRelativeToAndRange(context, "filteredEntities", &argc, &argv,
+                             &relativeTo, &range)) [[unlikely]] {
     JS_FreeValue(context, jsThis);
     return OOJSNativeFailure(context);
   }
@@ -1088,7 +1109,8 @@ static JSValue SystemFilteredEntities(OOJS_NATIVE_ARGS) {
   JS_FreeValue(context, jsThis);
 
   // The predicate's exception has been reported (as before); stop the script.
-  if (EXPECT_NOT(param.errorFlag)) return OOJSNativeFailure(context);
+  if (param.errorFlag) [[unlikely]]
+    return OOJSNativeFailure(context);
 
   OOJS_RETURN_PLIST(oo::EntityNodesFrom(result));
 
@@ -1096,20 +1118,23 @@ static JSValue SystemFilteredEntities(OOJS_NATIVE_ARGS) {
 }
 
 // locationFromCode(populator_named_region : String)
-static JSValue SystemLocationFromCode(OOJS_NATIVE_ARGS) {
+static JSValue SystemLocationFromCode(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int argc,
+                                      JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> code;
   if (argc > 0) {
     code = OOStringFromJSValue(context, OOJS_ARGV[0]);
   }
-  if (EXPECT_NOT(!code.has_value())) {
+  if (!code.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "System", "locationFromCode", argc,
                            OOJS_ARGV, std::nullopt, "location code");
     return OOJSNativeFailure(context);
   }
-  OOSunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
-  OOPlanetEntity* planet = (UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr);
+  oo::SunEntity* sun = (UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr);
+  oo::PlanetEntity* planet =
+      (UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr);
   HPVector position = kZeroHPVector;
   if (sun == nullptr || planet == nullptr) {
     position = (UNIVERSE != nullptr
@@ -1128,25 +1153,31 @@ static JSValue SystemLocationFromCode(OOJS_NATIVE_ARGS) {
 
 // addShips(role : String, count : Number [, position: Vector [, radius:
 // Number]]) : Array of Ship
-static JSValue SystemAddShips(OOJS_NATIVE_ARGS) {
+static JSValue SystemAddShips(JSContext* context, JSValueConst /*oojsThis*/,
+                              int argc, JSValueConst* oojsArgv) {
   return SystemAddShipsOrGroup(context, argc, OOJS_ARGV, false);
 }
 
 // addGroup(role : String, count : Number [, position: Vector [, radius:
 // Number]]) : ShipGroup
-static JSValue SystemAddGroup(OOJS_NATIVE_ARGS) {
+static JSValue SystemAddGroup(JSContext* context, JSValueConst /*oojsThis*/,
+                              int argc, JSValueConst* oojsArgv) {
   return SystemAddShipsOrGroup(context, argc, OOJS_ARGV, true);
 }
 
 // addShipsToRoute(role : String, count : Number [, position: Number [, route:
 // String]])
-static JSValue SystemAddShipsToRoute(OOJS_NATIVE_ARGS) {
+static JSValue SystemAddShipsToRoute(JSContext* context,
+                                     JSValueConst /*oojsThis*/, int argc,
+                                     JSValueConst* oojsArgv) {
   return SystemAddShipsOrGroupToRoute(context, argc, OOJS_ARGV, false);
 }
 
 // addGroupToRoute(role : String, count : Number,  position: Number[, route:
 // String])
-static JSValue SystemAddGroupToRoute(OOJS_NATIVE_ARGS) {
+static JSValue SystemAddGroupToRoute(JSContext* context,
+                                     JSValueConst /*oojsThis*/, int argc,
+                                     JSValueConst* oojsArgv) {
   return SystemAddShipsOrGroupToRoute(context, argc, OOJS_ARGV, true);
 }
 
@@ -1156,17 +1187,18 @@ static JSValue SystemAddGroupToRoute(OOJS_NATIVE_ARGS) {
 */
 
 // legacy_addShips(role : String, count : Number)
-static JSValue SystemLegacyAddShips(OOJS_NATIVE_ARGS) {
-  OOStandardsDeprecated("system.legacy_addShips() is deprecated");
+static JSValue SystemLegacyAddShips(JSContext* context,
+                                    JSValueConst /*oojsThis*/, int argc,
+                                    JSValueConst* oojsArgv) {
+  oo::StandardsDeprecated("system.legacy_addShips() is deprecated");
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> role;
   int32_t count;
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!role.has_value() ||
-                 !OOJSValueToInt32(context, OOJS_ARGV[1], &count) || argc < 2 ||
-                 count < 1 || 64 < count)) {
+  if (!role.has_value() || !OOJSValueToInt32(context, OOJS_ARGV[1], &count) ||
+      argc < 2 || count < 1 || 64 < count) [[unlikely]] {
     OOJSReportBadArguments(context, "System", "legacy_addShips", argc,
                            OOJS_ARGV, std::nullopt,
                            "role and positive count no greater than 64");
@@ -1185,8 +1217,10 @@ static JSValue SystemLegacyAddShips(OOJS_NATIVE_ARGS) {
 }
 
 // legacy_addSystemShips(role : String, count : Number, location : Number)
-static JSValue SystemLegacyAddSystemShips(OOJS_NATIVE_ARGS) {
-  OOStandardsDeprecated("system.legacy_addSystemShips() is deprecated");
+static JSValue SystemLegacyAddSystemShips(JSContext* context,
+                                          JSValueConst /*oojsThis*/, int argc,
+                                          JSValueConst* oojsArgv) {
+  oo::StandardsDeprecated("system.legacy_addSystemShips() is deprecated");
   OOJS_NATIVE_ENTER(context)
 
   double position;
@@ -1194,10 +1228,9 @@ static JSValue SystemLegacyAddSystemShips(OOJS_NATIVE_ARGS) {
   int32_t count;
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!role.has_value() ||
-                 !OOJSValueToInt32(context, OOJS_ARGV[1], &count) ||
-                 count < 1 || 64 < count || argc < 3 ||
-                 JS_ToFloat64(context, &position, OOJS_ARGV[2]) != 0)) {
+  if (!role.has_value() || !OOJSValueToInt32(context, OOJS_ARGV[1], &count) ||
+      count < 1 || 64 < count || argc < 3 ||
+      JS_ToFloat64(context, &position, OOJS_ARGV[2]) != 0) [[unlikely]] {
     OOJSReportBadArguments(
         context, "System", "legacy_addSystemShips", argc, OOJS_ARGV,
         std::nullopt,
@@ -1218,8 +1251,10 @@ static JSValue SystemLegacyAddSystemShips(OOJS_NATIVE_ARGS) {
 
 // legacy_addShipsAt(role : String, count : Number, coordScheme : String, coords
 // : vectorExpression)
-static JSValue SystemLegacyAddShipsAt(OOJS_NATIVE_ARGS) {
-  OOStandardsDeprecated("system.legacy_addShipsAt() is deprecated");
+static JSValue SystemLegacyAddShipsAt(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int argc,
+                                      JSValueConst* oojsArgv) {
+  oo::StandardsDeprecated("system.legacy_addShipsAt() is deprecated");
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1231,12 +1266,10 @@ static JSValue SystemLegacyAddShipsAt(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
   coordScheme = OOStringFromJSValue(context, OOJS_ARGV[2]);
-  if (EXPECT_NOT(!role.has_value() ||
-                 !OOJSValueToInt32(context, OOJS_ARGV[1], &count) ||
-                 count < 1 || 64 < count || !coordScheme.has_value() ||
-                 argc < 4 ||
-                 !VectorFromArgumentListNoError(
-                     context, argc - 3, OOJS_ARGV + 3, &where, nullptr))) {
+  if (!role.has_value() || !OOJSValueToInt32(context, OOJS_ARGV[1], &count) ||
+      count < 1 || 64 < count || !coordScheme.has_value() || argc < 4 ||
+      !VectorFromArgumentListNoError(context, argc - 3, OOJS_ARGV + 3, &where,
+                                     nullptr)) [[unlikely]] {
     OOJSReportBadArguments(context, "System", "legacy_addShipsAt", argc,
                            OOJS_ARGV, std::nullopt,
                            "role, positive count no greater than 64, "
@@ -1257,8 +1290,11 @@ static JSValue SystemLegacyAddShipsAt(OOJS_NATIVE_ARGS) {
 
 // legacy_addShipsAtPrecisely(role : String, count : Number, coordScheme :
 // String, coords : vectorExpression)
-static JSValue SystemLegacyAddShipsAtPrecisely(OOJS_NATIVE_ARGS) {
-  OOStandardsDeprecated("system.legacy_addShipsAtPrecisely() is deprecated");
+static JSValue SystemLegacyAddShipsAtPrecisely(JSContext* context,
+                                               JSValueConst /*oojsThis*/,
+                                               int argc,
+                                               JSValueConst* oojsArgv) {
+  oo::StandardsDeprecated("system.legacy_addShipsAtPrecisely() is deprecated");
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1270,12 +1306,10 @@ static JSValue SystemLegacyAddShipsAtPrecisely(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
   coordScheme = OOStringFromJSValue(context, OOJS_ARGV[2]);
-  if (EXPECT_NOT(!role.has_value() ||
-                 !OOJSValueToInt32(context, OOJS_ARGV[1], &count) ||
-                 count < 1 || 64 < count || !coordScheme.has_value() ||
-                 argc < 4 ||
-                 !VectorFromArgumentListNoError(
-                     context, argc - 3, OOJS_ARGV + 3, &where, nullptr))) {
+  if (!role.has_value() || !OOJSValueToInt32(context, OOJS_ARGV[1], &count) ||
+      count < 1 || 64 < count || !coordScheme.has_value() || argc < 4 ||
+      !VectorFromArgumentListNoError(context, argc - 3, OOJS_ARGV + 3, &where,
+                                     nullptr)) [[unlikely]] {
     OOJSReportBadArguments(context, "System", "legacy_addShipsAtPrecisely",
                            argc, OOJS_ARGV, std::nullopt,
                            "role, positive count no greater than 64, "
@@ -1296,8 +1330,11 @@ static JSValue SystemLegacyAddShipsAtPrecisely(OOJS_NATIVE_ARGS) {
 
 // legacy_addShipsWithinRadius(role : String, count : Number, coordScheme :
 // String, coords : vectorExpression, radius : Number)
-static JSValue SystemLegacyAddShipsWithinRadius(OOJS_NATIVE_ARGS) {
-  OOStandardsDeprecated("system.legacy_addShipsWithinRadius() is deprecated");
+static JSValue SystemLegacyAddShipsWithinRadius(JSContext* context,
+                                                JSValueConst /*oojsThis*/,
+                                                int argc,
+                                                JSValueConst* oojsArgv) {
+  oo::StandardsDeprecated("system.legacy_addShipsWithinRadius() is deprecated");
   OOJS_NATIVE_ENTER(context)
 
   PlayerEntity* player = OOPlayerForScripting();
@@ -1311,13 +1348,12 @@ static JSValue SystemLegacyAddShipsWithinRadius(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) role = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (argc > 2) coordScheme = OOStringFromJSValue(context, OOJS_ARGV[2]);
-  if (EXPECT_NOT(
-          !role.has_value() ||
-          !OOJSValueToInt32(context, OOJS_ARGV[1], &count) || count < 1 ||
-          64 < count || !coordScheme.has_value() || argc < 5 ||
-          !VectorFromArgumentListNoError(context, argc - 3, OOJS_ARGV + 3,
-                                         &where, &consumed) ||
-          JS_ToFloat64(context, &radius, OOJS_ARGV[3 + consumed]) != 0)) {
+  if (!role.has_value() || !OOJSValueToInt32(context, OOJS_ARGV[1], &count) ||
+      count < 1 || 64 < count || !coordScheme.has_value() || argc < 5 ||
+      !VectorFromArgumentListNoError(context, argc - 3, OOJS_ARGV + 3, &where,
+                                     &consumed) ||
+      JS_ToFloat64(context, &radius, OOJS_ARGV[3 + consumed]) != 0)
+      [[unlikely]] {
     OOJSReportBadArguments(context, "System", "legacy_addShipWithinRadius",
                            argc, OOJS_ARGV, std::nullopt,
                            "role, positive count no greater than 64, "
@@ -1337,8 +1373,10 @@ static JSValue SystemLegacyAddShipsWithinRadius(OOJS_NATIVE_ARGS) {
 }
 
 // legacy_spawnShip(key : string)
-static JSValue SystemLegacySpawnShip(OOJS_NATIVE_ARGS) {
-  OOStandardsDeprecated("system.legacy_spawnShip() is deprecated");
+static JSValue SystemLegacySpawnShip(JSContext* context,
+                                     JSValueConst /*oojsThis*/, int argc,
+                                     JSValueConst* oojsArgv) {
+  oo::StandardsDeprecated("system.legacy_spawnShip() is deprecated");
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -1346,8 +1384,9 @@ static JSValue SystemLegacySpawnShip(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) key = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!key.has_value()) {
-    OOJSReportBadArguments(context, "System", "legacy_spawnShip", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "string (ship key)");
+    OOJSReportBadArguments(context, "System", "legacy_spawnShip",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string (ship key)");
     return OOJSNativeFailure(context);
   }
 
@@ -1363,31 +1402,37 @@ static JSValue SystemLegacySpawnShip(OOJS_NATIVE_ARGS) {
 // *** Static methods ***
 
 // systemNameForID(ID : Number) : String
-static JSValue SystemStaticSystemNameForID(OOJS_NATIVE_ARGS) {
+static JSValue SystemStaticSystemNameForID(JSContext* context,
+                                           JSValueConst /*oojsThis*/, int argc,
+                                           JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   int32_t systemID;
 
   if (argc < 1 || !OOJSValueToInt32(context, OOJS_ARGV[0], &systemID) ||
-      systemID < -1 || kOOMaximumSystemID < systemID)  // -1 interstellar space!
-  {
-    OOJSReportBadArguments(context, "System", "systemNameForID", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "system ID");
+      systemID < -1 || oo::kMaximumSystemID < systemID) {
+    // -1 interstellar space!
+    OOJSReportBadArguments(context, "System", "systemNameForID",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "system ID");
     return OOJSNativeFailure(context);
   }
 
   if (systemID == -1)
     OOJS_RETURN_PLIST(oo::PList(std::string(OO_DESC("interstellar-space"))));
   else
-    OOJS_RETURN_STRING_OR_NULL((UNIVERSE != nullptr
-                                    ? UNIVERSE->getSystemName(systemID)
-                                    : std::optional<std::string>()));
+    OOJS_RETURN_STRING_OR_NULL(
+        (UNIVERSE != nullptr
+             ? UNIVERSE->getSystemName(static_cast<oo::SystemID>(systemID))
+             : std::optional<std::string>()));
 
   OOJS_NATIVE_EXIT
 }
 
 // systemIDForName(name : String) : Number
-static JSValue SystemStaticSystemIDForName(OOJS_NATIVE_ARGS) {
+static JSValue SystemStaticSystemIDForName(JSContext* context,
+                                           JSValueConst /*oojsThis*/, int argc,
+                                           JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> name;
@@ -1395,14 +1440,17 @@ static JSValue SystemStaticSystemIDForName(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) name = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!name.has_value()) {
-    OOJSReportBadArguments(context, "System", "systemIDForName", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "string");
+    OOJSReportBadArguments(context, "System", "systemIDForName",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string");
     return OOJSNativeFailure(context);
   }
 
   OOJS_BEGIN_FULL_NATIVE(context)
 
-  result = (UNIVERSE != nullptr ? UNIVERSE->findSystemFromName(*name) : 0);
+  result = (UNIVERSE != nullptr
+                ? static_cast<unsigned int>(UNIVERSE->findSystemFromName(*name))
+                : 0);
 
   OOJS_END_FULL_NATIVE
 
@@ -1414,7 +1462,9 @@ static JSValue SystemStaticSystemIDForName(OOJS_NATIVE_ARGS) {
 }
 
 // infoForSystem(galaxyID : Number, systemID : Number) : SystemInfo
-static JSValue SystemStaticInfoForSystem(OOJS_NATIVE_ARGS) {
+static JSValue SystemStaticInfoForSystem(JSContext* context,
+                                         JSValueConst /*oojsThis*/, int argc,
+                                         JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   int32_t galaxyID;
@@ -1427,29 +1477,33 @@ static JSValue SystemStaticInfoForSystem(OOJS_NATIVE_ARGS) {
     return OOJSNativeFailure(context);
   }
 
-  if (galaxyID < 0 || galaxyID > kOOMaximumGalaxyID) {
+  if (galaxyID < 0 || galaxyID > oo::kMaximumGalaxyID) {
     OOJSReportBadArguments(
         context, "System", "infoForSystem", 1, OOJS_ARGV, "Invalid galaxy ID",
         std::format("number in the range 0 to {}",
-                    static_cast<unsigned int>(kOOMaximumGalaxyID)));
+                    static_cast<unsigned int>(oo::kMaximumGalaxyID)));
     return OOJSNativeFailure(context);
   }
 
-  if (systemID < kOOMinimumSystemID || systemID > kOOMaximumSystemID) {
+  if (systemID < oo::kMinimumSystemID || systemID > oo::kMaximumSystemID) {
     OOJSReportBadArguments(context, "System", "infoForSystem", 1, OOJS_ARGV + 1,
                            "Invalid system ID",
                            std::format("number in the range {} to {}",
-                                       static_cast<int>(kOOMinimumSystemID),
-                                       static_cast<int>(kOOMaximumSystemID)));
+                                       static_cast<int>(oo::kMinimumSystemID),
+                                       static_cast<int>(oo::kMaximumSystemID)));
     return OOJSNativeFailure(context);
   }
 
-  OOJS_RETURN(GetJSSystemInfoForSystem(context, galaxyID, systemID));
+  OOJS_RETURN(GetJSSystemInfoForSystem(context,
+                                       static_cast<oo::GalaxyID>(galaxyID),
+                                       static_cast<oo::SystemID>(systemID)));
 
   OOJS_NATIVE_EXIT
 }
 
-static JSValue SystemAddVisualEffect(OOJS_NATIVE_ARGS) {
+static JSValue SystemAddVisualEffect(JSContext* context,
+                                     JSValueConst /*oojsThis*/, int argc,
+                                     JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -1459,15 +1513,16 @@ static JSValue SystemAddVisualEffect(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) key = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!key.has_value()) {
-    OOJSReportBadArguments(context, "System", "addVisualEffect", MIN(argc, 1),
-                           &OOJS_ARGV[0], std::nullopt, "string (key)");
+    OOJSReportBadArguments(context, "System", "addVisualEffect",
+                           std::min(argc, 1), &OOJS_ARGV[0], std::nullopt,
+                           "string (key)");
     return OOJSNativeFailure(context);
   }
 
   if (!VectorFromArgumentListNoError(context, argc - 1, OOJS_ARGV + 1, &where,
                                      &consumed)) {
     OOJSReportBadArguments(context, "System", "addVisualEffect",
-                           MIN(argc - 1, 1), &OOJS_ARGV[1], std::nullopt,
+                           std::min(argc - 1, 1), &OOJS_ARGV[1], std::nullopt,
                            "vector");
     return OOJSNativeFailure(context);
   }
@@ -1498,7 +1553,8 @@ static JSValue GetParam(JSContext* context, JSValueConst object,
   return value;
 }
 
-static JSValue SystemSetPopulator(OOJS_NATIVE_ARGS) {
+static JSValue SystemSetPopulator(JSContext* context, JSValueConst /*oojsThis*/,
+                                  int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -1506,14 +1562,14 @@ static JSValue SystemSetPopulator(OOJS_NATIVE_ARGS) {
   JSValue params = JS_UNDEFINED;
 
   if (argc < 1) {
-    OOJSReportBadArguments(context, "System", "setPopulator", MIN(argc, 0),
+    OOJSReportBadArguments(context, "System", "setPopulator", std::min(argc, 0),
                            &OOJS_ARGV[0], std::nullopt,
                            "string (key), object (settings)");
     return OOJSNativeFailure(context);
   }
   key = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!key.has_value()) {
-    OOJSReportBadArguments(context, "System", "setPopulator", MIN(argc, 0),
+    OOJSReportBadArguments(context, "System", "setPopulator", std::min(argc, 0),
                            &OOJS_ARGV[0], std::nullopt, "key, settings");
     return OOJSNativeFailure(context);
   }
@@ -1533,15 +1589,16 @@ static JSValue SystemSetPopulator(OOJS_NATIVE_ARGS) {
       }
     }
     if (!JS_IsObject(params)) {
-      OOJSReportBadArguments(context, "System", "setPopulator", MIN(argc, 1),
-                             OOJS_ARGV, std::nullopt, "key, settings");
+      OOJSReportBadArguments(context, "System", "setPopulator",
+                             std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                             "key, settings");
       return OOJSNativeFailure(context);
     }
     JSValue callback = GetParam(context, params, "callback");
     if (JS_IsUndefined(callback)) {
       JS_FreeValue(context, params);
-      OOJSReportBadArguments(context, "System", "setPopulator", MIN(argc, 1),
-                             OOJS_ARGV, std::nullopt,
+      OOJSReportBadArguments(context, "System", "setPopulator",
+                             std::min(argc, 1), OOJS_ARGV, std::nullopt,
                              "settings must have a 'callback' property.");
       return OOJSNativeFailure(context);
     }
@@ -1555,9 +1612,8 @@ static JSValue SystemSetPopulator(OOJS_NATIVE_ARGS) {
     // (The SpiderMonkey version converted argv[1] directly; params is the same
     // object for any object argument.)
     settings = OOJSPListFromJSObject(context, params);
-    oo::PList::Dict* settingsDict =
-        settings.getIf<oo::PList::Dict>();  // messages to a nil dictionary did
-                                            // nothing
+    // messages to a nil dictionary did nothing
+    oo::PList::Dict* settingsDict = settings.getIf<oo::PList::Dict>();
     if (settingsDict != nullptr)
       (*settingsDict)["callbackObj"] =
           OOJSPopulatorDefinitionToPList(populator);
@@ -1565,7 +1621,9 @@ static JSValue SystemSetPopulator(OOJS_NATIVE_ARGS) {
     JSValue coords = GetParam(context, params, "coordinates");
     if (!JS_IsUndefined(coords)) {
       Vector coordinates = kZeroVector;
-      if (JSValueToVector(context, coords, &coordinates)) {
+      if (const std::optional<Vector> converted =
+              JSValueToVector(context, coords)) {
+        coordinates = *converted;
         // convert vector in NS-storable form (three floats)
         if (settingsDict != nullptr)
           (*settingsDict)["coordinates"] =
@@ -1581,7 +1639,8 @@ static JSValue SystemSetPopulator(OOJS_NATIVE_ARGS) {
 
     // A failed vector conversion is ignored, as before, but QuickJS natives
     // must not return normally with an exception pending.
-    if (EXPECT_NOT(JS_HasException(context))) return JS_EXCEPTION;
+    if (JS_HasException(context)) [[unlikely]]
+      return JS_EXCEPTION;
 
     if (UNIVERSE != nullptr) UNIVERSE->setPopulatorSetting(*key, settings);
   }
@@ -1591,7 +1650,8 @@ static JSValue SystemSetPopulator(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue SystemSetWaypoint(OOJS_NATIVE_ARGS) {
+static JSValue SystemSetWaypoint(JSContext* context, JSValueConst /*oojsThis*/,
+                                 int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> key;
@@ -1600,14 +1660,14 @@ static JSValue SystemSetWaypoint(OOJS_NATIVE_ARGS) {
   Quaternion orientation;
 
   if (argc < 1) {
-    OOJSReportBadArguments(context, "System", "setWaypoint", MIN(argc, 0),
+    OOJSReportBadArguments(context, "System", "setWaypoint", std::min(argc, 0),
                            &OOJS_ARGV[0], std::nullopt,
                            "key, position, orientation, definition");
     return OOJSNativeFailure(context);
   }
   key = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!key.has_value()) {
-    OOJSReportBadArguments(context, "System", "setWaypoint", MIN(argc, 0),
+    OOJSReportBadArguments(context, "System", "setWaypoint", std::min(argc, 0),
                            &OOJS_ARGV[0], std::nullopt,
                            "key, position, orientation, definition");
     return OOJSNativeFailure(context);
@@ -1617,31 +1677,36 @@ static JSValue SystemSetWaypoint(OOJS_NATIVE_ARGS) {
     if (UNIVERSE != nullptr) UNIVERSE->defineWaypoint(oo::PList(), *key);
   } else {
     // adding
-    if (!JSValueToHPVector(context, OOJS_ARGV[1], &position)) {
-      OOJSReportBadArguments(context, "System", "setWaypoint", MIN(argc, 2),
-                             OOJS_ARGV, std::nullopt,
+    const std::optional<HPVector> gotPosition =
+        JSValueToHPVector(context, OOJS_ARGV[1]);
+    if (!gotPosition.has_value()) {
+      OOJSReportBadArguments(context, "System", "setWaypoint",
+                             std::min(argc, 2), OOJS_ARGV, std::nullopt,
                              "key, position, orientation, definition");
       return OOJSNativeFailure(context);
     }
-    if (!JSValueToQuaternion(context, OOJS_ARGV[2], &orientation)) {
-      OOJSReportBadArguments(context, "System", "setWaypoint", MIN(argc, 3),
-                             OOJS_ARGV, std::nullopt,
+    position = *gotPosition;
+    const std::optional<Quaternion> gotOrientation =
+        JSValueToQuaternion(context, OOJS_ARGV[2]);
+    if (!gotOrientation.has_value()) {
+      OOJSReportBadArguments(context, "System", "setWaypoint",
+                             std::min(argc, 3), OOJS_ARGV, std::nullopt,
                              "key, position, orientation, definition");
       return OOJSNativeFailure(context);
     }
+    orientation = *gotOrientation;
     if (!JS_IsObject(OOJS_ARGV[3]) || JS_IsNull(OOJS_ARGV[3])) {
-      OOJSReportBadArguments(context, "System", "setWaypoint", MIN(argc, 4),
-                             OOJS_ARGV, std::nullopt,
+      OOJSReportBadArguments(context, "System", "setWaypoint",
+                             std::min(argc, 4), OOJS_ARGV, std::nullopt,
                              "key, position, orientation, definition");
       return OOJSNativeFailure(context);
     }
 
-    settings = OOJSPListFromJSObject(
-        context, OOJS_ARGV[3]);  // a copy, as -mutableCopy was
-    if (oo::PList::Dict* settingsDict =
-            settings.getIf<oo::PList::Dict>())  // messages to a nil copy did
-                                                // nothing
-    {
+    // a copy, as -mutableCopy was
+    settings = OOJSPListFromJSObject(context, OOJS_ARGV[3]);
+    if (oo::PList::Dict* settingsDict = settings.getIf<oo::PList::Dict>()) {
+      // messages to a nil copy did
+      // nothing
       (*settingsDict)["position"] = oo::PList(oo::PList::Array{
           oo::PList(position.x), oo::PList(position.y), oo::PList(position.z)});
       (*settingsDict)["orientation"] = oo::PList(
@@ -1675,14 +1740,14 @@ static JSValue SystemAddShipsOrGroup(JSContext* context, int argc,
 
   if (argc > 0) role = OOStringFromJSValue(context, argv[0]);
   if (!role.has_value()) {
-    OOJSReportBadArguments(context, "System", func, MIN(argc, 1), &argv[0],
+    OOJSReportBadArguments(context, "System", func, std::min(argc, 1), &argv[0],
                            std::nullopt, "string (role)");
     return JS_EXCEPTION;
   }
   if (argc < 2 || !OOJSValueToInt32(context, argv[1], &count) || count < 1 ||
       64 < count) {
-    OOJSReportBadArguments(context, "System", func, MIN(argc - 1, 1), &argv[1],
-                           std::nullopt,
+    OOJSReportBadArguments(context, "System", func, std::min(argc - 1, 1),
+                           &argv[1], std::nullopt,
                            "number (positive count no greater than 64)");
     return JS_EXCEPTION;
   }
@@ -1694,16 +1759,16 @@ static JSValue SystemAddShipsOrGroup(JSContext* context, int argc,
   } else {
     if (!VectorFromArgumentListNoError(context, argc - 2, argv + 2, &where,
                                        &consumed)) {
-      OOJSReportBadArguments(context, "System", func, MIN(argc - 2, 1),
+      OOJSReportBadArguments(context, "System", func, std::min(argc - 2, 1),
                              &argv[2], std::nullopt, "vector");
       return JS_EXCEPTION;
     }
 
     if (argc > 2 + consumed) {
       if (JS_ToFloat64(context, &radius, argv[2 + consumed]) < 0) {
-        OOJSReportBadArguments(context, "System", func,
-                               MIN(argc - 2 - consumed, 1), &argv[2 + consumed],
-                               std::nullopt, "number (radius)");
+        OOJSReportBadArguments(
+            context, "System", func, std::min(argc - 2 - consumed, 1),
+            &argv[2 + consumed], std::nullopt, "number (radius)");
         return JS_EXCEPTION;
       }
     }
@@ -1713,20 +1778,21 @@ static JSValue SystemAddShipsOrGroup(JSContext* context, int argc,
   // Note: the use of witchspace-in effects (as in legacy_addShips) depends on
   // proximity to the witchpoint.
   const std::vector<oo::EntityHold> added =
-      (UNIVERSE != nullptr
-           ? UNIVERSE->addShipsAt(where, *role, count, radius, isGroup)
-           : std::vector<oo::EntityHold>());
+      (UNIVERSE != nullptr ? UNIVERSE->addShipsAt(
+                                 where, *role, static_cast<unsigned int>(count),
+                                 static_cast<GLfloat>(radius), isGroup)
+                           : std::vector<oo::EntityHold>());
   if (!added.empty())
-    result =
-        oo::EntityNodesFrom(added);  // null where no ship was added, as before
+    // null where no ship was added, as before
+    result = oo::EntityNodesFrom(added);
 
   if (isGroup) {
-    const std::vector<Entity*> ships =
-        oo::EntitiesIn(result);  // borrowed: result holds them
+    // borrowed: result holds them
+    const std::vector<Entity*> ships = oo::EntitiesIn(result);
     ShipEntity* first = (ships.size() > 0 ? oo::ToShip(ships[0]) : nullptr);
     if (ships.size() > 0)
       result =
-          OOShipGroupObjectNode(first != nullptr ? first->group() : nullptr);
+          oo::ShipGroupObjectNode(first != nullptr ? first->group() : nullptr);
     else
       result = oo::PList();
   }
@@ -1742,28 +1808,28 @@ static JSValue SystemAddShipsOrGroupToRoute(JSContext* context, int argc,
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> role;
-  std::optional<std::string> route =
-      "st";  // default route witchpoint -> station. ("st" itself is not
-             // selectable by script)
+  // default route witchpoint -> station. ("st" itself is not selectable by
+  // script)
+  std::optional<std::string> route = "st";
   static const std::set<std::string> validRoutes = {"wp", "pw", "ws",
                                                     "sw", "sp", "ps"};
   int32_t count = 0;
-  double where = static_cast<double>(
-      oo::kNotFound);  // a negative value means random positioning!
+  // a negative value means random positioning!
+  double where = static_cast<double>(oo::kNotFound);
   oo::PList result;
 
   std::string func = isGroup ? "addGroup" : "addShips";
 
   if (argc > 0) role = OOStringFromJSValue(context, argv[0]);
   if (!role.has_value()) {
-    OOJSReportBadArguments(context, "System", func, MIN(argc, 1), &argv[0],
+    OOJSReportBadArguments(context, "System", func, std::min(argc, 1), &argv[0],
                            std::nullopt, "string (role)");
     return JS_EXCEPTION;
   }
   if (argc < 2 || !OOJSValueToInt32(context, argv[1], &count) || count < 1 ||
       64 < count) {
-    OOJSReportBadArguments(context, "System", func, MIN(argc - 1, 1), &argv[1],
-                           std::nullopt,
+    OOJSReportBadArguments(context, "System", func, std::min(argc - 1, 1),
+                           &argv[1], std::nullopt,
                            "number (positive count no greater than 64)");
     return JS_EXCEPTION;
   }
@@ -1771,7 +1837,7 @@ static JSValue SystemAddShipsOrGroupToRoute(JSContext* context, int argc,
   if (argc > 2) {
     if (JS_ToFloat64(context, &where, argv[2]) != 0 || !isfinite(where) ||
         where < 0.0f || where > 1.0f) {
-      OOJSReportBadArguments(context, "System", func, MIN(argc - 2, 1),
+      OOJSReportBadArguments(context, "System", func, std::min(argc - 2, 1),
                              &argv[2], std::nullopt,
                              "number (position along route)");
       return JS_EXCEPTION;
@@ -1782,7 +1848,7 @@ static JSValue SystemAddShipsOrGroupToRoute(JSContext* context, int argc,
       if (route.has_value()) route = oo::str::lowercase(*route);
 
       if (!route.has_value() || validRoutes.count(*route) == 0) {
-        OOJSReportBadArguments(context, "System", func, MIN(argc - 3, 1),
+        OOJSReportBadArguments(context, "System", func, std::min(argc - 3, 1),
                                &argv[3], std::nullopt,
                                "string (route specifier)");
         return JS_EXCEPTION;
@@ -1795,19 +1861,21 @@ static JSValue SystemAddShipsOrGroupToRoute(JSContext* context, int argc,
   // proximity to the witchpoint.
   const std::vector<oo::EntityHold> added =
       (UNIVERSE != nullptr
-           ? UNIVERSE->addShipsToRoute(*route, *role, count, where, isGroup)
+           ? UNIVERSE->addShipsToRoute(*route, *role,
+                                       static_cast<unsigned int>(count), where,
+                                       isGroup)
            : std::vector<oo::EntityHold>());
   if (!added.empty())
-    result =
-        oo::EntityNodesFrom(added);  // null where no ship was added, as before
+    // null where no ship was added, as before
+    result = oo::EntityNodesFrom(added);
 
   if (isGroup) {
-    const std::vector<Entity*> ships =
-        oo::EntitiesIn(result);  // borrowed: result holds them
+    // borrowed: result holds them
+    const std::vector<Entity*> ships = oo::EntitiesIn(result);
     ShipEntity* first = (ships.size() > 0 ? oo::ToShip(ships[0]) : nullptr);
     if (ships.size() > 0)
       result =
-          OOShipGroupObjectNode(first != nullptr ? first->group() : nullptr);
+          oo::ShipGroupObjectNode(first != nullptr ? first->group() : nullptr);
     else
       result = oo::PList();
   }
@@ -1822,7 +1890,7 @@ static bool GetRelativeToAndRange(JSContext* context,
                                   const std::string& methodName, int* ioArgc,
                                   JSValueConst** ioArgv, Entity** outRelativeTo,
                                   double* outRange) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   // No NULL arguments accepted.
   assert(ioArgc && ioArgv && outRelativeTo && outRange);
@@ -1830,8 +1898,8 @@ static bool GetRelativeToAndRange(JSContext* context,
   // Get optional argument relativeTo : Entity
   if (*ioArgc != 0) {
     Entity* relativeTo = nullptr;  // the C++ entity
-    if (EXPECT_NOT(JS_IsNull(**ioArgv) ||
-                   !JSValueToEntity(context, **ioArgv, &relativeTo))) {
+    if (JS_IsNull(**ioArgv) || !JSValueToEntity(context, **ioArgv, &relativeTo))
+        [[unlikely]] {
       OOJSReportBadArguments(context, "System", methodName, 1, *ioArgv,
                              std::nullopt, "entity");
       return false;
@@ -1843,7 +1911,7 @@ static bool GetRelativeToAndRange(JSContext* context,
 
   // Get optional argument range : Number
   if (*ioArgc != 0) {
-    if (EXPECT_NOT(JS_ToFloat64(context, outRange, **ioArgv) != 0)) {
+    if (JS_ToFloat64(context, outRange, **ioArgv) != 0) [[unlikely]] {
       OOJSReportBadArguments(context, "System", methodName, 1, *ioArgv,
                              std::nullopt, "number");
       return false;
@@ -1853,14 +1921,12 @@ static bool GetRelativeToAndRange(JSContext* context,
   }
 
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 static std::vector<oo::EntityHold> FindJSVisibleEntities(
     EntityFilterPredicate predicate, void* parameter, Entity* relativeTo,
     double range) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   std::vector<oo::EntityHold> result;
   BinaryOperationPredicateParameter param = {
@@ -1877,44 +1943,38 @@ static std::vector<oo::EntityHold> FindJSVisibleEntities(
         result.begin(), result.end(),
         [relativeTo](const oo::EntityHold& a, const oo::EntityHold& b) {
           return CompareEntitiesByDistance(a.get(), b.get(), relativeTo) ==
-                 OOComparisonResult::kAscending;
+                 oo::ComparisonResult::kAscending;
         });
   }
   return result;  // empty for no matches, as the empty array was
-
-  OOJS_PROFILE_EXIT
 }
 
 static std::vector<oo::EntityHold> FindShips(EntityFilterPredicate predicate,
                                              void* parameter,
                                              Entity* relativeTo, double range) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   BinaryOperationPredicateParameter param = {IsShipPredicate, nullptr,
                                              predicate, parameter};
   return FindJSVisibleEntities(ANDPredicate, &param, relativeTo, range);
-
-  OOJS_PROFILE_EXIT
 }
 
-static OOComparisonResult CompareEntitiesByDistance(Entity* a, Entity* b,
-                                                    Entity* relativeTo) {
-  OOJS_PROFILE_ENTER
+static oo::ComparisonResult CompareEntitiesByDistance(Entity* a, Entity* b,
+                                                      Entity* relativeTo) {
+  OOJS_PROFILE_SCOPE();
 
   Entity *ea = a,  // the C++ entities
       *eb = b;
   Entity* r = relativeTo;  // the C++ entity
   float d1, d2;
 
-  d1 = HPdistance2(ea->position, r->position);
-  d2 = HPdistance2(eb->position, r->position);
+  d1 = static_cast<float>(HPdistance2(ea->position, r->position));
+  d2 = static_cast<float>(HPdistance2(eb->position, r->position));
 
   if (d1 < d2)
-    return OOComparisonResult::kAscending;
+    return oo::ComparisonResult::kAscending;
   else if (d1 > d2)
-    return OOComparisonResult::kDescending;
+    return oo::ComparisonResult::kDescending;
   else
-    return OOComparisonResult::kSame;
-
-  OOJS_PROFILE_EXIT
+    return oo::ComparisonResult::kSame;
 }

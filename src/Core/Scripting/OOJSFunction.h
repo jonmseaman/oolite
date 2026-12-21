@@ -29,25 +29,12 @@ MA 02110-1301, USA.
 
 #include <quickjs.h>
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
-#include "OOFoundation.h"
+#include "Foundation.h"
 #include "oofnd/Object.hpp"
 
 class OOJSFunction : public oo::Object {
@@ -59,8 +46,9 @@ class OOJSFunction : public oo::Object {
                                                         JSContext* context);
   static std::shared_ptr<OOJSFunction> initWithName(
       const std::optional<std::string>& name,
-      JSValueConst scope,  // Ignored; QuickJS compiles functions in the global
-                           // scope. Pass JS_UNDEFINED.
+      // Ignored; QuickJS compiles functions in the global scope. Pass
+      // JS_UNDEFINED.
+      JSValueConst scope,
       const std::optional<std::string>& code,  // Function body.
       std::size_t argCount, const char** argNames,
       const std::optional<std::string>& fileName, std::size_t lineNumber,

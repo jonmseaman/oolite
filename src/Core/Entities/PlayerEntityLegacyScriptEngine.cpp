@@ -29,6 +29,7 @@ MA 02110-1301, USA.
 #include <cstdint>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,107 +37,117 @@ MA 02110-1301, USA.
 #include <vector>
 
 #include "AI.h"
+#include "CallByName.h"
+#include "Color.h"
+#include "Description.h"
+#include "EntityFilterPredicate.h"
+#include "EquipmentType.h"
 #include "GuiDisplayGen.h"
 #include "HeadUpDisplay.h"
+#include "LoggingExtended.h"
+#include "MusicController.h"
 #include "MyOpenGLView.h"
-#include "OOCallByName.h"
-#include "OOColor.h"
-#include "OODescription.h"
-#include "OOEntityFilterPredicate.h"
-#include "OOEquipmentType.h"
 #include "OOJavaScriptEngine.h"
 #include "OOLegacyScriptWhitelist.h"
-#include "OOLoggingExtended.h"
-#include "OOMusicController.h"
-#include "OOPlanetEntity.h"
 #include "OOScript.h"
-#include "OOStringExpander.h"
-#include "OOStringParsing.h"
-#include "OOSunEntity.h"
-#include "OOSystemDescriptionManager.h"
+#include "PlanetEntity.h"
 #include "ResourceManager.h"
 #include "ShipEntityAI.h"
 #include "StationEntity.h"
+#include "StringExpander.h"
+#include "StringParsing.h"
+#include "SunEntity.h"
+#include "SystemDescriptionManager.h"
 #include "Universe.h"
 #include "oofnd/AutoreleaseScope.hpp"
+#include "oofnd/Exception.hpp"
 #include "oofnd/Log.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/PListWriting.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOException.h"
 
-constexpr std::string_view kOOLogScriptAddShipsFailed =
-    "script.addShips.failed";
-constexpr std::string_view kOOLogScriptMissionDescNoText =
+namespace oo {
+
+constexpr std::string_view kLogScriptAddShipsFailed = "script.addShips.failed";
+constexpr std::string_view kLogScriptMissionDescNoText =
     "script.missionDescription.noMissionText";
-constexpr std::string_view kOOLogScriptMissionDescNoKey =
+constexpr std::string_view kLogScriptMissionDescNoKey =
     "script.missionDescription.noMissionKey";
 
-constexpr std::string_view kOOLogDebugOnMetaClass = "$scriptDebugOn";
+constexpr std::string_view kLogDebugOnMetaClass = "$scriptDebugOn";
+
+}  // namespace oo
+
 constexpr std::string_view kOOLogDebugMessage = "script.debug.message";
-constexpr std::string_view kOOLogDebugOnOff = "script.debug.onOff";
-constexpr std::string_view kOOLogDebugAddPlanet = "script.debug.addPlanet";
-constexpr std::string_view kOOLogDebugReplaceVariablesInString =
+
+namespace oo {
+
+constexpr std::string_view kLogDebugOnOff = "script.debug.onOff";
+constexpr std::string_view kLogDebugAddPlanet = "script.debug.addPlanet";
+constexpr std::string_view kLogDebugReplaceVariablesInString =
     "script.debug.replaceVariablesInString";
-constexpr std::string_view kOOLogDebugProcessSceneStringAddScene =
+constexpr std::string_view kLogDebugProcessSceneStringAddScene =
     "script.debug.processSceneString.addScene";
-constexpr std::string_view kOOLogDebugProcessSceneStringAddModel =
+constexpr std::string_view kLogDebugProcessSceneStringAddModel =
     "script.debug.processSceneString.addModel";
-constexpr std::string_view kOOLogDebugProcessSceneStringAddMiniPlanet =
+constexpr std::string_view kLogDebugProcessSceneStringAddMiniPlanet =
     "script.debug.processSceneString.addMiniPlanet";
 
-constexpr std::string_view kOOLogNoteRemoveAllCargo =
+constexpr std::string_view kLogNoteRemoveAllCargo =
     "script.debug.note.removeAllCargo";
-constexpr std::string_view kOOLogNoteUseSpecialCargo =
+constexpr std::string_view kLogNoteUseSpecialCargo =
     "script.debug.note.useSpecialCargo";
-constexpr std::string_view kOOLogNoteAddShips = "script.debug.note.addShips";
-constexpr std::string_view kOOLogNoteSet = "script.debug.note.set";
-constexpr std::string_view kOOLogNoteShowShipModel =
+constexpr std::string_view kLogNoteAddShips = "script.debug.note.addShips";
+constexpr std::string_view kLogNoteSet = "script.debug.note.set";
+constexpr std::string_view kLogNoteShowShipModel =
     "script.debug.note.showShipModel";
-constexpr std::string_view kOOLogNoteFuelLeak = "script.debug.note.setFuelLeak";
-constexpr std::string_view kOOLogNoteAddPlanet = "script.debug.note.addPlanet";
-constexpr std::string_view kOOLogNoteProcessSceneString =
+constexpr std::string_view kLogNoteFuelLeak = "script.debug.note.setFuelLeak";
+constexpr std::string_view kLogNoteAddPlanet = "script.debug.note.addPlanet";
+constexpr std::string_view kLogNoteProcessSceneString =
     "script.debug.note.processSceneString";
 
-constexpr std::string_view kOOLogSyntaxSetPlanetInfo =
+constexpr std::string_view kLogSyntaxSetPlanetInfo =
     "script.debug.syntax.setPlanetInfo";
-constexpr std::string_view kOOLogSyntaxAwardCargo =
+constexpr std::string_view kLogSyntaxAwardCargo =
     "script.debug.syntax.awardCargo";
-constexpr std::string_view kOOLogSyntaxAwardEquipment =
+constexpr std::string_view kLogSyntaxAwardEquipment =
     "script.debug.syntax.awardEquipment";
-constexpr std::string_view kOOLogSyntaxRemoveEquipment =
+constexpr std::string_view kLogSyntaxRemoveEquipment =
     "script.debug.syntax.removeEquipment";
-constexpr std::string_view kOOLogSyntaxMessageShipAIs =
+constexpr std::string_view kLogSyntaxMessageShipAIs =
     "script.debug.syntax.messageShipAIs";
-constexpr std::string_view kOOLogSyntaxAddShips =
-    "script.debug.syntax.addShips";
-constexpr std::string_view kOOLogSyntaxSet = "script.debug.syntax.set";
-constexpr std::string_view kOOLogSyntaxReset = "script.debug.syntax.reset";
-constexpr std::string_view kOOLogSyntaxIncrement =
+constexpr std::string_view kLogSyntaxAddShips = "script.debug.syntax.addShips";
+constexpr std::string_view kLogSyntaxSet = "script.debug.syntax.set";
+constexpr std::string_view kLogSyntaxReset = "script.debug.syntax.reset";
+constexpr std::string_view kLogSyntaxIncrement =
     "script.debug.syntax.increment";
-constexpr std::string_view kOOLogSyntaxDecrement =
+constexpr std::string_view kLogSyntaxDecrement =
     "script.debug.syntax.decrement";
-constexpr std::string_view kOOLogSyntaxAdd = "script.debug.syntax.add";
-constexpr std::string_view kOOLogSyntaxSubtract =
-    "script.debug.syntax.subtract";
+constexpr std::string_view kLogSyntaxAdd = "script.debug.syntax.add";
+constexpr std::string_view kLogSyntaxSubtract = "script.debug.syntax.subtract";
 
-constexpr std::string_view kOOLogRemoveAllCargoNotDocked =
+constexpr std::string_view kLogRemoveAllCargoNotDocked =
     "script.error.removeAllCargo.notDocked";
 
-#define ACTIONS_TEMP_PREFIX "__oolite_actions_temp"
+}  // namespace oo
+
+constexpr std::string_view kActionsTempPrefix = "__oolite_actions_temp";
+
 namespace {
-constexpr const char* kActionTempPrefix = ACTIONS_TEMP_PREFIX;
+constexpr std::string_view kActionTempPrefix = kActionsTempPrefix;
 }  // namespace
 
 namespace {
 std::optional<std::string>
-    sMissionStringValue;  // the variable a mission/local condition reads
-                          // (nullopt: unset)
+    // the variable a mission/local condition reads (nullopt: unset)
+    sMissionStringValue;
 }  // namespace
+
 namespace {
 std::optional<std::string>
     sCurrentMissionKey;  // nullopt: no current mission (was nil)
 }  // namespace
+
 static ShipEntity* scriptTarget = nullptr;
 
 namespace {
@@ -342,9 +353,9 @@ void PerformActionStatment(const oo::PList& statement, Entity* target) {
         (cxxPlayer != nullptr)
             ? cxxPlayer->localVariablesForMission(sCurrentMissionKey)
             : oo::PList();
-    const std::optional<std::string> expanded = OOExpandDescriptionString(
-        OOStringExpanderDefaultRandomSeed(), *argumentString, oo::PList(),
-        locals, std::nullopt, OOExpandOptions::kNone);
+    const std::optional<std::string> expanded = oo::ExpandDescriptionString(
+        oo::StringExpanderDefaultRandomSeed(), *argumentString, oo::PList(),
+        locals, std::nullopt, oo::ExpandOptions::kNone);
     if (expanded.has_value())
       oo::CallEntityByName(cxxTarget, selectorString, *expanded);
     else
@@ -356,8 +367,8 @@ void PerformActionStatment(const oo::PList& statement, Entity* target) {
 }
 
 bool TestScriptConditions(const oo::PList& conditions) {
-  PlayerEntity* player = PLAYER;  // no player: every condition failed, as a
-                                  // message to nil answered
+  // no player: every condition failed, as a message to nil answered
+  PlayerEntity* player = PLAYER;
 
   if (const oo::PList::Array* conditionArray =
           conditions.getIf<oo::PList::Array>()) {
@@ -379,14 +390,14 @@ void PlayerEntity::setScriptTargetToSelf() { setScriptTarget(this); }
 
 ::ShipEntity* PlayerEntity::scriptTarget() { return ::scriptTarget; }
 
-OOINLINE OOEntityStatus RecursiveRemapStatus(OOEntityStatus status) {
+inline oo::EntityStatus RecursiveRemapStatus(oo::EntityStatus status) {
   // Some player stutuses should only be seen once per "event".
   // This remaps them to something innocuous in case of recursion.
-  if (status == OOEntityStatus::kDocking ||
-      status == OOEntityStatus::kLaunching ||
-      status == OOEntityStatus::kEnteringWitchspace ||
-      status == OOEntityStatus::kExitingWitchspace) {
-    return OOEntityStatus::kInFlight;
+  if (status == oo::EntityStatus::kDocking ||
+      status == oo::EntityStatus::kLaunching ||
+      status == oo::EntityStatus::kEnteringWitchspace ||
+      status == oo::EntityStatus::kExitingWitchspace) {
+    return oo::EntityStatus::kInFlight;
   } else {
     return status;
   }
@@ -415,7 +426,7 @@ PlayerEntity::getWorldScriptsRequiringTickle() {
 
 void PlayerEntity::checkScript() {
   bool wasRunningScript = sRunningScript;
-  OOEntityStatus status, restoreStatus;
+  oo::EntityStatus status, restoreStatus;
 
   const std::vector<std::pair<std::string, std::shared_ptr<OOScript>>>
       tickleScripts = getWorldScriptsRequiringTickle();
@@ -464,7 +475,7 @@ void PlayerEntity::checkScript() {
   } catch (...) {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
-    OO_LOG(kOOLogException, "***** Exception running world scripts: {} : {}",
+    OO_LOG(oo::kLogException, "***** Exception running world scripts: {} : {}",
            exception->name(), exception->reason());
   }
 
@@ -479,8 +490,8 @@ void PlayerEntity::runScriptActions(
   std::optional<std::string> oldMissionKey;
 
   {
-    oo::AutoreleaseScope pool;  // FIXME: does this actually make sense in the
-                                // context of non-missions?
+    // FIXME: does this actually make sense in the context of non-missions?
+    oo::AutoreleaseScope pool;
     oldMissionKey = sCurrentMissionKey;
     sCurrentMissionKey = contextName;
 
@@ -556,65 +567,65 @@ bool PlayerEntity::scriptTestCondition(const oo::PList& scriptCondition) {
           perform extensive validity checks.
   */
 
-  OOOperationType opType;
+  oo::OperationType opType;
   std::string selectorString;
   std::string selector;  // the query's name (called on the player's C++ part)
-  OOComparisonType comparator;
+  oo::ComparisonType comparator;
   std::optional<std::string> lhsString;
   std::string expandedRHS;
   double lhsValue, rhsValue;
   bool lhsFlag, rhsFlag;
 
-  opType = static_cast<OOOperationType>(scriptCondition.at<unsigned int>(0));
-  if (opType == OOOperationType::kFalse) return false;
+  opType = static_cast<oo::OperationType>(scriptCondition.at<unsigned int>(0));
+  if (opType == oo::OperationType::kFalse) return false;
 
   selectorString = scriptCondition.at<std::string>(2);
   comparator =
-      static_cast<OOComparisonType>(scriptCondition.at<unsigned int>(3));
+      static_cast<oo::ComparisonType>(scriptCondition.at<unsigned int>(3));
   const oo::PList& operandArray = ElementAt(scriptCondition, 4);
 
   // Transform mission/local var ops into string ops.
-  if (opType == OOOperationType::kMissionVar) {
+  if (opType == oo::OperationType::kMissionVar) {
     sMissionStringValue =
         ConditionString(missionVariableForKey(selectorString));
     selector = "mission_string";
-    opType = OOOperationType::kString;
-  } else if (opType == OOOperationType::kLocalVar) {
+    opType = oo::OperationType::kString;
+  } else if (opType == oo::OperationType::kLocalVar) {
     const oo::PList locals = localVariablesForMission(sCurrentMissionKey);
     const oo::PList* local = locals.find(selectorString);
     sMissionStringValue =
         ConditionString(local != nullptr ? *local : oo::PList());
     selector = "mission_string";
-    opType = OOOperationType::kString;
+    opType = oo::OperationType::kString;
   } else {
     selector = selectorString;
   }
 
   expandedRHS = expandScriptRightHandSide(operandArray).value_or(std::string());
 
-  if (opType == OOOperationType::kString) {
+  if (opType == oo::OperationType::kString) {
     // The query is called by name and answers a PList.
     lhsString = ConditionString(oo::CallEntityByName(this, selector));
 
 #define DOUBLEVAL(x) ((x).has_value() ? oo::str::doubleValue(*(x)) : 0.0)
 
     switch (comparator) {
-      case OOComparisonType::kUndefined:
+      case oo::ComparisonType::kUndefined:
         return !lhsString.has_value();
 
-      case OOComparisonType::kEqual:
+      case oo::ComparisonType::kEqual:
         return lhsString.has_value() && *lhsString == expandedRHS;
 
-      case OOComparisonType::kNotEqual:
+      case oo::ComparisonType::kNotEqual:
         return !(lhsString.has_value() && *lhsString == expandedRHS);
 
-      case OOComparisonType::kLessThan:
+      case oo::ComparisonType::kLessThan:
         return DOUBLEVAL(lhsString) < oo::str::doubleValue(expandedRHS);
 
-      case OOComparisonType::kGreaterThan:
+      case oo::ComparisonType::kGreaterThan:
         return DOUBLEVAL(lhsString) > oo::str::doubleValue(expandedRHS);
 
-      case OOComparisonType::kOneOf: {
+      case oo::ComparisonType::kOneOf: {
         if (!lhsString.has_value()) return false;  // nil matched nothing
         const std::string trimmedLHS = TrimWhitespace(*lhsString);
 
@@ -626,10 +637,10 @@ bool PlayerEntity::scriptTestCondition(const oo::PList& scriptCondition) {
       }
         return false;
     }
-  } else if (opType == OOOperationType::kNumber) {
+  } else if (opType == oo::OperationType::kNumber) {
     lhsValue = QueryDoubleValue(oo::CallEntityByName(this, selector));
 
-    if (comparator == OOComparisonType::kOneOf) {
+    if (comparator == oo::ComparisonType::kOneOf) {
       for (const std::string& rhsItem : oo::str::split(expandedRHS, ",")) {
         rhsValue = oo::str::doubleValue(rhsItem);
 
@@ -643,52 +654,52 @@ bool PlayerEntity::scriptTestCondition(const oo::PList& scriptCondition) {
       rhsValue = oo::str::doubleValue(expandedRHS);
 
       switch (comparator) {
-        case OOComparisonType::kEqual:
+        case oo::ComparisonType::kEqual:
           return lhsValue == rhsValue;
 
-        case OOComparisonType::kNotEqual:
+        case oo::ComparisonType::kNotEqual:
           return lhsValue != rhsValue;
 
-        case OOComparisonType::kLessThan:
+        case oo::ComparisonType::kLessThan:
           return lhsValue < rhsValue;
 
-        case OOComparisonType::kGreaterThan:
+        case oo::ComparisonType::kGreaterThan:
           return lhsValue > rhsValue;
 
-        case OOComparisonType::kUndefined:
-        case OOComparisonType::kOneOf:
+        case oo::ComparisonType::kUndefined:
+        case oo::ComparisonType::kOneOf:
           // "Can't happen" - undefined should have been caught by the
           // sanitizer, oneof is handled above.
           OO_LOG("script.error.unexpectedOperator",
                  "***** SCRIPT ERROR: in {}, operator {} is not valid for "
                  "numbers, evaluating to false.",
                  CurrentScriptDescription(),
-                 OOComparisonTypeToString(comparator));
+                 oo::ComparisonTypeToString(comparator));
           return false;
       }
     }
-  } else if (opType == OOOperationType::kBool) {
+  } else if (opType == oo::OperationType::kBool) {
     lhsFlag = ConditionString(oo::CallEntityByName(this, selector)) ==
               std::optional<std::string>("YES");
     rhsFlag = expandedRHS == "YES";
 
     switch (comparator) {
-      case OOComparisonType::kEqual:
+      case oo::ComparisonType::kEqual:
         return lhsFlag == rhsFlag;
 
-      case OOComparisonType::kNotEqual:
+      case oo::ComparisonType::kNotEqual:
         return lhsFlag != rhsFlag;
 
-      case OOComparisonType::kLessThan:
-      case OOComparisonType::kGreaterThan:
-      case OOComparisonType::kUndefined:
-      case OOComparisonType::kOneOf:
+      case oo::ComparisonType::kLessThan:
+      case oo::ComparisonType::kGreaterThan:
+      case oo::ComparisonType::kUndefined:
+      case oo::ComparisonType::kOneOf:
         // "Can't happen" - should have been caught by the sanitizer.
         OO_LOG("script.error.unexpectedOperator",
                "***** SCRIPT ERROR: in {}, operator {} is not valid for "
                "booleans, evaluating to false.",
                CurrentScriptDescription(),
-               OOComparisonTypeToString(comparator));
+               oo::ComparisonTypeToString(comparator));
         return false;
     }
   }
@@ -903,7 +914,7 @@ std::optional<std::string> PlayerEntity::replaceVariablesInString(
     }
   }
 
-  OO_LOG(kOOLogDebugReplaceVariablesInString,
+  OO_LOG(oo::kLogDebugReplaceVariablesInString,
          "EXPANSION: \"{}\" becomes \"{}\"", args, resultString);
 
   return resultString;
@@ -911,9 +922,8 @@ std::optional<std::string> PlayerEntity::replaceVariablesInString(
 
 /*-----------------------------------------------------*/
 
-void PlayerEntity::setMissionDescription(
-    const std::string& textKey)  // called by name
-{
+void PlayerEntity::setMissionDescription(const std::string& textKey) {
+  // called by name
   setMissionDescription(textKey, sCurrentMissionKey);
 }
 
@@ -923,7 +933,7 @@ void PlayerEntity::setMissionDescription(
 
   if (!text.has_value()) {
     OO_LOG_ERR(
-        kOOLogScriptMissionDescNoText,
+        oo::kLogScriptMissionDescNoText,
         "in {}, no mission text set for key '{}' [UNIVERSE missiontext] "
         "is:\n{} ",
         CurrentScriptDescription(), textKey,
@@ -940,7 +950,7 @@ void PlayerEntity::setMissionDescription(
 void PlayerEntity::setMissionInstructions(
     const std::string& text, const std::optional<std::string>& key) {
   if (!key.has_value()) {
-    OO_LOG_ERR(kOOLogScriptMissionDescNoKey, "in {}, mission key not set",
+    OO_LOG_ERR(oo::kLogScriptMissionDescNoKey, "in {}, mission key not set",
                CurrentScriptDescription());
     return;
   }
@@ -954,7 +964,7 @@ void PlayerEntity::setMissionInstructions(
 void PlayerEntity::setMissionInstructionsList(
     const oo::PList& list, const std::optional<std::string>& key) {
   if (!key.has_value()) {
-    OO_LOG_ERR(kOOLogScriptMissionDescNoKey, "in {}, mission key not set",
+    OO_LOG_ERR(oo::kLogScriptMissionDescNoKey, "in {}, mission key not set",
                CurrentScriptDescription());
     return;
   }
@@ -975,7 +985,7 @@ void PlayerEntity::setMissionInstructionsList(
 
 void PlayerEntity::clearMissionDescription() {
   if (!sCurrentMissionKey.has_value()) {
-    OO_LOG_ERR(kOOLogScriptMissionDescNoKey, "in {}, mission key not set",
+    OO_LOG_ERR(oo::kLogScriptMissionDescNoKey, "in {}, mission key not set",
                CurrentScriptDescription());
     return;
   }
@@ -983,9 +993,8 @@ void PlayerEntity::clearMissionDescription() {
   clearMissionDescriptionForMission(*sCurrentMissionKey);
 }
 
-void PlayerEntity::clearMissionDescriptionForMission(
-    const std::string& key)  // called by name
-{
+void PlayerEntity::clearMissionDescriptionForMission(const std::string& key) {
+  // called by name
   setMissionVariable(oo::PList(),
                      key);  // (removing an absent key does nothing)
 }
@@ -995,141 +1004,140 @@ oo::PList PlayerEntity::mission_string() {
   return StringOrNull(sMissionStringValue);
 }
 
-oo::PList PlayerEntity::status_string()  // called by name
-{
-  return oo::PList(OOStringFromEntityStatus(status()));
+oo::PList PlayerEntity::status_string() {
+  // called by name
+  return oo::PList(oo::StringFromEntityStatus(status()));
 }
 
-oo::PList PlayerEntity::gui_screen_string()  // called by name
-{
-  return oo::PList(OOStringFromGUIScreenID(gui_screen));
+oo::PList PlayerEntity::gui_screen_string() {
+  // called by name
+  return oo::PList(oo::StringFromGUIScreenID(gui_screen));
 }
 
-oo::PList PlayerEntity::getGalaxy_number()  // called by name
-{
+oo::PList PlayerEntity::getGalaxy_number() {
+  // called by name
   return oo::PList::signedInteger(currentGalaxyID());
 }
 
-oo::PList PlayerEntity::planet_number()  // called by name
-{
+oo::PList PlayerEntity::planet_number() {
+  // called by name
   return oo::PList::signedInteger(currentSystemID());
 }
 
-oo::PList PlayerEntity::score_number()  // called by name
-{
+oo::PList PlayerEntity::score_number() {
+  // called by name
   return oo::PList::unsignedInteger(score());
 }
 
-oo::PList PlayerEntity::credits_number()  // called by name
-{
+oo::PList PlayerEntity::credits_number() {
+  // called by name
   return oo::PList(creditBalance());
 }
 
-oo::PList PlayerEntity::scriptTimer_number()  // called by name
-{
+oo::PList PlayerEntity::scriptTimer_number() {
+  // called by name
   return oo::PList(static_cast<double>(scriptTimer()));
 }
 
 static int shipsFound;
-oo::PList PlayerEntity::shipsFound_number()  // called by name
-{
+
+oo::PList PlayerEntity::shipsFound_number() {
+  // called by name
   return oo::PList::signedInteger(shipsFound);
 }
 
-oo::PList PlayerEntity::commanderLegalStatus_number()  // called by name
-{
+oo::PList PlayerEntity::commanderLegalStatus_number() {
+  // called by name
   return oo::PList::signedInteger(getLegalStatus());
 }
 
-void PlayerEntity::setLegalStatus(
-    const std::string& valueString)  // called by name
-{
+void PlayerEntity::setLegalStatus(const std::string& valueString) {
+  // called by name
   legalStatusValue = oo::str::intValue(valueString);
 }
 
-oo::PList PlayerEntity::commanderLegalStatus_string()  // called by name
-{
-  return StringOrNull(OODisplayStringFromLegalStatus(legalStatusValue));
+oo::PList PlayerEntity::commanderLegalStatus_string() {
+  // called by name
+  return StringOrNull(oo::DisplayStringFromLegalStatus(legalStatusValue));
 }
 
-oo::PList PlayerEntity::d100_number()  // called by name
-{
+oo::PList PlayerEntity::d100_number() {
+  // called by name
   int d100 = ranrot_rand() % 100;
   return oo::PList::signedInteger(d100);
 }
 
-oo::PList PlayerEntity::pseudoFixedD100_number()  // called by name
-{
+oo::PList PlayerEntity::pseudoFixedD100_number() {
+  // called by name
   return oo::PList::signedInteger(systemPseudoRandom100());
 }
 
-oo::PList PlayerEntity::d256_number()  // called by name
-{
+oo::PList PlayerEntity::d256_number() {
+  // called by name
   int d256 = ranrot_rand() % 256;
   return oo::PList::signedInteger(d256);
 }
 
-oo::PList PlayerEntity::pseudoFixedD256_number()  // called by name
-{
+oo::PList PlayerEntity::pseudoFixedD256_number() {
+  // called by name
   return oo::PList::signedInteger(systemPseudoRandom256());
 }
 
-oo::PList PlayerEntity::clock_number()  // called by name; returns the game time
-                                        // in seconds
-{
+oo::PList PlayerEntity::clock_number() {
+  // called by name; returns the game time
+  // in seconds
   return oo::PList(ship_clock);
 }
 
-oo::PList PlayerEntity::clock_secs_number()  // called by name; returns the game
-                                             // time in seconds
-{
-  return oo::PList::unsignedInteger(
-      static_cast<unsigned long long>(ship_clock));
+oo::PList PlayerEntity::clock_secs_number() {
+  // called by name; returns the game
+  // time in seconds
+  return oo::PList::unsignedInteger(static_cast<std::uint64_t>(ship_clock));
 }
 
-oo::PList PlayerEntity::clock_mins_number()  // called by name; returns the game
-                                             // time in minutes
-{
+oo::PList PlayerEntity::clock_mins_number() {
+  // called by name; returns the game
+  // time in minutes
   return oo::PList::unsignedInteger(
-      static_cast<unsigned long long>(ship_clock / 60.0));
+      static_cast<std::uint64_t>(ship_clock / 60.0));
 }
 
-oo::PList PlayerEntity::clock_hours_number()  // called by name; returns the
-                                              // game time in hours
-{
+oo::PList PlayerEntity::clock_hours_number() {
+  // called by name; returns the
+  // game time in hours
   return oo::PList::unsignedInteger(
-      static_cast<unsigned long long>(ship_clock / 3600.0));
+      static_cast<std::uint64_t>(ship_clock / 3600.0));
 }
 
-oo::PList PlayerEntity::clock_days_number()  // called by name; returns the game
-                                             // time in days
-{
+oo::PList PlayerEntity::clock_days_number() {
+  // called by name; returns the game
+  // time in days
   return oo::PList::unsignedInteger(
-      static_cast<unsigned long long>(ship_clock / 86400.0));
+      static_cast<std::uint64_t>(ship_clock / 86400.0));
 }
 
-oo::PList PlayerEntity::fuelLevel_number()  // called by name; returns the fuel
-                                            // level in LY
-{
+oo::PList PlayerEntity::fuelLevel_number() {
+  // called by name; returns the fuel
+  // level in LY
   return oo::PList::singleReal(static_cast<float>(floor(0.1 * fuel)));
 }
 
-oo::PList PlayerEntity::dockedAtMainStation_bool()  // called by name
-{
+oo::PList PlayerEntity::dockedAtMainStation_bool() {
+  // called by name
   if (dockedAtMainStation())
     return oo::PList("YES");
   else
     return oo::PList("NO");
 }
 
-oo::PList PlayerEntity::foundEquipment_bool()  // called by name
-{
+oo::PList PlayerEntity::foundEquipment_bool() {
+  // called by name
   return oo::PList((found_equipment) ? "YES" : "NO");
 }
 
-oo::PList PlayerEntity::sunWillGoNova_bool()  // called by name; returns whether
-                                              // the sun is going to go nova
-{
+oo::PList PlayerEntity::sunWillGoNova_bool() {
+  // called by name; returns whether
+  // the sun is going to go nova
   return oo::PList(
       (((UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr) != nullptr
             ? UNIVERSE->sun()->willGoNova()
@@ -1138,9 +1146,9 @@ oo::PList PlayerEntity::sunWillGoNova_bool()  // called by name; returns whether
           : "NO");
 }
 
-oo::PList PlayerEntity::sunGoneNova_bool()  // called by name; returns whether
-                                            // the sun has gone nova
-{
+oo::PList PlayerEntity::sunGoneNova_bool() {
+  // called by name; returns whether
+  // the sun has gone nova
   return oo::PList(
       (((UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr) != nullptr
             ? UNIVERSE->sun()->goneNova()
@@ -1149,20 +1157,19 @@ oo::PList PlayerEntity::sunGoneNova_bool()  // called by name; returns whether
           : "NO");
 }
 
-oo::PList
-PlayerEntity::missionChoice_string()  // called by name; returns nil or the key
-                                      // for the chosen option
-{
+oo::PList PlayerEntity::missionChoice_string() {
+  // called by name; returns nil or the key
+  // for the chosen option
   return StringOrNull(missionChoice);
 }
 
-oo::PList PlayerEntity::missionKeyPress_string()  // called by name
-{
+oo::PList PlayerEntity::missionKeyPress_string() {
+  // called by name
   return StringOrNull(missionKeyPress);
 }
 
-oo::PList PlayerEntity::dockedTechLevel_number()  // called by name
-{
+oo::PList PlayerEntity::dockedTechLevel_number() {
+  // called by name
   ::StationEntity* dockedStation = this->dockedStation();
   if (!dockedStation) {
     return systemTechLevel_number();
@@ -1171,75 +1178,76 @@ oo::PList PlayerEntity::dockedTechLevel_number()  // called by name
       (dockedStation != nullptr ? dockedStation->getEquivalentTechLevel() : 0));
 }
 
-oo::PList
-PlayerEntity::dockedStationName_string()  // called by name; returns 'NONE' if
-                                          // the player isn't docked, [station
-                                          // name] if it is, 'UNKNOWN' otherwise
-                                          // (?)
-{
-  if (status() != OOEntityStatus::kDocked) return oo::PList("NONE");
+oo::PList PlayerEntity::dockedStationName_string() {
+  // called by name; returns 'NONE' if
+  // the player isn't docked, [station
+  // name] if it is, 'UNKNOWN' otherwise
+  // (?)
+  if (status() != oo::EntityStatus::kDocked) return oo::PList("NONE");
 
   return oo::PList(dockedStationName().value_or("UNKNOWN"));
 }
 
-oo::PList PlayerEntity::systemGovernment_string()  // called by name
-{
-  int government = IntValueOf(
-      systemGovernment_number());  // 0 .. 7 (0 anarchic .. 7 most stable)
-  return oo::PList(
-      OODisplayStringFromGovernmentID(government).value_or("UNKNOWN"));
+oo::PList PlayerEntity::systemGovernment_string() {
+  // called by name
+  // 0 .. 7 (0 anarchic .. 7 most stable)
+  int government = IntValueOf(systemGovernment_number());
+  return oo::PList(oo::DisplayStringFromGovernmentID(
+                       static_cast<oo::GovernmentID>(government))
+                       .value_or("UNKNOWN"));
 }
 
-oo::PList PlayerEntity::systemGovernment_number()  // called by name
-{
+oo::PList PlayerEntity::systemGovernment_number() {
+  // called by name
   return CurrentSystemDataValue(KEY_GOVERNMENT);
 }
 
-oo::PList PlayerEntity::systemEconomy_string()  // called by name
-{
-  int economy =
-      IntValueOf(systemEconomy_number());  // 0 .. 7 (0 rich industrial .. 7
-                                           // poor agricultural)
-  return oo::PList(OODisplayStringFromEconomyID(economy).value_or("UNKNOWN"));
+oo::PList PlayerEntity::systemEconomy_string() {
+  // called by name
+  // 0 .. 7 (0 rich industrial .. 7 poor agricultural)
+  int economy = IntValueOf(systemEconomy_number());
+  return oo::PList(
+      oo::DisplayStringFromEconomyID(static_cast<oo::EconomyID>(economy))
+          .value_or("UNKNOWN"));
 }
 
-oo::PList PlayerEntity::systemEconomy_number()  // called by name
-{
+oo::PList PlayerEntity::systemEconomy_number() {
+  // called by name
   return CurrentSystemDataValue(KEY_ECONOMY);
 }
 
-oo::PList PlayerEntity::systemTechLevel_number()  // called by name
-{
+oo::PList PlayerEntity::systemTechLevel_number() {
+  // called by name
   return CurrentSystemDataValue(KEY_TECHLEVEL);
 }
 
-oo::PList PlayerEntity::systemPopulation_number()  // called by name
-{
+oo::PList PlayerEntity::systemPopulation_number() {
+  // called by name
   return CurrentSystemDataValue(KEY_POPULATION);
 }
 
-oo::PList PlayerEntity::systemProductivity_number()  // called by name
-{
+oo::PList PlayerEntity::systemProductivity_number() {
+  // called by name
   return CurrentSystemDataValue(KEY_PRODUCTIVITY);
 }
 
-oo::PList PlayerEntity::commanderName_string()  // called by name
-{
+oo::PList PlayerEntity::commanderName_string() {
+  // called by name
   return StringOrNull(commanderName());
 }
 
-oo::PList PlayerEntity::commanderRank_string()  // called by name
-{
-  return StringOrNull(OODisplayRatingStringFromKillCount(score()));
+oo::PList PlayerEntity::commanderRank_string() {
+  // called by name
+  return StringOrNull(oo::DisplayRatingStringFromKillCount(score()));
 }
 
-oo::PList PlayerEntity::commanderShip_string()  // called by name
-{
+oo::PList PlayerEntity::commanderShip_string() {
+  // called by name
   return StringOrNull(getName());
 }
 
-oo::PList PlayerEntity::commanderShipDisplayName_string()  // called by name
-{
+oo::PList PlayerEntity::commanderShipDisplayName_string() {
+  // called by name
   return StringOrNull(getDisplayName());
 }
 
@@ -1247,21 +1255,13 @@ oo::PList PlayerEntity::commanderShipDisplayName_string()  // called by name
 
 std::optional<std::string> PlayerEntity::expandMessage(
     const std::string& valueString) {
-  Random_Seed very_random_seed;
-  very_random_seed.a = rand() & 255;
-  very_random_seed.b = rand() & 255;
-  very_random_seed.c = rand() & 255;
-  very_random_seed.d = rand() & 255;
-  very_random_seed.e = rand() & 255;
-  very_random_seed.f = rand() & 255;
-  seed_RNG_only_for_planet_description(very_random_seed);
+  seed_RNG_only_for_planet_description(oo::RandomDescriptionSeed());
   return replaceVariablesInString(
       OOExpand(valueString).value_or(std::string()));
 }
 
-void PlayerEntity::commsMessage(
-    const std::string& valueString)  // called by name; shared selector
-{
+void PlayerEntity::commsMessage(const std::string& valueString) {
+  // called by name; shared selector
   if (UNIVERSE != nullptr)
     UNIVERSE->addCommsMessage(expandMessage(valueString), 4.5);
 }
@@ -1270,27 +1270,23 @@ void PlayerEntity::commsMessage(
 // This method does the same as -commsMessage, (which in fact calls), the
 // difference being that scripts can use this method to have unpiloted ship
 // entities sending comms messages.
-void PlayerEntity::commsMessageByUnpiloted(
-    const std::string& valueString)  // called by name; shared selector
-{
+void PlayerEntity::commsMessageByUnpiloted(const std::string& valueString) {
+  // called by name; shared selector
   commsMessage(valueString);
 }
 
-void PlayerEntity::consoleMessage3s(
-    const std::string& valueString)  // called by name
-{
+void PlayerEntity::consoleMessage3s(const std::string& valueString) {
+  // called by name
   if (UNIVERSE != nullptr) UNIVERSE->addMessage(expandMessage(valueString), 3);
 }
 
-void PlayerEntity::consoleMessage6s(
-    const std::string& valueString)  // called by name
-{
+void PlayerEntity::consoleMessage6s(const std::string& valueString) {
+  // called by name
   if (UNIVERSE != nullptr) UNIVERSE->addMessage(expandMessage(valueString), 6);
 }
 
-void PlayerEntity::awardCredits(
-    const std::string& valueString)  // called by name
-{
+void PlayerEntity::awardCredits(const std::string& valueString) {
+  // called by name
   if (::scriptTarget != this) return;
 
   /*	We can't use -longLongValue here for Mac OS X 10.4 compatibility, but
@@ -1299,24 +1295,22 @@ void PlayerEntity::awardCredits(
   */
   int64_t award = oo::str::intValue(valueString);
   award *= 10;
-  if (award < 0 && credits < static_cast<OOCreditsQuantity>(-award))
+  if (award < 0 && credits < static_cast<oo::CreditsQuantity>(-award))
     credits = 0;
   else
-    credits += award;
+    credits += static_cast<oo::CreditsQuantity>(award);
 }
 
-void PlayerEntity::awardShipKills(
-    const std::string& valueString)  // called by name
-{
+void PlayerEntity::awardShipKills(const std::string& valueString) {
+  // called by name
   if (::scriptTarget != this) return;
 
   int value = oo::str::intValue(valueString);
-  if (0 < value) ship_kills += value;
+  if (0 < value) ship_kills += static_cast<unsigned int>(value);
 }
 
-void PlayerEntity::awardEquipment(
-    const std::string& equipString)  // called by name; eg. EQ_NAVAL_ENERGY_UNIT
-{
+void PlayerEntity::awardEquipment(const std::string& equipString) {
+  // called by name; eg. EQ_NAVAL_ENERGY_UNIT
   if (::scriptTarget != this) return;
 
   const std::string& equipKey = equipString;
@@ -1324,23 +1318,22 @@ void PlayerEntity::awardEquipment(
     setFuel(fuelCapacity());
   }
 
-  ::OOEquipmentType* eqType =
-      OOEquipmentType::equipmentTypeWithIdentifier(equipKey).get();
+  ::oo::EquipmentType* eqType =
+      oo::EquipmentType::equipmentTypeWithIdentifier(equipKey).get();
 
   if ((eqType != nullptr ? eqType->isMissileOrMine() : false)) {
     mountMissileWithRole(equipKey);
   } else if (oo::str::hasPrefix(equipKey, "EQ_WEAPON") &&
              !oo::str::hasSuffix(equipKey, "_DAMAGED")) {
-    OO_LOG(kOOLogSyntaxAwardEquipment,
+    OO_LOG(oo::kLogSyntaxAwardEquipment,
            "***** SCRIPT ERROR: in {}, CANNOT award undamaged weapon:'{}'. "
            "Damaged weapons can be awarded instead.",
            CurrentScriptDescription(), equipKey);
-  }
-  // (the "_DAMAGED" suffix is ASCII, so its bytes are its characters)
-  else if (oo::str::hasSuffix(equipKey, "_DAMAGED") &&
-           hasEquipmentItem(
-               oo::PList(equipKey.substr(0, equipKey.size() - 8)))) {
-    OO_LOG(kOOLogSyntaxAwardEquipment,
+  } else if (oo::str::hasSuffix(equipKey, "_DAMAGED") &&
+             hasEquipmentItem(
+                 oo::PList(equipKey.substr(0, equipKey.size() - 8)))) {
+    // (the "_DAMAGED" suffix is ASCII, so its bytes are its characters)
+    OO_LOG(oo::kLogSyntaxAwardEquipment,
            "***** SCRIPT ERROR: in {}, CANNOT award damaged equipment:'{}'. "
            "Undamaged version already equipped.",
            CurrentScriptDescription(), equipKey);
@@ -1350,9 +1343,8 @@ void PlayerEntity::awardEquipment(
   }
 }
 
-void PlayerEntity::removeEquipment(
-    const std::string& equipString)  // called by name; eg. EQ_NAVAL_ENERGY_UNIT
-{
+void PlayerEntity::removeEquipment(const std::string& equipString) {
+  // called by name; eg. EQ_NAVAL_ENERGY_UNIT
   if (::scriptTarget != this) return;
 
   const std::string& equipKey = equipString;
@@ -1364,7 +1356,7 @@ void PlayerEntity::removeEquipment(
   if (equipKey == "EQ_CARGO_BAY" && hasEquipmentItem(oo::PList(equipKey)) &&
       (extraCargo() > availableCargoSpace())) {
     OO_LOG(
-        kOOLogSyntaxRemoveEquipment,
+        oo::kLogSyntaxRemoveEquipment,
         "***** SCRIPT ERROR: in {}, CANNOT remove cargo bay. Too much cargo.",
         CurrentScriptDescription());
     return;
@@ -1375,15 +1367,13 @@ void PlayerEntity::removeEquipment(
   }
 }
 
-void PlayerEntity::setPlanetinfo(
-    const std::string&
-        key_valueString)  // called by name; uses key=value format
-{
+void PlayerEntity::setPlanetinfo(const std::string& key_valueString) {
+  // called by name; uses key=value format
   const std::string& argument = key_valueString;
   const std::vector<std::string> tokens = oo::str::split(argument, "=");
 
   if (tokens.size() != 2) {
-    OO_LOG(kOOLogSyntaxSetPlanetInfo,
+    OO_LOG(oo::kLogSyntaxSetPlanetInfo,
            "***** SCRIPT ERROR: in {}, CANNOT setPlanetinfo: '{}' (bad "
            "parameter count)",
            CurrentScriptDescription(), argument);
@@ -1401,16 +1391,14 @@ void PlayerEntity::setPlanetinfo(
                                std::string());
 }
 
-void PlayerEntity::setSpecificPlanetInfo(
-    const std::string&
-        key_valueString)  // called by name; uses galaxy#=planet#=key=value
-{
+void PlayerEntity::setSpecificPlanetInfo(const std::string& key_valueString) {
+  // called by name; uses galaxy#=planet#=key=value
   const std::string& argument = key_valueString;
   const std::vector<std::string> tokens = oo::str::split(argument, "=");
   int gnum, pnum;
 
   if (tokens.size() != 4) {
-    OO_LOG(kOOLogSyntaxSetPlanetInfo,
+    OO_LOG(oo::kLogSyntaxSetPlanetInfo,
            "***** SCRIPT ERROR: in {}, CANNOT setSpecificPlanetInfo: '{}' (bad "
            "parameter count)",
            CurrentScriptDescription(), argument);
@@ -1424,23 +1412,23 @@ void PlayerEntity::setSpecificPlanetInfo(
   const std::string valueString = TrimWhitespace(tokens[3]);
 
   if (UNIVERSE != nullptr)
-    UNIVERSE->setSystemDataForGalaxy(gnum, pnum, keyString,
+    UNIVERSE->setSystemDataForGalaxy(static_cast<oo::GalaxyID>(gnum),
+                                     static_cast<oo::SystemID>(pnum), keyString,
                                      oo::PList(valueString), std::string(),
-                                     OOSystemLayer::kOXPDynamic);
+                                     oo::SystemLayer::kOXPDynamic);
 }
 
-void PlayerEntity::awardCargo(
-    const std::string& amount_typeString)  // called by name
-{
+void PlayerEntity::awardCargo(const std::string& amount_typeString) {
+  // called by name
   if (::scriptTarget != this) return;
 
   const std::string& argument = amount_typeString;
   const std::vector<std::string> tokens = oo::str::tokens(argument);
-  OOCargoQuantityDelta amount;
-  OOMassUnit unit;
+  oo::CargoQuantityDelta amount;
+  oo::MassUnit unit;
 
   if (tokens.size() != 2) {
-    OO_LOG(kOOLogSyntaxAwardCargo,
+    OO_LOG(oo::kLogSyntaxAwardCargo,
            "***** SCRIPT ERROR: in {}, CANNOT awardCargo: '{}' ({})",
            CurrentScriptDescription(), argument, "bad parameter count");
     return;
@@ -1451,7 +1439,7 @@ void PlayerEntity::awardCargo(
   if (!((UNIVERSE != nullptr ? UNIVERSE->getCommodities() : nullptr) != nullptr
             ? UNIVERSE->getCommodities()->goodDefined(type)
             : false)) {
-    OO_LOG(kOOLogSyntaxAwardCargo,
+    OO_LOG(oo::kLogSyntaxAwardCargo,
            "***** SCRIPT ERROR: in {}, CANNOT awardCargo: '{}' ({})",
            CurrentScriptDescription(), argument, "unknown type");
     return;
@@ -1459,7 +1447,7 @@ void PlayerEntity::awardCargo(
 
   amount = tokenArray.at<int>(0);
   if (amount < 0) {
-    OO_LOG(kOOLogSyntaxAwardCargo,
+    OO_LOG(oo::kLogSyntaxAwardCargo,
            "***** SCRIPT ERROR: in {}, CANNOT awardCargo: '{}' ({})",
            CurrentScriptDescription(), argument, "negative quantity");
     return;
@@ -1467,16 +1455,16 @@ void PlayerEntity::awardCargo(
 
   unit =
       (shipCommodityData != nullptr ? shipCommodityData->massUnitForGood(type)
-                                    : OOMassUnit::kTons);
-  if (specialCargo && unit == OOMassUnit::kTons) {
-    OO_LOG(kOOLogSyntaxAwardCargo,
+                                    : oo::MassUnit::kTons);
+  if (specialCargo && unit == oo::MassUnit::kTons) {
+    OO_LOG(oo::kLogSyntaxAwardCargo,
            "***** SCRIPT ERROR: in {}, CANNOT awardCargo: '{}' ({})",
            CurrentScriptDescription(), argument,
            "cargo hold full with special cargo");
     return;
   }
 
-  awardCommodityType(type, amount);
+  awardCommodityType(type, static_cast<oo::CargoQuantity>(amount));
 }
 
 void PlayerEntity::removeAllCargo() { removeAllCargo(false); }
@@ -1486,14 +1474,14 @@ void PlayerEntity::removeAllCargo(bool forceRemoval) {
   // not removed. --Kaks 20091004
   if (::scriptTarget != this) return;
 
-  if (status() != OOEntityStatus::kDocked && !forceRemoval) {
-    OO_LOG_WARN(kOOLogRemoveAllCargoNotDocked,
+  if (status() != oo::EntityStatus::kDocked && !forceRemoval) {
+    OO_LOG_WARN(oo::kLogRemoveAllCargoNotDocked,
                 "{}removeAllCargo only works when docked.",
                 " in " + CurrentScriptDescription() + ", ");
     return;
   }
 
-  OO_LOG(kOOLogNoteRemoveAllCargo, "{} removeAllCargo",
+  OO_LOG(oo::kLogNoteRemoveAllCargo, "{} removeAllCargo",
          forceRemoval ? "Forcing" : "Going to");
 
   for (const std::string& type :
@@ -1501,15 +1489,16 @@ void PlayerEntity::removeAllCargo(bool forceRemoval) {
                                      : std::vector<std::string>())) {
     if ((shipCommodityData != nullptr
              ? shipCommodityData->massUnitForGood(type)
-             : OOMassUnit::kTons) == OOMassUnit::kTons) {
+             : oo::MassUnit::kTons) == oo::MassUnit::kTons) {
       if (shipCommodityData != nullptr) shipCommodityData->setQuantity(0, type);
     }
   }
 
-  if (forceRemoval && status() != OOEntityStatus::kDocked) {
+  if (forceRemoval && status() != oo::EntityStatus::kDocked) {
     std::ptrdiff_t i;
-    for (i = cargo.size() - 1; i >= 0; i--) {
-      ::ShipEntity* canister = oo::ToShip(cargo[i].get());
+    for (i = static_cast<std::ptrdiff_t>(cargo.size() - 1); i >= 0; i--) {
+      ::ShipEntity* canister =
+          oo::ToShip(cargo[static_cast<std::size_t>(i)].get());
       if (!canister) break;
       // Since we are forcing cargo removal, we don't really care about the unit
       // of measurement. Any commodity at more than 1000kg or 1000000gr will be
@@ -1523,49 +1512,47 @@ void PlayerEntity::removeAllCargo(bool forceRemoval) {
   calculateCurrentCargo();
 }
 
-void PlayerEntity::useSpecialCargo(
-    const std::string& descriptionString)  // called by name
-{
+void PlayerEntity::useSpecialCargo(const std::string& descriptionString) {
+  // called by name
   if (::scriptTarget != this) return;
 
   const std::string& description = descriptionString;
   removeAllCargo(true);
-  OO_LOG(kOOLogNoteUseSpecialCargo, "Going to useSpecialCargo:'{}'",
+  OO_LOG(oo::kLogNoteUseSpecialCargo, "Going to useSpecialCargo:'{}'",
          description);
   specialCargo = OOExpand(description);
 }
 
-void PlayerEntity::testForEquipment(
-    const std::string& equipString)  // called by name; eg. EQ_NAVAL_ENERGY_UNIT
-{
+void PlayerEntity::testForEquipment(const std::string& equipString) {
+  // called by name; eg. EQ_NAVAL_ENERGY_UNIT
   found_equipment = hasEquipmentItem(oo::PList(equipString));
 }
 
-void PlayerEntity::awardFuel(
-    const std::string& valueString)  // called by name; add to fuel up to 7.0 LY
-{
-  int delta = 10 * static_cast<float>(oo::str::doubleValue(valueString));
-  OOFuelQuantity scriptTargetFuelBeforeAward =
+void PlayerEntity::awardFuel(const std::string& valueString) {
+  // called by name; add to fuel up to 7.0 LY
+  int delta = static_cast<int>(
+      10 * static_cast<float>(oo::str::doubleValue(valueString)));
+  oo::FuelQuantity scriptTargetFuelBeforeAward =
       (::scriptTarget != nullptr ? ::scriptTarget->getFuel()
-                                 : OOFuelQuantity{});
+                                 : oo::FuelQuantity{});
 
   if (delta < 0 &&
       scriptTargetFuelBeforeAward < static_cast<unsigned>(-delta)) {
     if (::scriptTarget != nullptr) ::scriptTarget->setFuel(0);
   } else {
     if (::scriptTarget != nullptr)
-      ::scriptTarget->setFuel((scriptTargetFuelBeforeAward + delta));
+      ::scriptTarget->setFuel(
+          (static_cast<oo::FuelQuantity>(scriptTargetFuelBeforeAward + delta)));
   }
 }
 
-void PlayerEntity::messageShipAIs(
-    const std::string& roles_message)  // called by name
-{
+void PlayerEntity::messageShipAIs(const std::string& roles_message) {
+  // called by name
   const std::string& argument = roles_message;
   const std::vector<std::string> tokens = oo::str::tokens(argument);
 
   if (tokens.size() < 2) {
-    OO_LOG(kOOLogSyntaxMessageShipAIs,
+    OO_LOG(oo::kLogSyntaxMessageShipAIs,
            "***** SCRIPT ERROR: in {}, CANNOT messageShipAIs: '{}' (bad "
            "parameter count)",
            CurrentScriptDescription(), argument);
@@ -1588,19 +1575,19 @@ void PlayerEntity::messageShipAIs(
   }
 }
 
-void PlayerEntity::ejectItem(const std::string& itemKey)  // called by name
-{
+void PlayerEntity::ejectItem(const std::string& itemKey) {
+  // called by name
   if (::scriptTarget == nullptr) ::scriptTarget = oo::ToShip(this);
   if (::scriptTarget != nullptr) ::scriptTarget->ejectShipOfType(itemKey);
 }
 
-void PlayerEntity::addShips(const std::string& roles_number)  // called by name
-{
+void PlayerEntity::addShips(const std::string& roles_number) {
+  // called by name
   const std::string& argument = roles_number;
   const std::vector<std::string> tokens = oo::str::tokens(argument);
 
   if (tokens.size() != 2) {
-    OO_LOG(kOOLogSyntaxAddShips,
+    OO_LOG(oo::kLogSyntaxAddShips,
            "***** SCRIPT ERROR: in {}, CANNOT addShips: '{}' (expected <role> "
            "<count>)",
            CurrentScriptDescription(), argument);
@@ -1611,14 +1598,14 @@ void PlayerEntity::addShips(const std::string& roles_number)  // called by name
 
   int number = oo::str::intValue(tokens[1]);
   if (number < 0) {
-    OO_LOG(kOOLogSyntaxAddShips,
+    OO_LOG(oo::kLogSyntaxAddShips,
            "***** SCRIPT ERROR: in {}, can't add {} ships -- that's less than "
            "zero, y'know..",
            CurrentScriptDescription(), number);
     return;
   }
 
-  OO_LOG(kOOLogNoteAddShips, "DEBUG: Going to add {} ships with role '{}'",
+  OO_LOG(oo::kLogNoteAddShips, "DEBUG: Going to add {} ships with role '{}'",
          number, roleString);
 
   while (number--)
@@ -1626,14 +1613,13 @@ void PlayerEntity::addShips(const std::string& roles_number)  // called by name
       UNIVERSE->witchspaceShipWithPrimaryRole(roleString);
 }
 
-void PlayerEntity::addSystemShips(
-    const std::string& roles_number_position)  // called by name
-{
+void PlayerEntity::addSystemShips(const std::string& roles_number_position) {
+  // called by name
   const std::string& argument = roles_number_position;
   const std::vector<std::string> tokens = oo::str::tokens(argument);
 
   if (tokens.size() != 3) {
-    OO_LOG(kOOLogSyntaxAddShips,
+    OO_LOG(oo::kLogSyntaxAddShips,
            "***** SCRIPT ERROR: in {}, CANNOT addSystemShips: '{}' (expected "
            "<role> <count> <position>)",
            CurrentScriptDescription(), argument);
@@ -1645,14 +1631,14 @@ void PlayerEntity::addSystemShips(
   int number = oo::str::intValue(tokens[1]);
   double posn = oo::str::doubleValue(tokens[2]);
   if (number < 0) {
-    OO_LOG(kOOLogSyntaxAddShips,
+    OO_LOG(oo::kLogSyntaxAddShips,
            "***** SCRIPT ERROR: in {}, can't add {} ships -- that's less than "
            "zero, y'know..",
            CurrentScriptDescription(), number);
     return;
   }
 
-  OO_LOG(kOOLogNoteAddShips,
+  OO_LOG(oo::kLogNoteAddShips,
          "DEBUG: Going to add {} ships with role '{}' at a point {:.3f} along "
          "route1",
          number, roleString, posn);
@@ -1661,14 +1647,13 @@ void PlayerEntity::addSystemShips(
     if (UNIVERSE != nullptr) UNIVERSE->addShipWithRole(roleString, posn);
 }
 
-void PlayerEntity::addShipsAt(
-    const std::string& roles_number_system_x_y_z)  // called by name
-{
+void PlayerEntity::addShipsAt(const std::string& roles_number_system_x_y_z) {
+  // called by name
   const std::string& argument = roles_number_system_x_y_z;
   const std::vector<std::string> tokens = oo::str::tokens(argument);
 
   if (tokens.size() != 6) {
-    OO_LOG(kOOLogSyntaxAddShips,
+    OO_LOG(oo::kLogSyntaxAddShips,
            "***** SCRIPT ERROR: in {}, CANNOT addShipsAt: '{}' (expected "
            "<role> <count> <coordinate-system> <x> <y> <z>)",
            CurrentScriptDescription(), argument);
@@ -1684,13 +1669,13 @@ void PlayerEntity::addShipsAt(
 
   int number = oo::str::intValue(tokens[1]);
   if (number < 1) {
-    OO_LOG(kOOLogSyntaxAddShips,
+    OO_LOG(oo::kLogSyntaxAddShips,
            "----- WARNING in {}  Tried to add {} ships -- no ship added.",
            CurrentScriptDescription(), number);
     return;
   }
 
-  OO_LOG(kOOLogNoteAddShips,
+  OO_LOG(oo::kLogNoteAddShips,
          "DEBUG: Going to add {} ship(s) with role '{}' at point ({:.3f}, "
          "{:.3f}, {:.3f}) using system {}",
          number, roleString, posn.x, posn.y, posn.z, systemString);
@@ -1699,7 +1684,7 @@ void PlayerEntity::addShipsAt(
                                                              posn, systemString)
                             : false)) {
     OO_LOG(
-        kOOLogScriptAddShipsFailed,
+        oo::kLogScriptAddShipsFailed,
         "***** SCRIPT ERROR: in {}, {} could not add {} ships with role \"{}\"",
         CurrentScriptDescription(),
         "addShipsAt:", static_cast<unsigned>(number), roleString);
@@ -1707,13 +1692,13 @@ void PlayerEntity::addShipsAt(
 }
 
 void PlayerEntity::addShipsAtPrecisely(
-    const std::string& roles_number_system_x_y_z)  // called by name
-{
+    const std::string& roles_number_system_x_y_z) {
+  // called by name
   const std::string& argument = roles_number_system_x_y_z;
   const std::vector<std::string> tokens = oo::str::tokens(argument);
 
   if (tokens.size() != 6) {
-    OO_LOG(kOOLogSyntaxAddShips,
+    OO_LOG(oo::kLogSyntaxAddShips,
            "***** SCRIPT ERROR: in {},* CANNOT addShipsAtPrecisely: '{}' "
            "(expected <role> <count> <coordinate-system> <x> <y> <z>)",
            CurrentScriptDescription(), argument);
@@ -1729,13 +1714,13 @@ void PlayerEntity::addShipsAtPrecisely(
 
   int number = oo::str::intValue(tokens[1]);
   if (number < 1) {
-    OO_LOG(kOOLogSyntaxAddShips,
+    OO_LOG(oo::kLogSyntaxAddShips,
            "----- WARNING: in {}, Can't add {} ships -- no ship added.",
            CurrentScriptDescription(), number);
     return;
   }
 
-  OO_LOG(kOOLogNoteAddShips,
+  OO_LOG(oo::kLogNoteAddShips,
          "DEBUG: Going to add {} ship(s) with role '{}' precisely at point "
          "({:.3f}, {:.3f}, {:.3f}) using system {}",
          number, roleString, posn.x, posn.y, posn.z, systemString);
@@ -1744,7 +1729,7 @@ void PlayerEntity::addShipsAtPrecisely(
                                                            posn, systemString)
                             : false)) {
     OO_LOG(
-        kOOLogScriptAddShipsFailed,
+        oo::kLogScriptAddShipsFailed,
         "***** SCRIPT ERROR: in {}, {} could not add {} ships with role '{}'",
         CurrentScriptDescription(),
         "addShipsAtPrecisely:", static_cast<unsigned>(number), roleString);
@@ -1752,14 +1737,14 @@ void PlayerEntity::addShipsAtPrecisely(
 }
 
 void PlayerEntity::addShipsWithinRadius(
-    const std::string& roles_number_system_x_y_z_r)  // called by name
-{
+    const std::string& roles_number_system_x_y_z_r) {
+  // called by name
   const std::string& argument = roles_number_system_x_y_z_r;
   const std::vector<std::string> tokens = oo::str::tokens(argument);
 
   if (tokens.size() != 7) {
     OO_LOG(
-        kOOLogSyntaxAddShips,
+        oo::kLogSyntaxAddShips,
         "***** SCRIPT ERROR: in {}, CANNOT 'addShipsWithinRadius: {}' "
         "(expected <role> <count> <coordinate-system> <x> <y> <z> <radius>))",
         CurrentScriptDescription(), argument);
@@ -1776,13 +1761,13 @@ void PlayerEntity::addShipsWithinRadius(
   HPVector posn = make_HPvector(x, y, z);
 
   if (number < 1) {
-    OO_LOG(kOOLogSyntaxAddShips,
+    OO_LOG(oo::kLogSyntaxAddShips,
            "----- WARNING: in {}, can't add {} ships -- no ship added.",
            CurrentScriptDescription(), number);
     return;
   }
 
-  OO_LOG(kOOLogNoteAddShips,
+  OO_LOG(oo::kLogNoteAddShips,
          "DEBUG: Going to add {} ship(s) with role '{}' within {:.2f} radius "
          "about point ({:.3f}, {:.3f}, {:.3f}) using system {}",
          number, roleString, static_cast<double>(r), x, y, z, systemString);
@@ -1791,29 +1776,28 @@ void PlayerEntity::addShipsWithinRadius(
                                   number, roleString, posn, systemString, r)
                             : false)) {
     OO_LOG(
-        kOOLogScriptAddShipsFailed,
+        oo::kLogScriptAddShipsFailed,
         "***** SCRIPT ERROR :in {}, {} could not add {} ships with role \"{}\"",
         CurrentScriptDescription(),
         "addShipsWithinRadius:", static_cast<unsigned>(number), roleString);
   }
 }
 
-void PlayerEntity::spawnShip(const std::string& ship_key)  // called by name
-{
+void PlayerEntity::spawnShip(const std::string& ship_key) {
+  // called by name
   if ((UNIVERSE != nullptr ? UNIVERSE->spawnShip(ship_key) : false)) {
-    OO_LOG(kOOLogNoteAddShips, "DEBUG: Spawned ship with shipdata key '{}'.",
+    OO_LOG(oo::kLogNoteAddShips, "DEBUG: Spawned ship with shipdata key '{}'.",
            ship_key);
   } else {
-    OO_LOG(kOOLogScriptAddShipsFailed,
+    OO_LOG(oo::kLogScriptAddShipsFailed,
            "***** SCRIPT ERROR: in {}, could not spawn ship with shipdata key "
            "'{}'.",
            CurrentScriptDescription(), ship_key);
   }
 }
 
-void PlayerEntity::set(
-    const std::string& missionvariable_value)  // called by name
-{
+void PlayerEntity::set(const std::string& missionvariable_value) {
+  // called by name
   const std::string& argument = missionvariable_value;
   std::vector<std::string> tokens = oo::str::tokens(argument);
   std::string missionVariableString;
@@ -1821,7 +1805,7 @@ void PlayerEntity::set(
   bool hasMissionPrefix, hasLocalPrefix;
 
   if (tokens.size() < 2) {
-    OO_LOG(kOOLogSyntaxSet,
+    OO_LOG(oo::kLogSyntaxSet,
            "***** SCRIPT ERROR: in {}, CANNOT SET '{}' (expected "
            "mission_variable or local_variable followed by value expression)",
            CurrentScriptDescription(), argument);
@@ -1835,15 +1819,15 @@ void PlayerEntity::set(
   hasLocalPrefix = oo::str::hasPrefix(missionVariableString, "local_");
 
   if (!hasMissionPrefix && !hasLocalPrefix) {
-    OO_LOG(kOOLogSyntaxSet,
+    OO_LOG(oo::kLogSyntaxSet,
            "***** SCRIPT ERROR: in {}, IDENTIFIER '{}' DOES NOT BEGIN WITH "
            "'mission_' or 'local_'",
            CurrentScriptDescription(), missionVariableString);
     return;
   }
 
-  OO_LOG(kOOLogNoteSet, "DEBUG: script {} is set to {}", missionVariableString,
-         valueString);
+  OO_LOG(oo::kLogNoteSet, "DEBUG: script {} is set to {}",
+         missionVariableString, valueString);
 
   if (hasMissionPrefix) {
     setMissionVariable(oo::PList(valueString), missionVariableString);
@@ -1852,8 +1836,8 @@ void PlayerEntity::set(
   }
 }
 
-void PlayerEntity::reset(const std::string& missionvariable)  // called by name
-{
+void PlayerEntity::reset(const std::string& missionvariable) {
+  // called by name
   const std::string missionVariableString = TrimWhitespace(missionvariable);
   bool hasMissionPrefix, hasLocalPrefix;
 
@@ -1865,16 +1849,15 @@ void PlayerEntity::reset(const std::string& missionvariable)  // called by name
   } else if (hasLocalPrefix) {
     setLocalVariable(std::nullopt, missionVariableString, sCurrentMissionKey);
   } else {
-    OO_LOG(kOOLogSyntaxReset,
+    OO_LOG(oo::kLogSyntaxReset,
            "***** SCRIPT ERROR: in {}, IDENTIFIER '{}' DOES NOT BEGIN WITH "
            "'mission_' or 'local_'",
            CurrentScriptDescription(), missionVariableString);
   }
 }
 
-void PlayerEntity::increment(
-    const std::string& missionVariableObject)  // called by name
-{
+void PlayerEntity::increment(const std::string& missionVariableObject) {
+  // called by name
   const std::string& missionVariableString = missionVariableObject;
   bool hasMissionPrefix, hasLocalPrefix;
   int value = 0;
@@ -1897,16 +1880,15 @@ void PlayerEntity::increment(
     setLocalVariable(std::format("{}", value), missionVariableString,
                      sCurrentMissionKey);
   } else {
-    OO_LOG(kOOLogSyntaxIncrement,
+    OO_LOG(oo::kLogSyntaxIncrement,
            "***** SCRIPT ERROR: in {}, IDENTIFIER '{}' DOES NOT BEGIN WITH "
            "'mission_' or 'local_'",
            CurrentScriptDescription(), missionVariableString);
   }
 }
 
-void PlayerEntity::decrement(
-    const std::string& missionVariableObject)  // called by name
-{
+void PlayerEntity::decrement(const std::string& missionVariableObject) {
+  // called by name
   const std::string& missionVariableString = missionVariableObject;
   bool hasMissionPrefix, hasLocalPrefix;
   int value = 0;
@@ -1929,16 +1911,15 @@ void PlayerEntity::decrement(
     setLocalVariable(std::format("{}", value), missionVariableString,
                      sCurrentMissionKey);
   } else {
-    OO_LOG(kOOLogSyntaxDecrement,
+    OO_LOG(oo::kLogSyntaxDecrement,
            "***** SCRIPT ERROR: in {}, IDENTIFIER '{}' DOES NOT BEGIN WITH "
            "'mission_' or 'local_'",
            CurrentScriptDescription(), missionVariableString);
   }
 }
 
-void PlayerEntity::add(
-    const std::string& missionVariableString_value)  // called by name
-{
+void PlayerEntity::add(const std::string& missionVariableString_value) {
+  // called by name
   const std::string& argument = missionVariableString_value;
   std::string missionVariableString;
   std::string valueString;
@@ -1947,7 +1928,7 @@ void PlayerEntity::add(
   bool hasMissionPrefix, hasLocalPrefix;
 
   if (tokens.size() < 2) {
-    OO_LOG(kOOLogSyntaxAdd, "***** SCRIPT ERROR: in {}, CANNOT ADD: '{}'",
+    OO_LOG(oo::kLogSyntaxAdd, "***** SCRIPT ERROR: in {}, CANNOT ADD: '{}'",
            CurrentScriptDescription(), argument);
     return;
   }
@@ -1973,16 +1954,15 @@ void PlayerEntity::add(
     setLocalVariable(std::format("{:f}", value), missionVariableString,
                      sCurrentMissionKey);
   } else {
-    OO_LOG(kOOLogSyntaxAdd,
+    OO_LOG(oo::kLogSyntaxAdd,
            "***** SCRIPT ERROR: in {}, CANNOT ADD: '{}' -- IDENTIFIER '{}' "
            "DOES NOT BEGIN WITH 'mission_' or 'local_'",
            CurrentScriptDescription(), argument, argument);
   }
 }
 
-void PlayerEntity::subtract(
-    const std::string& missionVariableString_value)  // called by name
-{
+void PlayerEntity::subtract(const std::string& missionVariableString_value) {
+  // called by name
   const std::string& argument = missionVariableString_value;
   std::string missionVariableString;
   std::string valueString;
@@ -1991,7 +1971,7 @@ void PlayerEntity::subtract(
   bool hasMissionPrefix, hasLocalPrefix;
 
   if (tokens.size() < 2) {
-    OO_LOG(kOOLogSyntaxSubtract,
+    OO_LOG(oo::kLogSyntaxSubtract,
            "***** SCRIPT ERROR: in {}, CANNOT SUBTRACT: '{}'",
            CurrentScriptDescription(), argument);
     return;
@@ -2018,19 +1998,19 @@ void PlayerEntity::subtract(
     setLocalVariable(std::format("{:f}", value), missionVariableString,
                      sCurrentMissionKey);
   } else {
-    OO_LOG(kOOLogSyntaxSubtract,
+    OO_LOG(oo::kLogSyntaxSubtract,
            "***** SCRIPT ERROR: in {}, CANNOT SUBTRACT: '{}' -- IDENTIFIER "
            "'{}' DOES NOT BEGIN WITH 'mission_' or 'local_'",
            CurrentScriptDescription(), argument, argument);
   }
 }
 
-void PlayerEntity::checkForShips(
-    const std::string& roleString)  // called by name
-{
+void PlayerEntity::checkForShips(const std::string& roleString) {
+  // called by name
   shipsFound =
-      (UNIVERSE != nullptr ? UNIVERSE->countShipsWithPrimaryRole(roleString)
-                           : 0u);
+      (UNIVERSE != nullptr
+           ? static_cast<int>(UNIVERSE->countShipsWithPrimaryRole(roleString))
+           : 0u);
 }
 
 void PlayerEntity::resetScriptTimer() {
@@ -2039,8 +2019,8 @@ void PlayerEntity::resetScriptTimer() {
   script_time_interval = SCRIPT_TIMER_INTERVAL;
 }
 
-void PlayerEntity::addMissionText(const std::string& textKey)  // called by name
-{
+void PlayerEntity::addMissionText(const std::string& textKey) {
+  // called by name
   const std::optional<std::string> key = textKey;
 
   if (key.has_value() && key == lastTextKey)
@@ -2052,22 +2032,21 @@ void PlayerEntity::addMissionText(const std::string& textKey)  // called by name
       MissionTextForKey(key.value_or(std::string()));
   if (!key.has_value() || !text.has_value()) return;
   const std::string expanded =
-      OOExpandWithOptions(OOStringExpanderDefaultRandomSeed(),
-                          OOExpandOptions::kBackslashN, *text)
+      OOExpandWithOptions(oo::StringExpanderDefaultRandomSeed(),
+                          oo::ExpandOptions::kBackslashN, *text)
           .value_or(std::string());
 
   const std::optional<std::string> literal = replaceVariablesInString(expanded);
   if (literal.has_value()) addLiteralMissionText(*literal);
 }
 
-void PlayerEntity::addLiteralMissionText(
-    const std::string& text)  // called by name
-{
+void PlayerEntity::addLiteralMissionText(const std::string& text) {
+  // called by name
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
 
   for (const std::string& para : oo::str::split(text, "\n")) {
     missionTextRow =
-        gui->addLongText(para, missionTextRow, OOGUIAlignment::kLeft);
+        gui->addLongText(para, missionTextRow, oo::GUIAlignment::kLeft);
   }
 }
 
@@ -2078,11 +2057,10 @@ void PlayerEntity::setMissionChoiceByTextEntry(bool enable) {
   if (gameView != nullptr) gameView->resetTypedString();
 }
 
-void PlayerEntity::setMissionChoices(
-    const std::string& choicesKey)  // called by name; choicesKey is a key for a
-                                    // dictionary of // choices/choice phrases
-                                    // in missiontext.plist and also..
-{
+void PlayerEntity::setMissionChoices(const std::string& choicesKey) {
+  // called by name; choicesKey is a key for a
+  // dictionary of // choices/choice phrases
+  // in missiontext.plist and also..
   const oo::PList missionText =
       (UNIVERSE != nullptr ? UNIVERSE->getMissiontext() : oo::PList());
   const oo::PList* choicesEntry = missionText.find(choicesKey);
@@ -2125,27 +2103,30 @@ void PlayerEntity::setMissionChoicesDictionary(const oo::PList& choicesDict) {
                      return oo::str::caseInsensitiveCompare(a, b) < 0;
                    });
 
-  std::ptrdiff_t keysCount = choiceKeys.size();
+  std::ptrdiff_t keysCount = static_cast<std::ptrdiff_t>(choiceKeys.size());
   if ((end_row + 1) < choiceKeys.size()) {
-    OO_LOG_ERR(kOOLogException,
+    OO_LOG_ERR(oo::kLogException,
                "in mission.runScreen choices: number of choices defined ({}) "
                "is greater than available lines ({}). Check HUD settings for "
                "allowBigGui.",
                choiceKeys.size(), (end_row + 1));
-    keysCount = end_row + 1;
+    keysCount = static_cast<std::ptrdiff_t>(end_row + 1);
   }
 
   gui->setText(std::string(),
-               end_row);  // clears out the 'Press spacebar' message
-  gui->setKey(std::string(),
-              end_row);  // clears the key to enable pollDemoControls to check
-                         // for a selection
+               // clears out the 'Press spacebar' message
+               static_cast<oo::GUIRow>(end_row));
+  gui->setKey(
+      std::string(),
+      // clears the key to enable pollDemoControls to check for a selection
+      static_cast<oo::GUIRow>(end_row));
   gui->setSelectableRange(NSMakeRange(0, 0));  // clears the selectable range
   if (UNIVERSE != nullptr)
-    UNIVERSE->enterGUIViewModeWithMouseInteraction(
-        true);  // enables mouse selection of the choices list items
+    // enables mouse selection of the choices list items
+    UNIVERSE->enterGUIViewModeWithMouseInteraction(true);
 
-  OOGUIRow choicesRow = (end_row + 1) - keysCount;
+  oo::GUIRow choicesRow = static_cast<oo::GUIRow>(
+      (end_row + 1) - static_cast<std::size_t>(keysCount));
   std::string choiceText;
 
   bool selectableRowExists = false;
@@ -2153,8 +2134,8 @@ void PlayerEntity::setMissionChoicesDictionary(const oo::PList& choicesDict) {
 
   for (const std::string& choiceKey : choiceKeys) {
     const oo::PList& choiceValue = *choicesDict.find(choiceKey);
-    OOGUIAlignment alignment = OOGUIAlignment::kCenter;
-    std::shared_ptr<OOColor> rowColor = OOColor::yellowColor();
+    oo::GUIAlignment alignment = oo::GUIAlignment::kCenter;
+    std::shared_ptr<oo::Color> rowColor = oo::Color::yellowColor();
     bool selectable = true;
     if (const std::string* text = choiceValue.getIf<std::string>()) {
       choiceText = " " + *text + " ";
@@ -2171,19 +2152,19 @@ void PlayerEntity::setMissionChoicesDictionary(const oo::PList& choicesDict) {
       const std::string alignmentChoice =
           choiceValue.get<std::string>("alignment", "CENTER");
       if (alignmentChoice == "LEFT") {
-        alignment = OOGUIAlignment::kLeft;
+        alignment = oo::GUIAlignment::kLeft;
       } else if (alignmentChoice == "RIGHT") {
-        alignment = OOGUIAlignment::kRight;
+        alignment = oo::GUIAlignment::kRight;
       }
       const oo::PList* colorDesc = choiceValue.find("color");
       if (choiceValue.get<bool>("unselectable")) {
         selectable = false;
       }
       if (colorDesc != nullptr) {
-        rowColor = OOColor::colorWithDescription(*colorDesc);
-      } else if (!selectable)  // different default
-      {
-        rowColor = OOColor::darkGrayColor();
+        rowColor = oo::Color::colorWithDescription(*colorDesc);
+      } else if (!selectable) {
+        // different default
+        rowColor = oo::Color::darkGrayColor();
       }
     } else {
       continue;  // invalid type
@@ -2201,7 +2182,7 @@ void PlayerEntity::setMissionChoicesDictionary(const oo::PList& choicesDict) {
       gui->setColor(rowColor.get(), choicesRow);
       if (selectable && !selectableRowExists) {
         selectableRowExists = true;
-        firstSelectableRow = choicesRow;
+        firstSelectableRow = static_cast<std::size_t>(choicesRow);
       }
     } else {
       gui->setKey(std::string(GUI_KEY_SKIP), choicesRow);
@@ -2212,14 +2193,17 @@ void PlayerEntity::setMissionChoicesDictionary(const oo::PList& choicesDict) {
 
   if (!selectableRowExists) {
     // just in case choices are set but they're all blank.
-    gui->setText(std::optional<std::string>(" "), end_row,
-                 OOGUIAlignment::kCenter);
-    gui->setKey(std::string(), end_row);
-    gui->setColor(OOColor::yellowColor().get(), end_row);
+    gui->setText(std::optional<std::string>(" "),
+                 static_cast<oo::GUIRow>(end_row), oo::GUIAlignment::kCenter);
+    gui->setKey(std::string(), static_cast<oo::GUIRow>(end_row));
+    gui->setColor(oo::Color::yellowColor().get(),
+                  static_cast<oo::GUIRow>(end_row));
   }
 
-  gui->setSelectableRange(NSMakeRange((end_row + 1) - keysCount, keysCount));
-  gui->setSelectedRow(firstSelectableRow);
+  gui->setSelectableRange(
+      NSMakeRange((end_row + 1) - static_cast<std::size_t>(keysCount),
+                  static_cast<std::size_t>(keysCount)));
+  gui->setSelectedRow(static_cast<oo::GUIRow>(firstSelectableRow));
 
   resetMissionChoice();
 }
@@ -2235,30 +2219,29 @@ void PlayerEntity::clearMissionScreen() {
   showShipModel(std::string());
 }
 
-void PlayerEntity::addMissionDestination(
-    const std::string& destinations)  // called by name
-{
+void PlayerEntity::addMissionDestination(const std::string& destinations) {
+  // called by name
   for (const std::string& token : oo::str::tokens(destinations)) {
     const int dest = oo::str::intValue(token);  // -oo_intAtIndex: of the token
     if (dest < 0 || dest > 255) continue;
 
-    addMissionDestinationMarker(defaultMarker(dest));
+    addMissionDestinationMarker(defaultMarker(static_cast<oo::SystemID>(dest)));
   }
 }
 
-void PlayerEntity::removeMissionDestination(
-    const std::string& destinations)  // called by name
-{
+void PlayerEntity::removeMissionDestination(const std::string& destinations) {
+  // called by name
   for (const std::string& token : oo::str::tokens(destinations)) {
     const int dest = oo::str::intValue(token);
     if (dest < 0 || dest > 255) continue;
 
-    removeMissionDestinationMarker(defaultMarker(dest));
+    removeMissionDestinationMarker(
+        defaultMarker(static_cast<oo::SystemID>(dest)));
   }
 }
 
-void PlayerEntity::showShipModel(const std::string& role)  // called by name
-{
+void PlayerEntity::showShipModel(const std::string& role) {
+  // called by name
   const std::string& roleString = role;
   if (roleString == "none" || roleString.empty()) {
     if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
@@ -2268,16 +2251,16 @@ void PlayerEntity::showShipModel(const std::string& role)  // called by name
   ::ShipEntity* ship =
       (UNIVERSE != nullptr ? UNIVERSE->makeDemoShipWithRole(roleString, true)
                            : static_cast<::ShipEntity*>(nullptr));
-  OO_LOG(kOOLogNoteShowShipModel, "::::: showShipModel:'{}' ({}) ({})",
+  OO_LOG(oo::kLogNoteShowShipModel, "::::: showShipModel:'{}' ({}) ({})",
          roleString, oo::EntityDescription(ship),
          (ship != nullptr ? ship->getName() : std::optional<std::string>())
              .value_or("(null)"));
 }
 
-void PlayerEntity::setMissionMusic(const std::string& value)  // called by name
-{
+void PlayerEntity::setMissionMusic(const std::string& value) {
+  // called by name
   // "" (was nil) and "none" clear it
-  OOMusicController::sharedController()->setMissionMusic(
+  oo::MusicController::sharedController()->setMissionMusic(
       IsNoneValue(value) ? std::nullopt : std::optional<std::string>(value));
 }
 
@@ -2313,30 +2296,29 @@ void PlayerEntity::setMissionBackground(const std::string& value) {
   }
 }
 
-void PlayerEntity::setFuelLeak(const std::string& value)  // called by name
-{
+void PlayerEntity::setFuelLeak(const std::string& value) {
+  // called by name
   if (::scriptTarget != this) {
     if (::scriptTarget != nullptr) ::scriptTarget->setFuel(0);
     return;
   }
 
-  fuel_leak_rate = oo::str::doubleValue(value);
+  fuel_leak_rate = static_cast<GLfloat>(oo::str::doubleValue(value));
   if (fuel_leak_rate > 0) {
     playFuelLeak();
     if (UNIVERSE != nullptr)
       UNIVERSE->addMessage(OO_DESC("danger-fuel-leak"), 6);
-    OO_LOG(kOOLogNoteFuelLeak, "{}", "FUEL LEAK activated!");
+    OO_LOG(oo::kLogNoteFuelLeak, "{}", "FUEL LEAK activated!");
   }
 }
 
-oo::PList PlayerEntity::fuelLeakRate_number()  // called by name
-{
+oo::PList PlayerEntity::fuelLeakRate_number() {
+  // called by name
   return oo::PList::singleReal(fuelLeakRate());
 }
 
-void PlayerEntity::setSunNovaIn(
-    const std::string& time_value)  // called by name
-{
+void PlayerEntity::setSunNovaIn(const std::string& time_value) {
+  // called by name
   double time_until_nova = oo::str::doubleValue(time_value);
   if ((UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr) != nullptr)
     UNIVERSE->sun()->setGoingNova(true, time_until_nova);
@@ -2347,9 +2329,9 @@ void PlayerEntity::launchFromStation() {
   if ((UNIVERSE != nullptr ? UNIVERSE->getAutoSave() : false)) {
     if (UNIVERSE != nullptr) UNIVERSE->setAutoSaveNow(true);
   }
-  if (status() == OOEntityStatus::kDocking)
-    setStatus(OOEntityStatus::kDocked);  // needed here to prevent the normal
-                                         // update from continuing with docking.
+  if (status() == oo::EntityStatus::kDocking)
+    // needed here to prevent the normal update from continuing with docking.
+    setStatus(oo::EntityStatus::kDocked);
   leaveDock(dockedStation());
 }
 
@@ -2368,41 +2350,41 @@ void PlayerEntity::blowUpStation() {
 
 void PlayerEntity::sendAllShipsAway() {
   if (!UNIVERSE) return;
-  int ent_count = UNIVERSE->n_entities;
-  Entity** uni_entities =
-      UNIVERSE->sortedEntities;  // grab the public sorted list
-  std::vector<Entity*> my_entities(ent_count);
+  int ent_count = static_cast<int>(UNIVERSE->n_entities);
+  // grab the public sorted list
+  Entity** uni_entities = UNIVERSE->sortedEntities;
+  std::vector<Entity*> my_entities(static_cast<std::size_t>(ent_count));
   std::vector<oo::EntityHold> my_holds;  // each one's object, held
   int i;
   for (i = 0; i < ent_count; i++)
-    my_entities[i] = oo::HoldIn(my_holds, uni_entities[i]);  //	retained
+    // retained
+    my_entities[static_cast<std::size_t>(i)] =
+        oo::HoldIn(my_holds, uni_entities[i]);
 
   for (i = 1; i < ent_count; i++) {
-    Entity* e1 = my_entities[i];
+    Entity* e1 = my_entities[static_cast<std::size_t>(i)];
     if (oo::EntityIsShip(e1)) {
       ::ShipEntity* se1 = oo::ToShip(e1);
-      OOScanClass e_class = e1->getScanClass();  // virtual
-      if (((e_class == OOScanClass::kNeutral) ||
-           (e_class == OOScanClass::kPolice) ||
-           (e_class == OOScanClass::kMilitary) ||
-           (e_class == OOScanClass::kThargoid)) &&
+      oo::ScanClass e_class = e1->getScanClass();  // virtual
+      // exclude only stations, not carriers.
+      if (((e_class == oo::ScanClass::kNeutral) ||
+           (e_class == oo::ScanClass::kPolice) ||
+           (e_class == oo::ScanClass::kMilitary) ||
+           (e_class == oo::ScanClass::kThargoid)) &&
           !((se1 != nullptr ? se1->getIsStation() : false) &&
-            (se1 != nullptr ? se1->getMaxFlightSpeed() : 0.0f) ==
-                0) &&  // exclude only stations, not carriers.
-          (se1 != nullptr ? se1->hasHyperspaceMotor()
-                          : false))  // exclude non jumping ships. Escorts will
-                                     // still be able to follow a mother.
-      {
+            (se1 != nullptr ? se1->getMaxFlightSpeed() : 0.0f) == 0) &&
+          (se1 != nullptr ? se1->hasHyperspaceMotor() : false)) {
+        // exclude non jumping ships. Escorts will
+        // still be able to follow a mother.
         ::AI* se1AI =
             (se1 != nullptr ? se1->getAI() : static_cast<::AI*>(nullptr));
         if (se1 != nullptr)
-          se1->setFuel(
-              MAX(PLAYER_MAX_FUEL,
-                  (se1 != nullptr ? se1->fuelCapacity() : OOFuelQuantity{})));
+          se1->setFuel(std::max(
+              static_cast<oo::FuelQuantity>(PLAYER_MAX_FUEL),
+              (se1 != nullptr ? se1->fuelCapacity() : oo::FuelQuantity{})));
         if (se1 != nullptr)
-          se1->setAITo(
-              "exitingTraderAI.plist");  // lets them return to their previous
-                                         // state after the jump
+          // lets them return to their previous state after the jump
+          se1->setAITo("exitingTraderAI.plist");
         if (se1AI != nullptr) se1AI->setState("EXIT_SYSTEM");
         // The following should prevent all ships leaving at once (freezes
         // oolite on slower machines)
@@ -2411,9 +2393,9 @@ void PlayerEntity::sendAllShipsAway() {
               (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) + 3 +
               (ranrot_rand() & 15));
         if (se1 != nullptr)
-          se1->setPrimaryRole(
-              "oolite-none");  // prevents new ship from appearing at witchpoint
-                               // when this one leaves!
+          // prevents new ship from appearing at witchpoint when this one
+          // leaves!
+          se1->setPrimaryRole("oolite-none");
       }
     }
   }
@@ -2421,13 +2403,14 @@ void PlayerEntity::sendAllShipsAway() {
   my_holds.clear();
 }
 
-void PlayerEntity::addPlanet(const std::string& planetKey)  // called by name
-{
+void PlayerEntity::addPlanet(const std::string& planetKey) {
+  // called by name
   addPlanetEntity(planetKey);
 }
 
-::OOPlanetEntity* PlayerEntity::addPlanetEntity(const std::string& planetKey) {
-  OO_LOG(kOOLogNoteAddPlanet, "addPlanet: {}", planetKey);
+::oo::PlanetEntity* PlayerEntity::addPlanetEntity(
+    const std::string& planetKey) {
+  OO_LOG(oo::kLogNoteAddPlanet, "addPlanet: {}", planetKey);
 
   if (!UNIVERSE) return nullptr;
   // The system properties, once, as an oo::PList (null when there are none).
@@ -2444,13 +2427,13 @@ void PlayerEntity::addPlanet(const std::string& planetKey)  // called by name
 
   /*- add planet -*/
   // ("%@" of the dictionary: the round trip prints the same description)
-  OO_LOG(kOOLogDebugAddPlanet, "DEBUG: initPlanetFromDictionary: {}",
+  OO_LOG(oo::kLogDebugAddPlanet, "DEBUG: initPlanetFromDictionary: {}",
          oo::DescriptionOf(dict));
-  ::OOPlanetEntity* planet = nullptr;
+  ::oo::PlanetEntity* planet = nullptr;
   {
     // A new C++ planet.
-    std::shared_ptr<::OOPlanetEntity> planetRef =
-        oo::makeShared<::OOPlanetEntity>();
+    std::shared_ptr<::oo::PlanetEntity> planetRef =
+        oo::makeShared<::oo::PlanetEntity>();
     oo::MadeEntity(planetRef);
     planetRef->initFromDictionary(
         dict, true,
@@ -2464,12 +2447,12 @@ void PlayerEntity::addPlanet(const std::string& planetKey)  // called by name
 
   Quaternion planetOrientation;
   const oo::PList* orientationValue = dict.find("orientation");
-  if (ScanQuaternionFromString(
+  if (const std::optional<Quaternion> scanned = ScanQuaternionFromString(
           (orientationValue != nullptr && orientationValue->isString())
               ? std::optional<std::string>(
                     *orientationValue->getIf<std::string>())
-              : std::nullopt,
-          &planetOrientation)) {
+              : std::nullopt)) {
+    planetOrientation = *scanned;
     if (planet != nullptr) planet->setOrientation(planetOrientation);
   }
 
@@ -2498,13 +2481,16 @@ void PlayerEntity::addPlanet(const std::string& planetKey)  // called by name
       (UNIVERSE != nullptr
            ? UNIVERSE->coordinatesFromCoordinateSystemString(positionString)
            : HPVector{});
-  if (posn.x || posn.y || posn.z) {
-    OO_LOG(kOOLogDebugAddPlanet,
+  if (static_cast<bool>(posn.x) || static_cast<bool>(posn.y) ||
+      static_cast<bool>(posn.z)) {
+    OO_LOG(oo::kLogDebugAddPlanet,
            "planet position ({:.2f} {:.2f} {:.2f}) derived from {}", posn.x,
            posn.y, posn.z, positionString);
   } else {
-    ScanHPVectorFromString(positionString, &posn);
-    OO_LOG(kOOLogDebugAddPlanet,
+    if (const std::optional<HPVector> scanned =
+            ScanHPVectorFromString(positionString))
+      posn = *scanned;
+    OO_LOG(oo::kLogDebugAddPlanet,
            "planet position ({:.2f} {:.2f} {:.2f}) derived from {}", posn.x,
            posn.y, posn.z, positionString);
   }
@@ -2514,13 +2500,13 @@ void PlayerEntity::addPlanet(const std::string& planetKey)  // called by name
   return planet;
 }
 
-void PlayerEntity::addMoon(const std::string& moonKey)  // called by name
-{
+void PlayerEntity::addMoon(const std::string& moonKey) {
+  // called by name
   addMoonEntity(moonKey);
 }
 
-::OOPlanetEntity* PlayerEntity::addMoonEntity(const std::string& moonKey) {
-  OO_LOG(kOOLogNoteAddPlanet, "DEBUG: addMoon '{}'", moonKey);
+::oo::PlanetEntity* PlayerEntity::addMoonEntity(const std::string& moonKey) {
+  OO_LOG(oo::kLogNoteAddPlanet, "DEBUG: addMoon '{}'", moonKey);
 
   if (!UNIVERSE) return nullptr;
   // The system properties, once, as an oo::PList (null when there are none).
@@ -2537,13 +2523,13 @@ void PlayerEntity::addMoon(const std::string& moonKey)  // called by name
 
   /*- add planet -*/
   // ("%@" of the dictionary: the round trip prints the same description)
-  OO_LOG(kOOLogDebugAddPlanet, "DEBUG: initMoonFromDictionary: {}",
+  OO_LOG(oo::kLogDebugAddPlanet, "DEBUG: initMoonFromDictionary: {}",
          oo::DescriptionOf(dict));
-  ::OOPlanetEntity* planet = nullptr;
+  ::oo::PlanetEntity* planet = nullptr;
   {
     // A new C++ planet.
-    std::shared_ptr<::OOPlanetEntity> planetRef =
-        oo::makeShared<::OOPlanetEntity>();
+    std::shared_ptr<::oo::PlanetEntity> planetRef =
+        oo::makeShared<::oo::PlanetEntity>();
     oo::MadeEntity(planetRef);
     planetRef->initFromDictionary(
         dict, false,
@@ -2557,12 +2543,12 @@ void PlayerEntity::addMoon(const std::string& moonKey)  // called by name
 
   Quaternion planetOrientation;
   const oo::PList* orientationValue = dict.find("orientation");
-  if (ScanQuaternionFromString(
+  if (const std::optional<Quaternion> scanned = ScanQuaternionFromString(
           (orientationValue != nullptr && orientationValue->isString())
               ? std::optional<std::string>(
                     *orientationValue->getIf<std::string>())
-              : std::nullopt,
-          &planetOrientation)) {
+              : std::nullopt)) {
+    planetOrientation = *scanned;
     if (planet != nullptr) planet->setOrientation(planetOrientation);
   }
 
@@ -2591,13 +2577,16 @@ void PlayerEntity::addMoon(const std::string& moonKey)  // called by name
       (UNIVERSE != nullptr
            ? UNIVERSE->coordinatesFromCoordinateSystemString(positionString)
            : HPVector{});
-  if (posn.x || posn.y || posn.z) {
-    OO_LOG(kOOLogDebugAddPlanet,
+  if (static_cast<bool>(posn.x) || static_cast<bool>(posn.y) ||
+      static_cast<bool>(posn.z)) {
+    OO_LOG(oo::kLogDebugAddPlanet,
            "moon position ({:.2f} {:.2f} {:.2f}) derived from {}", posn.x,
            posn.y, posn.z, positionString);
   } else {
-    ScanHPVectorFromString(positionString, &posn);
-    OO_LOG(kOOLogDebugAddPlanet,
+    if (const std::optional<HPVector> scanned =
+            ScanHPVectorFromString(positionString))
+      posn = *scanned;
+    OO_LOG(oo::kLogDebugAddPlanet,
            "moon position ({:.2f} {:.2f} {:.2f}) derived from {}", posn.x,
            posn.y, posn.z, positionString);
   }
@@ -2608,22 +2597,22 @@ void PlayerEntity::addMoon(const std::string& moonKey)  // called by name
 }
 
 void PlayerEntity::debugOn() {
-  oo::log::logger().setDisplay(kOOLogDebugOnMetaClass, true);
-  OO_LOG(kOOLogDebugOnOff, "{}", "SCRIPT debug messages ON");
+  oo::log::logger().setDisplay(oo::kLogDebugOnMetaClass, true);
+  OO_LOG(oo::kLogDebugOnOff, "{}", "SCRIPT debug messages ON");
 }
 
 void PlayerEntity::debugOff() {
-  OO_LOG(kOOLogDebugOnOff, "{}", "SCRIPT debug messages OFF");
-  oo::log::logger().setDisplay(kOOLogDebugOnMetaClass, false);
+  OO_LOG(oo::kLogDebugOnOff, "{}", "SCRIPT debug messages OFF");
+  oo::log::logger().setDisplay(oo::kLogDebugOnMetaClass, false);
 }
 
-void PlayerEntity::debugMessage(const std::string& args)  // called by name
-{
+void PlayerEntity::debugMessage(const std::string& args) {
+  // called by name
   OO_LOG(kOOLogDebugMessage, "SCRIPT debugMessage: {}", args);
 }
 
-void PlayerEntity::playSound(const std::string& soundName)  // called by name
-{
+void PlayerEntity::playSound(const std::string& soundName) {
+  // called by name
   playLegacyScriptSound(soundName);
 }
 
@@ -2662,7 +2651,7 @@ void PlayerEntity::setGuiToMissionScreen() {
   // is only called by legacy scripts
   setMissionBackgroundSpecial("");
   // likewise exit screen target
-  setMissionExitScreen(OOGUIScreenID::kStatus);
+  setMissionExitScreen(oo::GUIScreenID::kStatus);
 
   setGuiToMissionScreenWithCallback(false);
 }
@@ -2684,16 +2673,16 @@ void PlayerEntity::refreshMissionScreenTextEntry() {
       oo::str::formatRuntime(OO_DESC("mission-screen-text-prompt-@"),
                              {typed.has_value() ? oo::str::FormatArg(*typed)
                                                 : oo::str::FormatArg::null()}),
-      end_row, OOGUIAlignment::kLeft);
-  gui->setColor(OOColor::cyanColor().get(), end_row);
+      static_cast<oo::GUIRow>(end_row), oo::GUIAlignment::kLeft);
+  gui->setColor(oo::Color::cyanColor().get(), static_cast<oo::GUIRow>(end_row));
 
   gui->setShowTextCursor(true);
-  gui->setCurrentRow(end_row);
+  gui->setCurrentRow(static_cast<oo::GUIRow>(end_row));
 }
 
 void PlayerEntity::setGuiToMissionScreenWithCallback(bool callback) {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
   std::size_t end_row = 21;
   if (getHud() != nullptr && getHud()->getAllowBigGui()) {
     end_row = 27;
@@ -2705,10 +2694,11 @@ void PlayerEntity::setGuiToMissionScreenWithCallback(bool callback) {
     gui->setTitle(missionTitle().value_or(OO_DESC("mission-information")));
 
     if (!_missionTextEntry) {
-      gui->setText(OO_DESC("press-space-commander"), end_row,
-                   OOGUIAlignment::kCenter);
-      gui->setColor(OOColor::yellowColor().get(), end_row);
-      gui->setKey("spacebar", end_row);
+      gui->setText(OO_DESC("press-space-commander"),
+                   static_cast<oo::GUIRow>(end_row), oo::GUIAlignment::kCenter);
+      gui->setColor(oo::Color::yellowColor().get(),
+                    static_cast<oo::GUIRow>(end_row));
+      gui->setKey("spacebar", static_cast<oo::GUIRow>(end_row));
       gui->setShowTextCursor(false);
     } else {
       refreshMissionScreenTextEntry();
@@ -2725,11 +2715,11 @@ void PlayerEntity::setGuiToMissionScreenWithCallback(bool callback) {
 
   missionTextRow = 1;
 
-  if (gui) gui_screen = OOGUIScreenID::kMission;
+  if (gui) gui_screen = oo::GUIScreenID::kMission;
 
   lastTextKey.reset();
 
-  OOMusicController::sharedController()->playMissionMusic();
+  oo::MusicController::sharedController()->playMissionMusic();
 
   // the following are necessary...
   if (UNIVERSE != nullptr)
@@ -2810,12 +2800,12 @@ bool PlayerEntity::processSceneString(const std::string& item, Vector off) {
 
   const std::vector<std::string> i_info = oo::str::tokens(item);
   if (i_info.empty())
-    return false;  // (nil returned NO; an all-blank string raised on
-                   // -objectAtIndex:0)
+    // (nil returned NO; an all-blank string raised on -objectAtIndex:0)
+    return false;
   const std::string i_key = oo::str::lowercase(i_info[0]);
 
   // ("%@" of the token array: the same description)
-  OO_LOG(kOOLogNoteProcessSceneString, "..... processing {} ({})",
+  OO_LOG(oo::kLogNoteProcessSceneString, "..... processing {} ({})",
          oo::DescriptionOf(TokenArray(i_info)), i_key);
 
   // tokens [from, from + count) joined by " ", as -subarrayWithRange: then
@@ -2837,28 +2827,31 @@ bool PlayerEntity::processSceneString(const std::string& item, Vector off) {
       return false;          //		   0.... 1.. 2 3 4
     const std::string& scene_key = i_info[1];
     Vector scene_offset = {};
-    ScanVectorFromString(joined(2, 3), &scene_offset);
+    if (const std::optional<Vector> scanned =
+            ScanVectorFromString(joined(2, 3)))
+      scene_offset = *scanned;
     scene_offset.x += off.x;
     scene_offset.y += off.y;
     scene_offset.z += off.z;
     const oo::PList* sceneEntry = UNIVERSE->descriptions()->find(scene_key);
     const oo::PList scene_items =
         (sceneEntry != nullptr) ? *sceneEntry : oo::PList();
-    OO_LOG(kOOLogDebugProcessSceneStringAddScene, "::::: adding scene: '{}'",
+    OO_LOG(oo::kLogDebugProcessSceneStringAddScene, "::::: adding scene: '{}'",
            scene_key);
     //
     if (!scene_items.isNull()) {
       addScene(scene_items, scene_offset);
       return true;
-    } else
+    } else {
       return false;
+    }
   }
   //
   // Add ship models:
   //
   if (i_key == "ship" || i_key == "model" || i_key == "role") {
-    if (i_info.size() != 10)  // must be item_name_x_y_z_W_X_Y_Z_align
-    {
+    if (i_info.size() != 10) {
+      // must be item_name_x_y_z_W_X_Y_Z_align
       return false;  //		   0... 1... 2 3 4 5 6 7 8 9....
     }
 
@@ -2873,30 +2866,35 @@ bool PlayerEntity::processSceneString(const std::string& item, Vector off) {
     }
     if (!ship) return false;
 
-    ScanVectorAndQuaternionFromString(joined(2, 7), &model_p0, &model_q);
+    // A string that does not scan leaves both as they were.
+    if (const std::optional<oo::VectorAndQuaternion> scanned =
+            ScanVectorAndQuaternionFromString(joined(2, 7))) {
+      model_p0 = scanned->vector;
+      model_q = scanned->quaternion;
+    }
 
     Vector model_offset = positionOffsetForShipInRotationToAlignment(
         ship.get(), model_q, i_info[9]);
     model_p0 = vector_add(model_p0, vector_subtract(off, model_offset));
 
-    OO_LOG(kOOLogDebugProcessSceneStringAddModel,
+    OO_LOG(oo::kLogDebugProcessSceneStringAddModel,
            "::::: adding model to scene:'{}'",
            oo::EntityDescription(ship.get()));
     if (ship != nullptr) ship->setOrientation(model_q);
     if (ship != nullptr) ship->setPosition(vectorToHPVector(model_p0));
     if (UNIVERSE != nullptr)
-      UNIVERSE->setMainLightPosition(
-          (Vector){DEMO_LIGHT_POSITION});  // set light origin
-    if (ship != nullptr) ship->setScanClass(OOScanClass::kNoDraw);
+      // set light origin
+      UNIVERSE->setMainLightPosition(Vector{DEMO_LIGHT_POSITION});
+    if (ship != nullptr) ship->setScanClass(oo::ScanClass::kNoDraw);
     if (ship != nullptr) ship->switchAITo("nullAI.plist");
     if (UNIVERSE != nullptr)
-      UNIVERSE->addEntity(
-          ship.get());  // OOEntityStatus::kInFlight, AI state GLOBAL
-    if (ship != nullptr) ship->setStatus(OOEntityStatus::kCockpitDisplay);
+      // OOEntityStatus::kInFlight, AI state GLOBAL
+      UNIVERSE->addEntity(ship.get());
+    if (ship != nullptr) ship->setStatus(oo::EntityStatus::kCockpitDisplay);
     if (ship != nullptr) ship->setRoll(0.0);
     if (ship != nullptr) ship->setPitch(0.0);
     if (ship != nullptr) ship->setVelocity(kZeroVector);
-    if (ship != nullptr) ship->setBehaviour(OOBehaviour::kStopStill);
+    if (ship != nullptr) ship->setBehaviour(oo::Behaviour::kStopStill);
 
     ship.reset();
     return true;
@@ -2914,7 +2912,12 @@ bool PlayerEntity::processSceneString(const std::string& item, Vector off) {
              : nullptr);  // retain count = 1
     if (!doppelganger) return false;
 
-    ScanVectorAndQuaternionFromString(joined(1, 7), &model_p0, &model_q);
+    // A string that does not scan leaves both as they were.
+    if (const std::optional<oo::VectorAndQuaternion> scanned =
+            ScanVectorAndQuaternionFromString(joined(1, 7))) {
+      model_p0 = scanned->vector;
+      model_q = scanned->quaternion;
+    }
 
     Vector model_offset = positionOffsetForShipInRotationToAlignment(
         doppelganger.get(), model_q, i_info[8]);
@@ -2922,26 +2925,26 @@ bool PlayerEntity::processSceneString(const std::string& item, Vector off) {
     model_p0.y += off.y - model_offset.y;
     model_p0.z += off.z - model_offset.z;
 
-    OO_LOG(kOOLogDebugProcessSceneStringAddModel,
+    OO_LOG(oo::kLogDebugProcessSceneStringAddModel,
            "::::: adding model to scene:'{}'",
            oo::EntityDescription(doppelganger.get()));
     if (doppelganger != nullptr) doppelganger->setOrientation(model_q);
     if (doppelganger != nullptr)
       doppelganger->setPosition(vectorToHPVector(model_p0));
     if (UNIVERSE != nullptr)
-      UNIVERSE->setMainLightPosition(
-          (Vector){DEMO_LIGHT_POSITION});  // set light origin
+      // set light origin
+      UNIVERSE->setMainLightPosition(Vector{DEMO_LIGHT_POSITION});
     if (doppelganger != nullptr)
-      doppelganger->setScanClass(OOScanClass::kNoDraw);
+      doppelganger->setScanClass(oo::ScanClass::kNoDraw);
     if (doppelganger != nullptr) doppelganger->switchAITo("nullAI.plist");
     if (UNIVERSE != nullptr) UNIVERSE->addEntity(doppelganger.get());
     if (doppelganger != nullptr)
-      doppelganger->setStatus(OOEntityStatus::kCockpitDisplay);
+      doppelganger->setStatus(oo::EntityStatus::kCockpitDisplay);
     if (doppelganger != nullptr) doppelganger->setRoll(0.0);
     if (doppelganger != nullptr) doppelganger->setPitch(0.0);
     if (doppelganger != nullptr) doppelganger->setVelocity(kZeroVector);
     if (doppelganger != nullptr)
-      doppelganger->setBehaviour(OOBehaviour::kStopStill);
+      doppelganger->setBehaviour(oo::Behaviour::kStopStill);
 
     doppelganger.reset();
     return true;
@@ -2957,47 +2960,50 @@ bool PlayerEntity::processSceneString(const std::string& item, Vector off) {
     // different positions.
     if (info_system_id & 8) {
       _sysInfoLight = (info_system_id & 2)
-                          ? (Vector){-10000.0, 4000.0, -10000.0}
-                          : (Vector){-12000.0, -5000.0, -10000.0};
+                          ? Vector{-10000.0, 4000.0, -10000.0}
+                          : Vector{-12000.0, -5000.0, -10000.0};
     } else {
-      _sysInfoLight = (info_system_id & 2) ? (Vector){6000.0, -5000.0, -10000.0}
-                                           : (Vector){6000.0, 4000.0, -10000.0};
+      _sysInfoLight = (info_system_id & 2) ? Vector{6000.0, -5000.0, -10000.0}
+                                           : Vector{6000.0, 4000.0, -10000.0};
     }
 
     if (UNIVERSE != nullptr)
       UNIVERSE->setMainLightPosition(_sysInfoLight);  // set light origin
 
-    ::OOPlanetEntity* originalPlanet = nullptr;
+    ::oo::PlanetEntity* originalPlanet = nullptr;
     if (i_key == "local-planet" &&
         (UNIVERSE != nullptr && UNIVERSE->sun() != nullptr)) {
       originalPlanet = (UNIVERSE != nullptr ? UNIVERSE->planet() : nullptr);
     } else {
       // A new C++ planet.
-      std::shared_ptr<::OOPlanetEntity> planetRef =
-          oo::makeShared<::OOPlanetEntity>();
+      std::shared_ptr<::oo::PlanetEntity> planetRef =
+          oo::makeShared<::oo::PlanetEntity>();
       oo::MadeEntity(planetRef);
       planetRef->initAsMainPlanetForSystem(info_system_id);
       originalPlanet = planetRef.get();
     }
     // miniatureVersion(): a new C++ planet; null for null.
-    ::OOPlanetEntity* doppelganger = nullptr;
+    ::oo::PlanetEntity* doppelganger = nullptr;
     if (originalPlanet != nullptr) {
-      std::shared_ptr<::OOPlanetEntity> miniature =
+      std::shared_ptr<::oo::PlanetEntity> miniature =
           originalPlanet->miniatureVersion();
       oo::MadeEntity(miniature);
       doppelganger = miniature.get();
     }
     if (doppelganger == nullptr) return false;
 
-    ScanVectorFromString(joined(1, 3), &model_p0);
+    if (const std::optional<Vector> scanned =
+            ScanVectorFromString(joined(1, 3)))
+      model_p0 = *scanned;
 
     // miniature radii are roughly between 60 and 120. Place miniatures with a
     // radius bigger than 60 a bit futher away.
     model_p0 = vector_multiply_scalar(
         model_p0,
-        1 - 0.5 * ((60 -
-                    (doppelganger != nullptr ? doppelganger->radius() : 0.0)) /
-                   60));
+        static_cast<oo::Scalar>(
+            1 - 0.5 * ((60 - (doppelganger != nullptr ? doppelganger->radius()
+                                                      : 0.0)) /
+                       60)));
 
     model_p0 = vector_add(model_p0, off);
 
@@ -3005,12 +3011,15 @@ bool PlayerEntity::processSceneString(const std::string& item, Vector off) {
     // Quaternion model_q = { 0.83, 0.365148, 0.182574, 0.0 }; // shows new
     // planets' north pole. Quaternion model_q = { 0.83, -0.365148, 0.182574,
     // 0.0 }; // shows new planets' south pole.
-    Quaternion model_q = {0.83, 0.12, 0.44,
-                          0.0};  // new planets - default orientation.
-    OO_LOG(kOOLogDebugProcessSceneStringAddMiniPlanet,
+    Quaternion defaultOrientation = {
+        static_cast<oo::Scalar>(0.83), static_cast<oo::Scalar>(0.12),
+        static_cast<oo::Scalar>(0.44),
+        0.0};  // new planets - default orientation.
+    OO_LOG(oo::kLogDebugProcessSceneStringAddMiniPlanet,
            "::::: adding {} to scene:'{}'", i_key,
            oo::EntityDescription(doppelganger));
-    if (doppelganger != nullptr) doppelganger->setOrientation(model_q);
+    if (doppelganger != nullptr)
+      doppelganger->setOrientation(defaultOrientation);
     // HPVect: mission screen coordinates are small enough that we don't need
     // high-precision for calculations
     if (doppelganger != nullptr)
@@ -3018,7 +3027,7 @@ bool PlayerEntity::processSceneString(const std::string& item, Vector off) {
     /* MKW - add rotation based on current time
      *     - necessary to duplicate the rotation already performed in
      * PlanetEntity.m since we reset the orientation above. */
-    int deltaT = floor(fmod(clockTimeAdjusted(), 86400));
+    int deltaT = static_cast<int>(floor(fmod(clockTimeAdjusted(), 86400)));
     if (doppelganger != nullptr) doppelganger->update(deltaT);
     if (UNIVERSE != nullptr) UNIVERSE->addEntity(doppelganger);
 
@@ -3030,8 +3039,8 @@ bool PlayerEntity::processSceneString(const std::string& item, Vector off) {
 
 bool PlayerEntity::addEqScriptForKey(const std::string& eq_key) {
   const std::optional<std::string> scriptName =
-      (OOEquipmentType::equipmentTypeWithIdentifier(eq_key).get() != nullptr
-           ? OOEquipmentType::equipmentTypeWithIdentifier(eq_key)
+      (oo::EquipmentType::equipmentTypeWithIdentifier(eq_key).get() != nullptr
+           ? oo::EquipmentType::equipmentTypeWithIdentifier(eq_key)
                  .get()
                  ->scriptName()
            : std::optional<std::string>());
@@ -3080,16 +3089,16 @@ void PlayerEntity::removeEqScriptForKey(const std::string& eq_key) {
       if (count == primedEquipment)
         primedEquipment--;  // the array has shrunk by one!
 
-      OO_LOG(
-          "player.equipmentScript",
-          "Removed equipment {}, with the following script property: '{}'.",
-          eq_key,
-          (OOEquipmentType::equipmentTypeWithIdentifier(eq_key).get() != nullptr
-               ? OOEquipmentType::equipmentTypeWithIdentifier(eq_key)
-                     .get()
-                     ->scriptName()
-               : std::optional<std::string>())
-              .value_or("(null)"));
+      OO_LOG("player.equipmentScript",
+             "Removed equipment {}, with the following script property: '{}'.",
+             eq_key,
+             (oo::EquipmentType::equipmentTypeWithIdentifier(eq_key).get() !=
+                      nullptr
+                  ? oo::EquipmentType::equipmentTypeWithIdentifier(eq_key)
+                        .get()
+                        ->scriptName()
+                  : std::optional<std::string>())
+                 .value_or("(null)"));
     }
   }
 }
@@ -3109,7 +3118,7 @@ void PlayerEntity::targetNearestHostile() {
   Entity* ent = foundTarget();
   if (ent != nullptr) {
     ident_engaged = true;
-    missile_status = OOMissileStatus::kTargetLocked;
+    missile_status = oo::MissileStatus::kTargetLocked;
     addTarget(ent);
   }
 }
@@ -3119,18 +3128,18 @@ void PlayerEntity::targetNearestIncomingMissile() {
   Entity* ent = foundTarget();
   if (ent != nullptr) {
     ident_engaged = true;
-    missile_status = OOMissileStatus::kTargetLocked;
+    missile_status = oo::MissileStatus::kTargetLocked;
     addTarget(ent);
   }
 }
 
 void PlayerEntity::setGalacticHyperspaceBehaviourTo(
-    const std::string& galacticHyperspaceBehaviourString)  // called by name
-{
-  OOGalacticHyperspaceBehaviour ghBehaviour =
-      OOGalacticHyperspaceBehaviourFromString(
+    const std::string& galacticHyperspaceBehaviourString) {
+  // called by name
+  oo::GalacticHyperspaceBehaviour ghBehaviour =
+      oo::GalacticHyperspaceBehaviourFromString(
           galacticHyperspaceBehaviourString);
-  if (ghBehaviour == OOGalacticHyperspaceBehaviour::kUnknown) {
+  if (ghBehaviour == oo::GalacticHyperspaceBehaviour::kUnknown) {
     OO_LOG(
         "player.setGalacticHyperspaceBehaviour.invalidInput",
         "setGalacticHyperspaceBehaviourTo: called with unknown behaviour {}.",
@@ -3140,12 +3149,12 @@ void PlayerEntity::setGalacticHyperspaceBehaviourTo(
 }
 
 void PlayerEntity::setGalacticHyperspaceFixedCoordsTo(
-    const std::string& galacticHyperspaceFixedCoordsString)  // called by name
-{
+    const std::string& galacticHyperspaceFixedCoordsString) {
+  // called by name
   const oo::PList coord_vals =
       TokenArray(oo::str::tokens(galacticHyperspaceFixedCoordsString));
-  if (coord_vals.count() < 2)  // Will be 0 if string is empty
-  {
+  if (coord_vals.count() < 2) {
+    // Will be 0 if string is empty
     OO_LOG("player.setGalacticHyperspaceFixedCoords.invalidInput", "{}",
            "setGalacticHyperspaceFixedCoords: called with bad specifier. "
            "Defaulting to Oolite standard.");
@@ -3156,20 +3165,24 @@ void PlayerEntity::setGalacticHyperspaceFixedCoordsTo(
                                     coord_vals.at<unsigned char>(1));
 }
 
-std::string OOComparisonTypeToString(OOComparisonType type) {
+namespace oo {
+
+std::string ComparisonTypeToString(ComparisonType type) {
   switch (type) {
-    case OOComparisonType::kEqual:
+    case ComparisonType::kEqual:
       return "equal";
-    case OOComparisonType::kNotEqual:
+    case ComparisonType::kNotEqual:
       return "notequal";
-    case OOComparisonType::kLessThan:
+    case ComparisonType::kLessThan:
       return "lessthan";
-    case OOComparisonType::kGreaterThan:
+    case ComparisonType::kGreaterThan:
       return "greaterthan";
-    case OOComparisonType::kOneOf:
+    case ComparisonType::kOneOf:
       return "oneof";
-    case OOComparisonType::kUndefined:
+    case ComparisonType::kUndefined:
       return "undefined";
   }
   return "<error: invalid comparison type>";
 }
+
+}  // namespace oo

@@ -25,17 +25,21 @@ MA 02110-1301, USA.
 
 #include "OOJSGlobal.h"
 
+#include <algorithm>
+#include <memory>
+#include <string>
+
+#include "ConstToString.h"
 #include "GameController.h"
 #include "GuiDisplayGen.h"
 #include "MyOpenGLView.h"
 #include "OOConstToJSString.h"
-#include "OOConstToString.h"
 #include "OOJSGuiScreenKeyDefinition.h"
 #include "OOJSPlayer.h"
 #include "OOJavaScriptEngine.h"
-#include "OOStringExpander.h"
-#include "OOSystemDescriptionManager.h"
 #include "ResourceManager.h"
+#include "StringExpander.h"
+#include "SystemDescriptionManager.h"
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/ResourcePaths.hpp"
 #include "oofnd/Scanner.hpp"
@@ -158,15 +162,15 @@ static JSValue GlobalGetProperty(OOJS_GETTER_ARGS) {
     using enum GlobalProperty;
     case kGalaxyNumber:
       return JS_NewInt32(
-          context,
-          (player != nullptr ? player->PlayerEntity::currentGalaxyID()
-                             : OOGalaxyID{}));  // qualified: the final
-                                                // overrider so the binding test
-                                                // stands in for it
+          context, (player != nullptr ? player->PlayerEntity::currentGalaxyID()
+                                      // qualified: the final overrider so the
+                                      // binding test stands in for it
+                                      : oo::GalaxyID{}));
 
     case kGuiScreen:
       return OOJSValueFromGUIScreenID(
-          context, (player != nullptr ? player->guiScreen() : OOGUIScreenID{}));
+          context,
+          (player != nullptr ? player->guiScreen() : oo::GUIScreenID{}));
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
     case kTimeAccelerationFactor:
@@ -217,13 +221,14 @@ static JSValue GlobalSetProperty(OOJS_SETTER_ARGS) {
 // *** Methods ***
 
 // log([messageClass : String,] message : string, ...)
-static JSValue GlobalLog(OOJS_NATIVE_ARGS) {
+static JSValue GlobalLog(JSContext* context, JSValueConst /*oojsThis*/,
+                         int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> message;
   std::string messageClass;
 
-  if (EXPECT_NOT(argc < 1)) {
+  if (argc < 1) [[unlikely]] {
     OOJS_RETURN_VOID;
   }
   if (argc < 2) {
@@ -264,7 +269,9 @@ static JSValue GlobalLog(OOJS_NATIVE_ARGS) {
 
 // expandDescription(description : String [, overrides : object (dictionary)]) :
 // String
-static JSValue GlobalExpandDescription(OOJS_NATIVE_ARGS) {
+static JSValue GlobalExpandDescription(JSContext* context,
+                                       JSValueConst /*oojsThis*/, int argc,
+                                       JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> string;
@@ -273,7 +280,8 @@ static JSValue GlobalExpandDescription(OOJS_NATIVE_ARGS) {
   if (argc > 0) string = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!string.has_value()) {
     OOJSReportBadArguments(context, std::nullopt, "expandDescription",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt, "string");
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string");
     return JS_EXCEPTION;
   }
   if (argc > 1) {
@@ -281,9 +289,9 @@ static JSValue GlobalExpandDescription(OOJS_NATIVE_ARGS) {
   }
 
   OOJS_BEGIN_FULL_NATIVE(context)
-  string = OOExpandDescriptionString(
+  string = oo::ExpandDescriptionString(
       kNilRandomSeed, *string, overrides, oo::PList(), std::nullopt,
-      OOExpandOptions::kForJavaScript | OOExpandOptions::kGoodRNG);
+      oo::ExpandOptions::kForJavaScript | oo::ExpandOptions::kGoodRNG);
   OOJS_END_FULL_NATIVE
 
   OOJS_RETURN_STRING_OR_NULL(string);
@@ -291,7 +299,9 @@ static JSValue GlobalExpandDescription(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue GlobalKeyBindingDescription(OOJS_NATIVE_ARGS) {
+static JSValue GlobalKeyBindingDescription(JSContext* context,
+                                           JSValueConst /*oojsThis*/, int argc,
+                                           JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> string;
@@ -300,7 +310,8 @@ static JSValue GlobalKeyBindingDescription(OOJS_NATIVE_ARGS) {
   if (argc > 0) string = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!string.has_value()) {
     OOJSReportBadArguments(context, std::nullopt, "keyBindingDescription",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt, "string");
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string");
     return JS_EXCEPTION;
   }
 
@@ -316,7 +327,9 @@ static JSValue GlobalKeyBindingDescription(OOJS_NATIVE_ARGS) {
 
 // expandMissionText(textKey : String [, overrides : object (dictionary)]) :
 // String
-static JSValue GlobalExpandMissionText(OOJS_NATIVE_ARGS) {
+static JSValue GlobalExpandMissionText(JSContext* context,
+                                       JSValueConst /*oojsThis*/, int argc,
+                                       JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> string;
@@ -325,7 +338,8 @@ static JSValue GlobalExpandMissionText(OOJS_NATIVE_ARGS) {
   if (argc > 0) string = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!string.has_value()) {
     OOJSReportBadArguments(context, std::nullopt, "expandMissionText",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt, "string");
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string");
     return JS_EXCEPTION;
   }
   if (argc > 1) {
@@ -336,10 +350,11 @@ static JSValue GlobalExpandMissionText(OOJS_NATIVE_ARGS) {
       (UNIVERSE != nullptr ? UNIVERSE->getMissiontext() : oo::PList());
   string = StringFromPList(missionText.find(*string));  // -objectForKey:
   if (string.has_value())
-    string = OOExpandDescriptionString(
+    string = oo::ExpandDescriptionString(
         kNilRandomSeed, *string, overrides, oo::PList(), std::nullopt,
-        OOExpandOptions::kForJavaScript | OOExpandOptions::kBackslashN |
-            OOExpandOptions::kGoodRNG);  // nil expanded to nil
+        // nil expanded to nil
+        oo::ExpandOptions::kForJavaScript | oo::ExpandOptions::kBackslashN |
+            oo::ExpandOptions::kGoodRNG);
 
   OOJS_RETURN_STRING_OR_NULL(string);
 
@@ -347,7 +362,9 @@ static JSValue GlobalExpandMissionText(OOJS_NATIVE_ARGS) {
 }
 
 // displayNameForCommodity(commodityName : String) : String
-static JSValue GlobalDisplayNameForCommodity(OOJS_NATIVE_ARGS) {
+static JSValue GlobalDisplayNameForCommodity(JSContext* context,
+                                             JSValueConst /*oojsThis*/,
+                                             int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> string;
@@ -355,7 +372,8 @@ static JSValue GlobalDisplayNameForCommodity(OOJS_NATIVE_ARGS) {
   if (argc > 0) string = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!string.has_value()) {
     OOJSReportBadArguments(context, std::nullopt, "displayNameForCommodity",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt, "string");
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string");
     return JS_EXCEPTION;
   }
   OOJS_RETURN_PLIST(oo::PList(CommodityDisplayNameForSymbolicName(*string)));
@@ -364,16 +382,17 @@ static JSValue GlobalDisplayNameForCommodity(OOJS_NATIVE_ARGS) {
 }
 
 // randomName() : String
-static JSValue GlobalRandomName(OOJS_NATIVE_ARGS) {
+static JSValue GlobalRandomName(JSContext* context, JSValueConst /*oojsThis*/,
+                                int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   /*	Temporarily set the system generation seed to a "really random" seed,
           so randomName() isn't repeatable.
   */
   RNG_Seed savedSeed = currentRandomSeed();
-  setRandomSeed((RNG_Seed){
-      static_cast<int32_t>(Ranrot()), static_cast<int32_t>(Ranrot()),
-      static_cast<int32_t>(Ranrot()), static_cast<int32_t>(Ranrot())});
+  setRandomSeed(
+      RNG_Seed{static_cast<int32_t>(Ranrot()), static_cast<int32_t>(Ranrot()),
+               static_cast<int32_t>(Ranrot()), static_cast<int32_t>(Ranrot())});
 
   std::optional<std::string> result = OOExpand("%N");
 
@@ -386,7 +405,10 @@ static JSValue GlobalRandomName(OOJS_NATIVE_ARGS) {
 }
 
 // randomInhabitantsDescription() : String
-static JSValue GlobalRandomInhabitantsDescription(OOJS_NATIVE_ARGS) {
+static JSValue GlobalRandomInhabitantsDescription(JSContext* context,
+                                                  JSValueConst /*oojsThis*/,
+                                                  int argc,
+                                                  JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> string;
@@ -411,26 +433,28 @@ static JSValue GlobalRandomInhabitantsDescription(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue GlobalClearExtraGuiScreenKeys(OOJS_NATIVE_ARGS) {
+static JSValue GlobalClearExtraGuiScreenKeys(JSContext* context,
+                                             JSValueConst /*oojsThis*/,
+                                             int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   bool result = false;
   PlayerEntity* player = OOPlayerForScripting();
 
-  if (EXPECT_NOT(argc < 2)) {
+  if (argc < 2) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "setExtraGuiScreenKeys", 0,
                            OOJS_ARGV, std::nullopt, "missing arguments");
     return JS_EXCEPTION;
   }
 
   std::optional<std::string> key = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!key.has_value() || key->empty())) {
+  if (!key.has_value() || key->empty()) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "clearExtraGuiScreenKeys", 1,
                            OOJS_ARGV, std::nullopt, "key");
     return JS_EXCEPTION;
   }
 
-  OOGUIScreenID gui = OOGUIScreenIDFromJSValue(context, OOJS_ARGV[1]);
+  oo::GUIScreenID gui = OOGUIScreenIDFromJSValue(context, OOJS_ARGV[1]);
   if (oo::ToUnderlying(gui) == 0) {
     OOJSReportBadArguments(context, std::nullopt, "clearExtraGuiScreenKeys", 0,
                            OOJS_ARGV, std::nullopt, "guiScreen invalid entry");
@@ -461,22 +485,24 @@ static JSValue GetParam(JSContext* context, JSValueConst object,
   return value;
 }
 
-static JSValue GlobalSetExtraGuiScreenKeys(OOJS_NATIVE_ARGS) {
+static JSValue GlobalSetExtraGuiScreenKeys(JSContext* context,
+                                           JSValueConst /*oojsThis*/, int argc,
+                                           JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   bool result = false;
   JSValue callback = JS_UNDEFINED;
   JSValue value = JS_UNDEFINED;
   std::optional<std::string> key;
-  OOGUIScreenID gui;
+  oo::GUIScreenID gui;
   oo::PList keydefs;
   JSValue params = JS_UNDEFINED;
   PlayerEntity* player = OOPlayerForScripting();
   // The SpiderMonkey version always described two arguments from argv[1] on;
   // don't read past argv.
-  int defArgc = MIN(argc - 1, 2);
+  int defArgc = std::min(argc - 1, 2);
 
-  if (EXPECT_NOT(argc < 1)) {
+  if (argc < 1) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "setExtraGuiScreenKeys", 0,
                            OOJS_ARGV, std::nullopt, "key, definition");
     return JS_EXCEPTION;
@@ -512,15 +538,16 @@ static JSValue GlobalSetExtraGuiScreenKeys(OOJS_NATIVE_ARGS) {
   gui = OOGUIScreenIDFromJSValue(context, value);
   JS_FreeValue(context, value);
   // gui will be 0 for invalid screen id's as well as OOGUIScreenID::kMain
-  if (oo::ToUnderlying(gui) == 0 || gui == OOGUIScreenID::kLoad ||
-      gui == OOGUIScreenID::kSave || gui == OOGUIScreenID::kStickMapper ||
-      gui == OOGUIScreenID::kOXZManager || gui == OOGUIScreenID::kNewGame ||
-      gui == OOGUIScreenID::kSaveOverwrite || gui == OOGUIScreenID::kKeyboard ||
-      gui == OOGUIScreenID::kStickProfile ||
-      gui == OOGUIScreenID::kKeyboardConfirmClear ||
-      gui == OOGUIScreenID::kKeyboardConfig ||
-      gui == OOGUIScreenID::kKeyboardEntry ||
-      gui == OOGUIScreenID::kKeyboardLayout) {
+  if (oo::ToUnderlying(gui) == 0 || gui == oo::GUIScreenID::kLoad ||
+      gui == oo::GUIScreenID::kSave || gui == oo::GUIScreenID::kStickMapper ||
+      gui == oo::GUIScreenID::kOXZManager || gui == oo::GUIScreenID::kNewGame ||
+      gui == oo::GUIScreenID::kSaveOverwrite ||
+      gui == oo::GUIScreenID::kKeyboard ||
+      gui == oo::GUIScreenID::kStickProfile ||
+      gui == oo::GUIScreenID::kKeyboardConfirmClear ||
+      gui == oo::GUIScreenID::kKeyboardConfig ||
+      gui == oo::GUIScreenID::kKeyboardEntry ||
+      gui == oo::GUIScreenID::kKeyboardLayout) {
     JS_FreeValue(context, params);
     OOJSReportBadArguments(context, "global", "setExtraGuiScreenKeys", defArgc,
                            &OOJS_ARGV[1], std::nullopt,
@@ -608,26 +635,28 @@ static JSValue GlobalSetExtraGuiScreenKeys(OOJS_NATIVE_ARGS) {
 }
 
 // setScreenBackground(descriptor : guiTextureDescriptor) : Boolean
-static JSValue GlobalSetScreenBackground(OOJS_NATIVE_ARGS) {
+static JSValue GlobalSetScreenBackground(JSContext* context,
+                                         JSValueConst /*oojsThis*/, int argc,
+                                         JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   bool result = false;
   JSValueConst value = (argc > 0) ? OOJS_ARGV[0] : JS_NULL;
 
-  if (EXPECT_NOT(argc == 0)) {
+  if (argc == 0) [[unlikely]] {
     OOJSReportWarning(
         context,
         "Usage error: %s() called with no arguments. Treating as %s(null). "
         "This call may fail in a future version of Oolite.",
         "setScreenBackground", "setScreenBackground");
-  } else if (EXPECT_NOT(JS_IsUndefined(value))) {
+  } else if (JS_IsUndefined(value)) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "setScreenBackground", 1,
                            &value, std::nullopt, "GUI texture descriptor");
     return JS_EXCEPTION;
   }
 
-  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{}) ==
-      OOViewID::kGUIDisplay) {
+  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{}) ==
+      oo::ViewID::kGUIDisplay) {
     GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
     oo::PList descriptor = gui->textureDescriptorFromJSValue(
         value, context, "setScreenBackground()");
@@ -635,8 +664,9 @@ static JSValue GlobalSetScreenBackground(OOJS_NATIVE_ARGS) {
     result = gui->setBackgroundTextureDescriptor(descriptor);
 
     // add some permanence to the override if we're in the equip ship screen
-    if (result && (PLAYER != nullptr ? PLAYER->guiScreen() : OOGUIScreenID{}) ==
-                      OOGUIScreenID::kEquipShip) {
+    if (result &&
+        (PLAYER != nullptr ? PLAYER->guiScreen() : oo::GUIScreenID{}) ==
+            oo::GUIScreenID::kEquipShip) {
       if (PLAYER != nullptr)
         PLAYER->setEquipScreenBackgroundDescriptor(descriptor);
     }
@@ -647,16 +677,19 @@ static JSValue GlobalSetScreenBackground(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue GlobalGetScreenBackgroundForKey(OOJS_NATIVE_ARGS) {
+static JSValue GlobalGetScreenBackgroundForKey(JSContext* context,
+                                               JSValueConst /*oojsThis*/,
+                                               int argc,
+                                               JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(argc == 0)) {
+  if (argc == 0) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "getScreenBackgroundDefault",
                            0, OOJS_ARGV, std::nullopt, "missing arguments");
     return JS_EXCEPTION;
   }
   std::optional<std::string> key = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!key.has_value() || key->empty())) {
+  if (!key.has_value() || key->empty()) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "getScreenBackgroundDefault",
                            0, OOJS_ARGV, std::nullopt, "key");
     return JS_EXCEPTION;
@@ -670,12 +703,15 @@ static JSValue GlobalGetScreenBackgroundForKey(OOJS_NATIVE_ARGS) {
 
 // setScreenBackgroundDefault (key : String, descriptor : guiTextureDescriptor)
 // : boolean
-static JSValue GlobalSetScreenBackgroundForKey(OOJS_NATIVE_ARGS) {
+static JSValue GlobalSetScreenBackgroundForKey(JSContext* context,
+                                               JSValueConst /*oojsThis*/,
+                                               int argc,
+                                               JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   bool result = false;
 
-  if (EXPECT_NOT(argc < 2)) {
+  if (argc < 2) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "setScreenBackgroundDefault",
                            0, OOJS_ARGV, std::nullopt, "missing arguments");
     return JS_EXCEPTION;
@@ -683,7 +719,7 @@ static JSValue GlobalSetScreenBackgroundForKey(OOJS_NATIVE_ARGS) {
 
   std::optional<std::string> key = OOStringFromJSValue(context, OOJS_ARGV[0]);
   JSValueConst value = OOJS_ARGV[1];
-  if (EXPECT_NOT(!key.has_value() || key->empty())) {
+  if (!key.has_value() || key->empty()) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "setScreenBackgroundDefault",
                            0, OOJS_ARGV, std::nullopt, "key");
     return JS_EXCEPTION;
@@ -694,9 +730,9 @@ static JSValue GlobalSetScreenBackgroundForKey(OOJS_NATIVE_ARGS) {
       value, context, "setScreenBackgroundDefault()");
 
   if (UNIVERSE != nullptr)
-    UNIVERSE->setScreenTextureDescriptorForKey(
-        *key, descriptor);  // (its Foundation round trip was the identity for
-                            // this JavaScript-derived dictionary)
+    // (its Foundation round trip was the identity for this JavaScript-derived
+    // dictionary)
+    UNIVERSE->setScreenTextureDescriptorForKey(*key, descriptor);
   result = true;
 
   OOJS_RETURN_BOOL(result);
@@ -705,26 +741,28 @@ static JSValue GlobalSetScreenBackgroundForKey(OOJS_NATIVE_ARGS) {
 }
 
 // setScreenOverlay(descriptor : guiTextureDescriptor) : Boolean
-static JSValue GlobalSetScreenOverlay(OOJS_NATIVE_ARGS) {
+static JSValue GlobalSetScreenOverlay(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int argc,
+                                      JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   bool result = false;
   JSValueConst value = (argc > 0) ? OOJS_ARGV[0] : JS_NULL;
 
-  if (EXPECT_NOT(argc == 0)) {
+  if (argc == 0) [[unlikely]] {
     OOJSReportWarning(
         context,
         "Usage error: %s() called with no arguments. Treating as %s(null). "
         "This call may fail in a future version of Oolite.",
         "setScreenOverlay", "setScreenOverlay");
-  } else if (EXPECT_NOT(JS_IsUndefined(value))) {
+  } else if (JS_IsUndefined(value)) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "setScreenOverlay", 1, &value,
                            std::nullopt, "GUI texture descriptor");
     return JS_EXCEPTION;
   }
 
-  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{}) ==
-      OOViewID::kGUIDisplay) {
+  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{}) ==
+      oo::ViewID::kGUIDisplay) {
     GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
     oo::PList descriptor =
         gui->textureDescriptorFromJSValue(value, context, "setScreenOverlay()");
@@ -737,16 +775,19 @@ static JSValue GlobalSetScreenOverlay(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue GlobalGetGuiColorSettingForKey(OOJS_NATIVE_ARGS) {
+static JSValue GlobalGetGuiColorSettingForKey(JSContext* context,
+                                              JSValueConst /*oojsThis*/,
+                                              int argc,
+                                              JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(argc == 0)) {
+  if (argc == 0) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "getGuiColorForKey", 0,
                            OOJS_ARGV, std::nullopt, "missing arguments");
     return JS_EXCEPTION;
   }
   std::optional<std::string> key = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!key.has_value() || key->empty())) {
+  if (!key.has_value() || key->empty()) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "getGuiColorForKey", 0,
                            OOJS_ARGV, std::nullopt, "key");
     return JS_EXCEPTION;
@@ -758,7 +799,7 @@ static JSValue GlobalGetGuiColorSettingForKey(OOJS_NATIVE_ARGS) {
   }
 
   GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  std::shared_ptr<OOColor> col = gui->colorFromSetting(key, nullptr);
+  std::shared_ptr<oo::Color> col = gui->colorFromSetting(key, nullptr);
 
   // The components as the colour's -normalizedArray gave them: floats, nil for
   // no colour.
@@ -772,13 +813,16 @@ static JSValue GlobalGetGuiColorSettingForKey(OOJS_NATIVE_ARGS) {
 }
 
 // setGuiColorForKey(descriptor : OOColor) : boolean
-static JSValue GlobalSetGuiColorSettingForKey(OOJS_NATIVE_ARGS) {
+static JSValue GlobalSetGuiColorSettingForKey(JSContext* context,
+                                              JSValueConst /*oojsThis*/,
+                                              int argc,
+                                              JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   bool result = false;
-  std::shared_ptr<OOColor> col;
+  std::shared_ptr<oo::Color> col;
 
-  if (EXPECT_NOT(argc != 2)) {
+  if (argc != 2) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "setGuiColorForKey", 0,
                            OOJS_ARGV, std::nullopt, "missing arguments");
     return JS_EXCEPTION;
@@ -786,7 +830,7 @@ static JSValue GlobalSetGuiColorSettingForKey(OOJS_NATIVE_ARGS) {
 
   std::optional<std::string> key = OOStringFromJSValue(context, OOJS_ARGV[0]);
   JSValueConst value = OOJS_ARGV[1];
-  if (EXPECT_NOT(!key.has_value() || key->empty())) {
+  if (!key.has_value() || key->empty()) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "setGuiColorForKey", 0,
                            OOJS_ARGV, std::nullopt, "key");
     return JS_EXCEPTION;
@@ -798,7 +842,7 @@ static JSValue GlobalSetGuiColorSettingForKey(OOJS_NATIVE_ARGS) {
   }
 
   if (!JS_IsNull(value)) {
-    col = OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+    col = oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
     if (col == nullptr) {
       OOJSReportBadArguments(context, std::nullopt, "setGuiColorForKey", 1,
                              OOJS_ARGV, std::nullopt, "color descriptor");
@@ -817,7 +861,8 @@ static JSValue GlobalSetGuiColorSettingForKey(OOJS_NATIVE_ARGS) {
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
 // takeSnapShot([name : alphanumeric String]) : Boolean
-static JSValue GlobalTakeSnapShot(OOJS_NATIVE_ARGS) {
+static JSValue GlobalTakeSnapShot(JSContext* context, JSValueConst /*oojsThis*/,
+                                  int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> value;
@@ -837,7 +882,7 @@ static JSValue GlobalTakeSnapShot(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) {
     value = OOStringFromJSValue(context, OOJS_ARGV[0]);
-    if (EXPECT_NOT(!value.has_value() || !isAllowed(*value))) {
+    if (!value.has_value() || !isAllowed(*value)) [[unlikely]] {
       OOJSReportBadArguments(context, std::nullopt, "takeSnapShot", argc,
                              OOJS_ARGV, std::nullopt, "alphanumeric string");
       return JS_EXCEPTION;
@@ -863,8 +908,8 @@ static JSValue GlobalTakeSnapShot(OOJS_NATIVE_ARGS) {
 
   if (freeBytes.has_value()) {
     double freeSpace = static_cast<double>(*freeBytes);
-    if (freeSpace < 1073741824)  // less than 1 GB free on disk?
-    {
+    if (freeSpace < 1073741824) {
+      // less than 1 GB free on disk?
       OOJSReportWarning(context,
                         "takeSnapShot: function disabled when free disk "
                         "space is less than 1GB.");
@@ -885,15 +930,18 @@ static JSValue GlobalTakeSnapShot(OOJS_NATIVE_ARGS) {
 #endif
 
 // autoAIForRole(role : String) : String
-static JSValue GlobalAutoAIForRole(OOJS_NATIVE_ARGS) {
+static JSValue GlobalAutoAIForRole(JSContext* context,
+                                   JSValueConst /*oojsThis*/, int argc,
+                                   JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> string;
 
   if (argc > 0) string = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!string.has_value()) {
-    OOJSReportBadArguments(context, std::nullopt, "autoAIForRole", MIN(argc, 1),
-                           OOJS_ARGV, std::nullopt, "string");
+    OOJSReportBadArguments(context, std::nullopt, "autoAIForRole",
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "string");
     return JS_EXCEPTION;
   }
 
@@ -907,21 +955,22 @@ static JSValue GlobalAutoAIForRole(OOJS_NATIVE_ARGS) {
 }
 
 // pauseGame() : Boolean
-static JSValue GlobalPauseGame(OOJS_NATIVE_ARGS) {
+static JSValue GlobalPauseGame(JSContext* context, JSValueConst /*oojsThis*/,
+                               int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   bool result = false;
   PlayerEntity* player = PLAYER;
 
   if (player) {
-    OOGUIScreenID guiScreen =
-        (player != nullptr ? player->guiScreen() : OOGUIScreenID{});
+    oo::GUIScreenID guiScreen =
+        (player != nullptr ? player->guiScreen() : oo::GUIScreenID{});
 
-    if (guiScreen != OOGUIScreenID::kLongRangeChart &&
-        guiScreen != OOGUIScreenID::kMission &&
-        guiScreen != OOGUIScreenID::kReport &&
-        guiScreen != OOGUIScreenID::kKeyboardEntry &&
-        guiScreen != OOGUIScreenID::kSave) {
+    if (guiScreen != oo::GUIScreenID::kLongRangeChart &&
+        guiScreen != oo::GUIScreenID::kMission &&
+        guiScreen != oo::GUIScreenID::kReport &&
+        guiScreen != oo::GUIScreenID::kKeyboardEntry &&
+        guiScreen != oo::GUIScreenID::kSave) {
       if (UNIVERSE != nullptr) UNIVERSE->pauseGame();
       result = true;
     }
@@ -934,7 +983,8 @@ static JSValue GlobalPauseGame(OOJS_NATIVE_ARGS) {
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
 // quitGame() : Boolean
-static JSValue GlobalQuitGame(OOJS_NATIVE_ARGS) {
+static JSValue GlobalQuitGame(JSContext* context, JSValueConst /*oojsThis*/,
+                              int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   OO_LOG("script.debug.quit", "{}",
@@ -943,7 +993,7 @@ static JSValue GlobalQuitGame(OOJS_NATIVE_ARGS) {
   /*	Quit once the calling script has returned, so that the JavaScript
           runtime can be shut down and leak-checked with no script on the stack.
   */
-  OOScheduleDeferredCall(
+  oo::ScheduleDeferredCall(
       []() {
         if (UNIVERSE != nullptr) UNIVERSE->quitGame();
       },

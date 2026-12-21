@@ -23,14 +23,12 @@ MA 02110-1301, USA.
 
 */
 
-#define OO_PLAIN_CPP_UNIT \
-  1  // a plain C++ unit: the shared headers' game-unit parts stay out of it
 #include "OOConstToJSString.h"
 
 #include <array>
 #include <string_view>
 
-#include "oofnd/objc/OOAssert.h"
+#include "oofnd/objc/Assert.h"
 
 /*
         Each type of constant has its own lookup table, which is a linear list
@@ -50,13 +48,13 @@ MA 02110-1301, USA.
         -- Ahruman 2011-01-15
 */
 
-using TableEntry = struct {
+struct TableEntry {
   std::ptrdiff_t value;
   const char* cString;
   JSAtom atom;
 };
 
-using ConstTable = struct ConstTable {
+struct ConstTable {
   std::size_t count;
   TableEntry* entries;
 };
@@ -93,34 +91,35 @@ static JSAtom sUndefinedAtom;
         name table (the headers in Tables).
 */
 
-static std::array<TableEntry, kOOCompassModeTable.entries.size()>
-    sOOCompassModeTableEntries = EntriesFrom(kOOCompassModeTable);
+static std::array<TableEntry, oo::kCompassModeTable.entries.size()>
+    sOOCompassModeTableEntries = EntriesFrom(oo::kCompassModeTable);
 
-static std::array<TableEntry, kOOEntityStatusTable.entries.size()>
-    sOOEntityStatusTableEntries = EntriesFrom(kOOEntityStatusTable);
+static std::array<TableEntry, oo::kEntityStatusTable.entries.size()>
+    sOOEntityStatusTableEntries = EntriesFrom(oo::kEntityStatusTable);
 
 static std::array<TableEntry,
-                  kOOGalacticHyperspaceBehaviourTable.entries.size()>
+                  oo::kGalacticHyperspaceBehaviourTable.entries.size()>
     sOOGalacticHyperspaceBehaviourTableEntries =
-        EntriesFrom(kOOGalacticHyperspaceBehaviourTable);
+        EntriesFrom(oo::kGalacticHyperspaceBehaviourTable);
 
-static std::array<TableEntry, kOOGUIScreenIDTable.entries.size()>
-    sOOGUIScreenIDTableEntries = EntriesFrom(kOOGUIScreenIDTable);
+static std::array<TableEntry, oo::kGUIScreenIDTable.entries.size()>
+    sOOGUIScreenIDTableEntries = EntriesFrom(oo::kGUIScreenIDTable);
 
-static std::array<TableEntry, kOOScanClassTable.entries.size()>
-    sOOScanClassTableEntries = EntriesFrom(kOOScanClassTable);
+static std::array<TableEntry, oo::kScanClassTable.entries.size()>
+    sOOScanClassTableEntries = EntriesFrom(oo::kScanClassTable);
 
-static std::array<TableEntry, kOOViewIDTable.entries.size()>
-    sOOViewIDTableEntries = EntriesFrom(kOOViewIDTable);
+static std::array<TableEntry, oo::kViewIDTable.entries.size()>
+    sOOViewIDTableEntries = EntriesFrom(oo::kViewIDTable);
 
-static std::array<TableEntry, kOOShipDamageTypeTable.entries.size()>
-    sOOShipDamageTypeTableEntries = EntriesFrom(kOOShipDamageTypeTable);
+static std::array<TableEntry, oo::kShipDamageTypeTable.entries.size()>
+    sOOShipDamageTypeTableEntries = EntriesFrom(oo::kShipDamageTypeTable);
 
-static std::array<TableEntry, kOOLegalStatusReasonTable.entries.size()>
-    sOOLegalStatusReasonTableEntries = EntriesFrom(kOOLegalStatusReasonTable);
+static std::array<TableEntry, oo::kLegalStatusReasonTable.entries.size()>
+    sOOLegalStatusReasonTableEntries = EntriesFrom(oo::kLegalStatusReasonTable);
 
-static std::array<TableEntry, kOOLongRangeChartModeTable.entries.size()>
-    sOOLongRangeChartModeTableEntries = EntriesFrom(kOOLongRangeChartModeTable);
+static std::array<TableEntry, oo::kLongRangeChartModeTable.entries.size()>
+    sOOLongRangeChartModeTableEntries =
+        EntriesFrom(oo::kLongRangeChartModeTable);
 
 ConstTable gOOCompassModeConstTable = {sOOCompassModeTableEntries.size(),
                                        sOOCompassModeTableEntries.data()};
@@ -233,14 +232,15 @@ std::size_t OOConstantFromJSValuePRIVATE(JSContext* context, JSValueConst value,
             __PRETTY_FUNCTION__);
   OOCParameterAssert(context != nullptr && table != nullptr);
 
-  if (EXPECT_NOT(!JS_IsString(value))) return defaultValue;
+  if (!JS_IsString(value)) [[unlikely]]
+    return static_cast<std::size_t>(defaultValue);
 
   // Interning a string yields the same atom as the table entry with the same
   // contents.
   JSAtom atom = JS_ValueToAtom(context, value);
-  if (EXPECT_NOT(atom == JS_ATOM_NULL)) {
+  if (atom == JS_ATOM_NULL) [[unlikely]] {
     JS_FreeValue(context, JS_GetException(context));
-    return defaultValue;
+    return static_cast<std::size_t>(defaultValue);
   }
 
   std::ptrdiff_t result = defaultValue;
@@ -253,5 +253,5 @@ std::size_t OOConstantFromJSValuePRIVATE(JSContext* context, JSValueConst value,
   }
 
   JS_FreeAtom(context, atom);
-  return result;
+  return static_cast<std::size_t>(result);
 }

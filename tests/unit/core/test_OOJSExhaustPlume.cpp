@@ -17,10 +17,12 @@
 	Run: tests/run.sh unit
 */
 
-#include "OOFoundation.h"
-#include "OOMaths.h"  // IWYU pragma: keep
+#include <gtest/gtest.h>
+
+#include "Foundation.h"
+#include "Maths.h"  // IWYU pragma: keep
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
 #include "EntityManualRefs.h"  // the tests' manual references
@@ -43,7 +45,9 @@ public:
 /*	A plume whose scale has x = -1 raises from scale(), one with x = -2 throws a C++ exception, so the
 	test sees what an exception under a native becomes.
 */
-class OOExhaustPlumeEntity : public Entity
+namespace oo {
+
+class ExhaustPlumeEntity : public Entity
 {
 public:
 	Vector scale();
@@ -55,6 +59,9 @@ public:
 
 	Vector _scale = {};
 };
+
+}  // namespace oo
+
 
 
 // What an entity's JS object holds: a weak reference to the C++ entity.
@@ -78,9 +85,9 @@ public:
 class ShipEntity : public Entity
 {
 public:
-	void removeExhaust(OOExhaustPlumeEntity *exhaust);
+	void removeExhaust(oo::ExhaustPlumeEntity *exhaust);
 
-	OOExhaustPlumeEntity *_removed = nullptr;
+	oo::ExhaustPlumeEntity *_removed = nullptr;
 };
 
 void InitOOJSExhaustPlume(JSContext* context, JSValueConst global);
@@ -90,7 +97,6 @@ std::optional<std::string> OOJSExhaustPlumeJSClassName(void);
 bool OOJSExhaustPlumeIsVisibleToScripts(void);
 #include "OOJSEngineCore.h"
 
-#include "oo_test.hpp"
 
 #include <cstdarg>
 #include <cstring>
@@ -99,7 +105,7 @@ bool OOJSExhaustPlumeIsVisibleToScripts(void);
 #include <string>
 
 
-void ShipEntity::removeExhaust(OOExhaustPlumeEntity *exhaust)  { _removed = exhaust; }
+void ShipEntity::removeExhaust(oo::ExhaustPlumeEntity *exhaust)  { _removed = exhaust; }
 
 
 // The root's JS category, as the game's asks the C++ part:
@@ -114,20 +120,20 @@ JSClassID Entity::jsClassID()  { return 0; }
 std::optional<std::string> Entity::jsClassName()  { return std::string("Entity"); }
 bool Entity::isVisibleToScripts()  { return false; }
 
-Vector OOExhaustPlumeEntity::scale()
+Vector oo::ExhaustPlumeEntity::scale()
 {
-	if (_scale.x == -1)  OORaiseException(OOInvalidArgumentException, "scale %s", "boom");
+	if (_scale.x == -1)  oo::RaiseException(oo::InvalidArgumentException, "scale %s", "boom");
 	if (_scale.x == -2)  throw std::runtime_error("cxx boom");
 	return _scale;
 }
 
-void OOExhaustPlumeEntity::setScale(Vector scale)  { _scale = scale; }
+void oo::ExhaustPlumeEntity::setScale(Vector scale)  { _scale = scale; }
 
 
 // The binding's category, as the C++ class's overrides answer it.
-JSClassID OOExhaustPlumeEntity::jsClassID()  { return ::JSExhaustPlumeClassID(); }
-std::optional<std::string> OOExhaustPlumeEntity::jsClassName()  { return ::OOJSExhaustPlumeJSClassName(); }
-bool OOExhaustPlumeEntity::isVisibleToScripts()  { return ::OOJSExhaustPlumeIsVisibleToScripts(); }
+JSClassID oo::ExhaustPlumeEntity::jsClassID()  { return ::JSExhaustPlumeClassID(); }
+std::optional<std::string> oo::ExhaustPlumeEntity::jsClassName()  { return ::OOJSExhaustPlumeJSClassName(); }
+bool oo::ExhaustPlumeEntity::isVisibleToScripts()  { return ::OOJSExhaustPlumeIsVisibleToScripts(); }
 
 
 // MARK: What the rest of the engine provides ------------------------------------------------------
@@ -256,19 +262,18 @@ bool VectorToJSValue(JSContext *context, Vector vector, JSValue *outValue)
 }
 
 
-bool JSValueToVector(JSContext *context, JSValueConst value, Vector *outVector)
+std::optional<Vector> JSValueToVector(JSContext *context, JSValueConst value)
 {
 	double v[3] = {};
-	if (!JS_IsArray(value))  return false;
+	if (!JS_IsArray(value))  return std::nullopt;
 	for (std::uint32_t i = 0; i < 3; i++)
 	{
 		JSValue element = JS_GetPropertyUint32(context, value, i);
 		const bool ok = !JS_IsException(element) && JS_ToFloat64(context, &v[i], element) == 0;
 		JS_FreeValue(context, element);
-		if (!ok)  return false;
+		if (!ok)  return std::nullopt;
 	}
-	*outVector = make_vector(v[0], v[1], v[2]);
-	return true;
+	return make_vector(v[0], v[1], v[2]);
 }
 
 
@@ -332,7 +337,7 @@ JSRuntime *sRuntime = nullptr;
 JSContext *sContext = nullptr;
 JSValue sGlobal = JS_UNDEFINED;	// held for the life of the test
 TestEntityObject *sPlume = nullptr;						// the plume's object
-OOExhaustPlumeEntity *sPlumePart = nullptr;	// its C++ part
+oo::ExhaustPlumeEntity *sPlumePart = nullptr;	// its C++ part
 TestEntityObject *sShip = nullptr;	// a ship's object and its C++ part
 ShipEntity *sShipPart = nullptr;
 
@@ -383,7 +388,7 @@ void SetUpContext()
 	sShip->_cxxEntity = oo::makeShared<ShipEntity>();
 	sShipPart = static_cast<ShipEntity *>(sShip->_cxxEntity.get());
 	sPlume = oo::test::NewRetained<TestEntityObject>();
-	const std::shared_ptr<OOExhaustPlumeEntity> part = oo::makeShared<OOExhaustPlumeEntity>();
+	const std::shared_ptr<oo::ExhaustPlumeEntity> part = oo::makeShared<oo::ExhaustPlumeEntity>();
 	sPlume->_cxxEntity = part;
 	sPlumePart = part.get();
 	sPlumePart->_scale = make_vector(1, 2, 3.5);
@@ -417,25 +422,25 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSExhaustPlume, registration)
 {
 	SetUpContext();
 	JSClassID plumeClass = sPlume->oo_jsClassID();
-	OO_CHECK(plumeClass != 0 && OOJSClassName(plumeClass) != nullptr && std::strcmp(OOJSClassName(plumeClass), "ExhaustPlume") == 0);
+	EXPECT_TRUE(plumeClass != 0 && OOJSClassName(plumeClass) != nullptr && std::strcmp(OOJSClassName(plumeClass), "ExhaustPlume") == 0);
 	JSValue prototype = JS_GetClassProto(sContext, plumeClass);
-	OO_CHECK(JS_IsObject(prototype));
+	EXPECT_TRUE(JS_IsObject(prototype));
 	JS_FreeValue(sContext, prototype);
-	OO_CHECK(OOJSIsSubclass(plumeClass, sFakeEntityClassID));
-	OO_CHECK_EQ(sConverters[plumeClass], 1);
-	OO_CHECK(sPlume->oo_jsClassName() == std::optional<std::string>("ExhaustPlume"));
-	OO_CHECK(sPlume->isVisibleToScripts());
+	EXPECT_TRUE(OOJSIsSubclass(plumeClass, sFakeEntityClassID));
+	EXPECT_EQ(sConverters[plumeClass], 1);
+	EXPECT_TRUE(sPlume->oo_jsClassName() == std::optional<std::string>("ExhaustPlume"));
+	EXPECT_TRUE(sPlume->isVisibleToScripts());
 	OO_CHECK_EVAL("typeof ExhaustPlume", "function");
 	OO_CHECK_EVAL("new ExhaustPlume()", "threw: unconstructable");
 	OO_CHECK_EVAL("Object.getPrototypeOf(ExhaustPlume.prototype) === Entity.prototype", "true");
@@ -443,32 +448,32 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(properties)
+TEST(OOJSExhaustPlume, properties)
 {
 	OO_CHECK_EVAL("plume.size", "1,2,3.5");
 	OO_CHECK_EVAL("Object.keys(ExhaustPlume.prototype).join()", "size");
 	OO_CHECK_EVAL("(function () { plume.size = [4, 5, 6]; return plume.size; })()", "4,5,6");
-	OO_CHECK(sPlumePart->_scale.x == 4 && sPlumePart->_scale.y == 5 && sPlumePart->_scale.z == 6);
+	EXPECT_TRUE(sPlumePart->_scale.x == 4 && sPlumePart->_scale.y == 5 && sPlumePart->_scale.z == 6);
 	OO_CHECK_EVAL("(function () { plume.size = 'big'; return plume.size; })()", "threw: bad property value");
 	OO_CHECK_EVAL("plume.size", "4,5,6");
 }
 
 
-OO_TEST(remove)
+TEST(OOJSExhaustPlume, remove)
 {
 	SetUpContext();
 	sShipPart->_removed = nullptr;
 	OO_CHECK_EVAL("plume.remove()", "undefined");
-	OO_CHECK(sShipPart->_removed == sPlumePart);
+	EXPECT_TRUE(sShipPart->_removed == sPlumePart);
 	// The prototype has no entity: the binding's getter fails without reporting an error, which
 	// ends the script uncatchably, and nothing is removed.
 	sShipPart->_removed = nullptr;
 	OO_CHECK_EVAL("ExhaustPlume.prototype.remove()", "<evaluation failed>");
-	OO_CHECK(sShipPart->_removed == nullptr);
+	EXPECT_TRUE(sShipPart->_removed == nullptr);
 }
 
 
-OO_TEST(otherObjects)
+TEST(OOJSExhaustPlume, otherObjects)
 {
 	// An entity that is not a plume, and the prototype: the binding's getter fails without
 	// reporting an error, which ends the script uncatchably.
@@ -481,7 +486,7 @@ OO_TEST(otherObjects)
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSExhaustPlume, nativeExceptions)
 {
 	SetUpContext();
 	// The property getter is a native (OOJS_NATIVE_ENTER): a raise from the entity is a JS error,
@@ -492,9 +497,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("plume.size", "threw: Native exception: cxx boom");
 	sPlumePart->_scale = make_vector(1, 1, 1);
 	OO_CHECK_EVAL("plume.size", "1,1,1");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

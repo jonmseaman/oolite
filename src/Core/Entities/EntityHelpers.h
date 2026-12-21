@@ -32,16 +32,22 @@ MA 02110-1301, USA.
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "Entity.h"  // also includes this file at its end; the guard above makes either order work
+#include "EntityHold.h"
 #include "EntityPListForeign.h"  // the entity's node, and whether it has its object
-#include "OOEntityHold.h"
 #include "oofnd/PList.hpp"
 
-class OOHUDBeaconIcon;  // OOPolygonSprite.h
+namespace oo {
+
+class HUDBeaconIcon;
+
+}  // namespace oo
+
+// OOPolygonSprite.h
 
 namespace oo {
 
@@ -95,17 +101,21 @@ std::string EntityClassName(Entity* entity);
 inline bool EntityIsShip(Entity* entity) {
   return entity != nullptr && entity->getIsShip();
 }
+
 inline bool EntityIsSubEntity(Entity* entity) {
   return entity != nullptr && entity->getIsSubEntity();
 }
+
 inline bool EntityIsPlayer(Entity* entity) {
   return entity != nullptr && entity->getIsPlayer();
 }
+
 inline bool EntityIsPlanet(Entity* entity) {
   return entity != nullptr && entity->isPlanet();
 }
-inline OOEntityStatus EntityStatus(Entity* entity) {
-  return entity != nullptr ? entity->status() : OOEntityStatus{};
+
+inline oo::EntityStatus EntityStatusOf(Entity* entity) {
+  return entity != nullptr ? entity->status() : oo::EntityStatus{};
 }
 
 // What the category SubEntityRelationship's -isShipWithSubEntityShip: answered:
@@ -128,9 +138,9 @@ void SetPrevBeacon(Entity* beacon, Entity* other);
 void SetNextBeacon(Entity* beacon, Entity* other);
 std::optional<std::string> BeaconCode(Entity* beacon);
 void SetBeaconCode(Entity* beacon, const std::optional<std::string>& code);
-OOComparisonResult CompareBeaconCodes(Entity* beacon, Entity* other);
+oo::ComparisonResult CompareBeaconCodes(Entity* beacon, Entity* other);
 bool BeaconIsJammingScanning(Entity* beacon);            // -isJammingScanning
-OOHUDBeaconIcon* BeaconDrawable(Entity* beacon);         // -beaconDrawable
+oo::HUDBeaconIcon* BeaconDrawable(Entity* beacon);       // -beaconDrawable
 std::optional<std::string> BeaconLabel(Entity* beacon);  // -beaconLabel
 
 }  // namespace oo

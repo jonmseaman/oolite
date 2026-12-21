@@ -28,26 +28,11 @@ MA 02110-1301, USA.
 
 #include <quickjs.h>
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
 
-#include "OOFoundation.h"
-#include "OOMaths.h"
+#include "Foundation.h"
+#include "Maths.h"
 
 void InitOOJSQuaternion(JSContext* context, JSValueConst global);
 
@@ -58,8 +43,10 @@ JSValue JSQuaternionWithQuaternion(JSContext* context,
 // *outValue is owned by the caller on success.
 bool QuaternionToJSValue(JSContext* context, Quaternion quaternion,
                          JSValue* outValue) NONNULL_FUNC;
-bool JSValueToQuaternion(JSContext* context, JSValueConst value,
-                         Quaternion* outQuaternion) NONNULL_FUNC;
+// Empty where the value is not a quaternion (an object that
+// JSObjectGetQuaternion() reads).
+std::optional<Quaternion> JSValueToQuaternion(JSContext* context,
+                                              JSValueConst value) NONNULL_FUNC;
 
 /*	Given a JS Quaternion object, get the corresponding Vector struct. Given
    a JS Entity, get its orientation. Given a JS Array with exactly four

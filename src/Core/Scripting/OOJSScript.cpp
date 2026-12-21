@@ -28,34 +28,40 @@ MA 02110-1301, USA.
 
 #include "OOJSScript.h"
 
+#include <cstdint>
 #include <format>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include "Entity.h"
 #include "OOJSEngineTimeManagement.h"
 #include "OOJavaScriptEngine.h"
 #include "oofnd/Notification.hpp"
 #if OO_CACHE_JS_SCRIPTS
-#include "OOCacheManager.h"
+#include "CacheManager.h"
 #endif
 #include <unordered_map>
 
-#include "OODebugStandards.h"
+#include "DebugStandards.h"
+#include "ManifestProperties.h"
 #include "OOJSPrivateObject.h"
-#include "OOManifestProperties.h"
-#include "OOPListParsing.h"
+#include "PListParsing.h"
 #include "oofnd/Encoding.hpp"
+#include "oofnd/Exception.hpp"
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOAssert.h"
-#include "oofnd/objc/OOException.h"
+#include "oofnd/objc/Assert.h"
 
 namespace {
 struct RunningStack {
   RunningStack* back = nullptr;
   // The running script, held weakly; null for a script-less push.
   std::weak_ptr<OOJSScript> current;
-  bool scriptless =
-      false;  // pushed with no script, which scriptStack() refuses
+  // pushed with no script, which scriptStack() refuses
+  bool scriptless = false;
 };
 }  // namespace
 
@@ -160,7 +166,8 @@ bool OOJSScript::initWithPath(const std::optional<std::string>& path,
 
     // Set up JS object
     if (!problem.has_value()) {
-      _jsSelf = JS_NewObjectClass(context, static_cast<int>(sScriptClassID));
+      _jsSelf = JS_NewObjectClass(
+          context, static_cast<JSClassID>(static_cast<int>(sScriptClassID)));
       if (JS_IsException(_jsSelf)) {
         JS_FreeValue(context, JS_GetException(context));
         _jsSelf = JS_UNDEFINED;
@@ -335,8 +342,8 @@ std::optional<std::string> OOJSScript::name() {
   // (the property as text: a string is itself, anything else its -description)
   if (!_name.has_value()) _name = DescriptionOrNil(propertyNamed("name"));
   if (!_name.has_value())
-    return scriptNameFromPath(
-        _filePath);  // Special case for parse errors during load.
+    // Special case for parse errors during load.
+    return scriptNameFromPath(_filePath);
   return _name;
 }
 
@@ -358,12 +365,12 @@ bool OOJSScript::callMethod(JSAtom methodID, JSContext* context,
   bool OK = false;
 
   JSValue method = JS_GetProperty(context, _jsSelf, methodID);
-  if (EXPECT_NOT(JS_IsException(method))) {
+  if (JS_IsException(method)) [[unlikely]] {
     OOJSReportPendingException(context);
     return false;
   }
 
-  if (EXPECT(!JS_IsUndefined(method))) {
+  if (!JS_IsUndefined(method)) [[likely]] {
 #ifndef NDEBUG
     if (JS_HasException(context)) {
       OO_LOG("script.internalBug",
@@ -549,14 +556,14 @@ std::string OOJSScript::scriptNameFromPath(
   std::string truncatedPath;
   std::string theName;
 
-  if (!path.has_value())
-    theName = oo::str::pointerDescription(
-        this);  // (the script's address, as self's was)
-  else {
+  if (!path.has_value()) {
+    // (the script's address, as self's was)
+    theName = oo::str::pointerDescription(this);
+  } else {
     lastComponent = oo::str::lastPathComponent(*path);
-    if (!oo::str::hasPrefix(lastComponent, "script."))
+    if (!oo::str::hasPrefix(lastComponent, "script.")) {
       theName = lastComponent;
-    else {
+    } else {
       truncatedPath = oo::str::deletingLastPathComponent(*path);
       if (0 == oo::str::caseInsensitiveCompare(
                    oo::str::lastPathComponent(truncatedPath), "Config")) {
@@ -584,39 +591,39 @@ oo::PList::Dict OOJSScript::defaultPropertiesFromPath(
   // remove file name, remove OXP subfolder, add manifest.plist (a nil path
   // messaged nil: no manifest)
   oo::PList manifest =
-      path.has_value() ? OOPropertyListFromFile(oo::str::appendingPathComponent(
-                             oo::str::deletingLastPathComponent(
-                                 oo::str::deletingLastPathComponent(*path)),
-                             "manifest.plist"))
-                       : oo::PList();
+      path.has_value()
+          ? oo::PropertyListFromFile(oo::str::appendingPathComponent(
+                oo::str::deletingLastPathComponent(
+                    oo::str::deletingLastPathComponent(*path)),
+                "manifest.plist"))
+          : oo::PList();
   if (!manifest.isDict())
-    manifest = oo::PList();  // a dictionary or nothing, as OODictionaryFromFile
-                             // answered (its plist.wrongType line, which named
-                             // the Foundation class, is not kept)
+    // a dictionary or nothing, as OODictionaryFromFile answered (its
+    // plist.wrongType line, which named the Foundation class, is not kept)
+    manifest = oo::PList();
   oo::PList::Dict properties;
   /* __oolite.tmp.* is allocated for OXPs without manifests. Its
    * values are meaningless and shouldn't be used here */
   const std::optional<std::string> identifier =
-      StringForKey(manifest, std::string(kOOManifestIdentifier));
+      StringForKey(manifest, std::string(oo::kManifestIdentifier));
   if (manifest && !(identifier.has_value() &&
                     oo::str::hasPrefix(*identifier, "__oolite.tmp."))) {
-    if (manifest.get<oo::PList>(std::string(kOOManifestVersion)) != nullptr) {
+    if (manifest.get<oo::PList>(oo::kManifestVersion) != nullptr) {
       properties["version"] = ValueForKey(
-          StringForKey(manifest, std::string(kOOManifestVersion)), "version");
+          StringForKey(manifest, std::string(oo::kManifestVersion)), "version");
     }
-    if (manifest.get<oo::PList>(std::string(kOOManifestIdentifier)) !=
-        nullptr) {
+    if (manifest.get<oo::PList>(oo::kManifestIdentifier) != nullptr) {
       // used for system info
-      properties[kLocalManifestProperty] =
+      properties[std::string(kLocalManifestProperty)] =
           ValueForKey(identifier, kLocalManifestProperty);
     }
-    if (manifest.get<oo::PList>(std::string(kOOManifestAuthor)) != nullptr) {
+    if (manifest.get<oo::PList>(oo::kManifestAuthor) != nullptr) {
       properties["author"] = ValueForKey(
-          StringForKey(manifest, std::string(kOOManifestAuthor)), "author");
+          StringForKey(manifest, std::string(oo::kManifestAuthor)), "author");
     }
-    if (manifest.get<oo::PList>(std::string(kOOManifestLicense)) != nullptr) {
+    if (manifest.get<oo::PList>(oo::kManifestLicense) != nullptr) {
       properties["license"] = ValueForKey(
-          StringForKey(manifest, std::string(kOOManifestLicense)), "license");
+          StringForKey(manifest, std::string(oo::kManifestLicense)), "license");
     }
   }
   return properties;
@@ -688,7 +695,8 @@ static void AddStackToArrayReversed(
     // text). A weak push whose script has gone was a dead weak reference proxy,
     // not nil: it is a null entry.
     if (stack->scriptless)
-      OORaiseException(OOInvalidArgumentException, "Tried to add nil to array");
+      oo::RaiseException(oo::InvalidArgumentException,
+                         "Tried to add nil to array");
     array.emplace_back(stack->current.lock());
   }
 }
@@ -738,14 +746,14 @@ static bool RunScriptWithName(JSContext* context,
 
     if (sCompiledScripts == nullptr)
       sCompiledScripts = new std::unordered_map<std::string, JSValue>;
-    (*sCompiledScripts)[*path] =
-        JS_DupValue(context, compiled);  // a compiled script has a path
+    // a compiled script has a path
+    (*sCompiledScripts)[*path] = JS_DupValue(context, compiled);
   }
 
   OOJSStartTimeLimiterWithTimeLimit(kOOJSLongTimeLimit);
   JSValue result;
-  JSValue function =
-      JS_EvalFunction(context, compiled);  // Takes ownership of compiled.
+  // Takes ownership of compiled.
+  JSValue function = JS_EvalFunction(context, compiled);
   if (JS_IsException(function)) {
     result = function;
   } else {
@@ -772,7 +780,7 @@ static JSValue CompileScriptWithName(
 
   // decodeUnicodeText (it read through .oxz archives)
   if (path.has_value()) {
-    if (const std::optional<oo::Data> bytes = OODataFromOXZFile(*path))
+    if (const std::optional<oo::Data> bytes = oo::DataFromOXZFile(*path))
       utf8Contents = oo::str::decodeUnicodeText(bytes->stringView());
   }
   if (!utf8Contents.has_value()) {
@@ -787,9 +795,10 @@ static JSValue CompileScriptWithName(
    * that here. */
   if (utf8Contents->find("\"use strict\";") == std::string::npos &&
       utf8Contents->find("'use strict';") == std::string::npos) {
-    OOStandardsDeprecated("Script " + path.value_or("(null)") +
-                          " does not \"use strict\";");  // "%@" of the path
-    if (OOEnforceStandards()) {
+    // "%@" of the path
+    oo::StandardsDeprecated("Script " + path.value_or("(null)") +
+                            " does not \"use strict\";");
+    if (oo::EnforceStandards()) {
       // prepend it anyway (before wrapping: see OOJSWrapScriptSource())
       // TODO: some time after 1.82, make this required
       utf8Contents = "\"use strict\";\n" + *utf8Contents;
@@ -853,11 +862,12 @@ static JSValue CompileScriptWithName(
         match. As before, the whole cache is cleared when the Oolite version or
         the search paths change (see OOCacheManager and ResourceManager).
 */
-static constexpr char kCompiledScriptCache[] = "compiled QuickJS scripts";
-static constexpr char kCompiledScriptKeyHash[] = "source hash";
-static constexpr char kCompiledScriptKeyEngine[] = "engine";
-static constexpr char kCompiledScriptKeyFormat[] = "format";
-static constexpr char kCompiledScriptKeyBytecode[] = "bytecode";
+static constexpr std::string_view kCompiledScriptCache =
+    "compiled QuickJS scripts";
+static constexpr std::string_view kCompiledScriptKeyHash = "source hash";
+static constexpr std::string_view kCompiledScriptKeyEngine = "engine";
+static constexpr std::string_view kCompiledScriptKeyFormat = "format";
+static constexpr std::string_view kCompiledScriptKeyBytecode = "bytecode";
 // Increment when the compiled text or the way it is run changes.
 constexpr int kCompiledScriptFormat = 1;
 
@@ -869,8 +879,8 @@ static std::string SourceHash(std::string_view source) {
     hash ^= static_cast<unsigned char>(c);
     hash *= 0x100000001b3ULL;
   }
-  return std::format("{:016x}:{}", static_cast<unsigned long long>(hash),
-                     static_cast<unsigned long>(source.size()));
+  return std::format("{:016x}:{}", static_cast<std::uint64_t>(hash),
+                     static_cast<std::uint64_t>(source.size()));
 }
 
 // The entry's member, or null.
@@ -884,8 +894,8 @@ static const oo::PList* EntryMember(const oo::PList::Dict& entry,
 // entry.
 static JSValue CachedCompiledScript(JSContext* context, const std::string& path,
                                     std::string_view source) {
-  const oo::PList cached =
-      OOCacheManager::sharedCache()->pListForKey(path, kCompiledScriptCache);
+  const oo::PList cached = oo::CacheManager::sharedCache()->pListForKey(
+      path, std::string(kCompiledScriptCache));
   const oo::PList::Dict* entry = cached.getIf<oo::PList::Dict>();
   if (entry == nullptr) return JS_UNDEFINED;
 
@@ -951,8 +961,8 @@ static void CacheCompiledScript(JSContext* context, const std::string& path,
   entry.emplace(kCompiledScriptKeyFormat,
                 oo::PList::unsignedInteger(kCompiledScriptFormat));
 
-  OOCacheManager::sharedCache()->setPList(oo::PList(std::move(entry)), path,
-                                          kCompiledScriptCache);
+  oo::CacheManager::sharedCache()->setPList(oo::PList(std::move(entry)), path,
+                                            std::string(kCompiledScriptCache));
   OO_LOG("script.javaScript.cache.store", "Cached compiled script {}.", path);
 }
 #endif
@@ -1119,8 +1129,8 @@ static std::optional<std::string> StringForKey(const oo::PList& dictionary,
 static std::string ValueForKey(const std::optional<std::string>& value,
                                std::string_view key) {
   if (!value.has_value())
-    OORaiseException(OOInvalidArgumentException,
-                     "Tried to add nil value for key '%s' to dictionary",
-                     std::string(key).c_str());
+    oo::RaiseException(oo::InvalidArgumentException,
+                       "Tried to add nil value for key '%s' to dictionary",
+                       std::string(key).c_str());
   return *value;
 }

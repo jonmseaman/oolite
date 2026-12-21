@@ -15,14 +15,16 @@
 	player is sent, and a native's exception. Run: bash tests/run.sh unit
 */
 
-#include "OOFoundation.h"
-#include "OOTypes.h"
-#include "OOEntityEnums.h"  // IWYU pragma: keep
+#include <gtest/gtest.h>
+
+#include "Foundation.h"
+#include "Types.h"
+#include "EntityEnums.h"  // IWYU pragma: keep
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
-#include "OODescription.h"  // IWYU pragma: keep
+#include "Description.h"  // IWYU pragma: keep
 #include <algorithm>  // IWYU pragma: keep
 #include <chrono>  // IWYU pragma: keep
 #include <condition_variable>  // IWYU pragma: keep
@@ -49,18 +51,23 @@
 class TestEntityObject;
 
 // As ShipEntity.h and PlayerEntity.h declare them (the test imports neither).
-enum class OOAlertCondition : std::int32_t {
+namespace oo {
+
+enum class AlertCondition : std::int32_t {
 	kDocked	= 0,
 	kGreen	= 1,
 	kYellow	= 2,
 	kRed		= 3
 };
 
-enum class OOSpeechSettings : std::int32_t {
+enum class SpeechSettings : std::int32_t {
 	kOff = 0,
 	kComms = 1,
 	kAll = 2
 };
+
+}  // namespace oo
+
 
 enum
 {
@@ -83,11 +90,11 @@ class TestEntityObject : public oo::Object
 public:
 	virtual const char *className() const  { return "Entity"; }	// its runtime name
 	bool isStation();
-	OOEntityStatus status();
+	oo::EntityStatus status();
 
 	std::shared_ptr<Entity> _cxxEntity;
 	bool _isStation = false;
-	OOEntityStatus _status = {};
+	oo::EntityStatus _status = {};
 };
 
 
@@ -102,7 +109,7 @@ class Entity : public oo::Object
 {
 public:
 	virtual ~Entity();
-	OOEntityStatus status();
+	oo::EntityStatus status();
 	bool getIsStation();	// what its object's -isStation forwarded to
 };
 
@@ -125,8 +132,8 @@ public:
 	double creditBalance();
 	void setCreditBalance(double value);
 	int getLegalStatus();
-	void setBounty(OOCreditsQuantity amount, OOLegalStatusReason reason);
-	OOAlertCondition getAlertCondition();
+	void setBounty(oo::CreditsQuantity amount, oo::LegalStatusReason reason);
+	oo::AlertCondition getAlertCondition();
 	int getAlertFlags();
 	double escapePodRescueTime();
 	void setEscapePodRescueTime(double seconds);
@@ -140,15 +147,15 @@ public:
 	void decreasePassengerReputation(unsigned amount);
 	void increaseParcelReputation(unsigned amount);
 	void decreaseParcelReputation(unsigned amount);
-	OODockingClearanceStatus getDockingClearanceStatus();
+	oo::DockingClearanceStatus getDockingClearanceStatus();
 	std::vector<std::string> getRoleWeights();
 	bool endScenario(const std::string &key);
 	void addMessageToReport(const std::string &report);
-	OOSpeechSettings getIsSpeechOn();
+	oo::SpeechSettings getIsSpeechOn();
 	bool replaceShipWithNamedShip(const std::string &shipKey);
 	void setDockTarget(::ShipEntity *entity);
 	void addToAdjustTime(double seconds);
-	void setTargetSystemID(OOSystemID sid);
+	void setTargetSystemID(oo::SystemID sid);
 	void addRoleToPlayer(const std::string &role);
 	void addRoleToPlayer(const std::string &role, std::size_t slot);
 
@@ -156,25 +163,25 @@ public:
 	unsigned _score = {};
 	double _credits = {};
 	int _legalStatus = {};
-	OOLegalStatusReason _bountyReason = {};
-	OOAlertCondition _alertCondition = {};
+	oo::LegalStatusReason _bountyReason = {};
+	oo::AlertCondition _alertCondition = {};
 	int _alertFlags = {};
 	double _escapePodRescueTime = {};
 	std::size_t _trumbleCount = {};
 	int _contractReputation = {}, _passengerReputation = {}, _parcelReputation = {};
-	OODockingClearanceStatus _dockingClearanceStatus = {};
+	oo::DockingClearanceStatus _dockingClearanceStatus = {};
 	std::vector<std::string> _roleWeights;
 	std::vector<std::string> _events;
 	std::vector<std::string> _report;
 	std::string _endedScenario;
-	OOSpeechSettings _speech = {};
+	oo::SpeechSettings _speech = {};
 	std::string _replacedWith;
 	uint16_t _personality = {};
-	OOEntityStatus _status = {};
+	oo::EntityStatus _status = {};
 	::ShipEntity *_dockTarget = {};
 	bool _dockTargetSet = {};
 	double _adjustTime = {};
-	OOSystemID _targetSystem = {};
+	oo::SystemID _targetSystem = {};
 	std::string _lastRole;
 	std::size_t _lastRoleSlot = {};
 	int _scriptTargetSets = {};
@@ -203,7 +210,7 @@ public:
 	double _range;
 	oo::PList _destinations;
 
-	void addCommsMessage(const std::optional<std::string> &, OOTimeDelta);
+	void addCommsMessage(const std::optional<std::string> &, oo::TimeDelta);
 	void startSpeakingString(const std::string &);
 	bool isSpeaking();
 	void stopSpeaking();
@@ -213,7 +220,7 @@ public:
 class StandInUniverse : public Universe
 {
 public:
-	void addMessage(const std::optional<std::string> &text, OOTimeDelta count) override	{ _console.push_back(text.value_or("(nil)")); _counts.push_back(count); }
+	void addMessage(const std::optional<std::string> &text, oo::TimeDelta count) override	{ _console.push_back(text.value_or("(nil)")); _counts.push_back(count); }
 	bool inInterstellarSpace() override	{ return _interstellar; }
 };
 
@@ -221,7 +228,6 @@ public:
 #include "OOJSPlayer.h"
 #include "OOJSEngineCore.h"
 
-#include "oo_test.hpp"
 
 #include <cmath>
 #include <cstdarg>
@@ -270,7 +276,7 @@ oo::PList Dict(std::initializer_list<std::pair<const char *, oo::PList>> entries
 
 
 bool TestEntityObject::isStation()  { return _isStation; }
-OOEntityStatus TestEntityObject::status()  { return _status; }
+oo::EntityStatus TestEntityObject::status()  { return _status; }
 
 
 // The player's object (in the game the ship's facade over the C++ player),
@@ -294,7 +300,7 @@ public:
 #include "EntityHelpersStandIn.h"	// EntityHelpers.mm's, on the test's objects
 
 Entity::~Entity() = default;
-OOEntityStatus Entity::status()  { return static_cast<PlayerEntity *>(this)->_status; }
+oo::EntityStatus Entity::status()  { return static_cast<PlayerEntity *>(this)->_status; }
 
 // The object of each C++ part the script handed over (a station's), and the player's for any other
 // (the binding hands over the C++ entity, where it handed over the object).
@@ -312,7 +318,7 @@ std::optional<std::string> PlayerEntity::commanderName()  { return _commanderNam
 void PlayerEntity::setCommanderName(const std::optional<std::string> &value)  { _commanderName = value; }
 unsigned PlayerEntity::score()
 {
-	if (_raise)  OORaiseException(OOInvalidArgumentException, "score %s", "boom");
+	if (_raise)  oo::RaiseException(oo::InvalidArgumentException, "score %s", "boom");
 	if (_throwCxx)  throw std::runtime_error("cxx boom");
 	return _score;
 }
@@ -320,11 +326,11 @@ void PlayerEntity::setScore(unsigned value)  { _score = value; }
 double PlayerEntity::creditBalance()  { return _credits; }
 void PlayerEntity::setCreditBalance(double value)  { _credits = value; }
 int PlayerEntity::getLegalStatus()  { return _legalStatus; }
-void PlayerEntity::setBounty(OOCreditsQuantity amount, OOLegalStatusReason reason)
+void PlayerEntity::setBounty(oo::CreditsQuantity amount, oo::LegalStatusReason reason)
 {
 	_legalStatus = static_cast<int>(amount); _bountyReason = reason;
 }
-OOAlertCondition PlayerEntity::getAlertCondition()  { return _alertCondition; }
+oo::AlertCondition PlayerEntity::getAlertCondition()  { return _alertCondition; }
 int PlayerEntity::getAlertFlags()  { return _alertFlags; }
 double PlayerEntity::escapePodRescueTime()  { return _escapePodRescueTime; }
 void PlayerEntity::setEscapePodRescueTime(double seconds)  { _escapePodRescueTime = seconds; }
@@ -338,7 +344,7 @@ void PlayerEntity::increasePassengerReputation(unsigned amount)  { _passengerRep
 void PlayerEntity::decreasePassengerReputation(unsigned amount)  { _passengerReputation -= static_cast<int>(amount); }
 void PlayerEntity::increaseParcelReputation(unsigned amount)  { _parcelReputation += static_cast<int>(amount); }
 void PlayerEntity::decreaseParcelReputation(unsigned amount)  { _parcelReputation -= static_cast<int>(amount); }
-OODockingClearanceStatus PlayerEntity::getDockingClearanceStatus()  { return _dockingClearanceStatus; }
+oo::DockingClearanceStatus PlayerEntity::getDockingClearanceStatus()  { return _dockingClearanceStatus; }
 std::vector<std::string> PlayerEntity::getRoleWeights()  { return _roleWeights; }
 void ShipEntity::doScriptEvent(JSAtom message, const std::vector<oo::PList> &arguments)
 {
@@ -352,7 +358,7 @@ bool PlayerEntity::endScenario(const std::string &key)
 	return key == "oolite-tutorial";
 }
 void PlayerEntity::addMessageToReport(const std::string &report)  { _report.push_back(report); }
-OOSpeechSettings PlayerEntity::getIsSpeechOn()  { return _speech; }
+oo::SpeechSettings PlayerEntity::getIsSpeechOn()  { return _speech; }
 bool PlayerEntity::replaceShipWithNamedShip(const std::string &shipName)
 {
 	_replacedWith = shipName;
@@ -361,12 +367,12 @@ bool PlayerEntity::replaceShipWithNamedShip(const std::string &shipName)
 void ShipEntity::setEntityPersonalityInt(uint16_t value)  { static_cast<PlayerEntity *>(this)->_personality = value; }
 void PlayerEntity::setDockTarget(::ShipEntity *entity)  { _dockTarget = entity; _dockTargetSet = true; }
 void PlayerEntity::addToAdjustTime(double seconds)  { _adjustTime += seconds; }
-void PlayerEntity::setTargetSystemID(OOSystemID sid)  { _targetSystem = sid; }
+void PlayerEntity::setTargetSystemID(oo::SystemID sid)  { _targetSystem = sid; }
 void PlayerEntity::addRoleToPlayer(const std::string &role)  { _lastRole = role; _lastRoleSlot = 999; }
 void PlayerEntity::addRoleToPlayer(const std::string &role, std::size_t slot)  { _lastRole = role; _lastRoleSlot = slot; }
 
 
-void Universe::addCommsMessage(const std::optional<std::string> &text, OOTimeDelta count)	{ _comms.push_back(text.value_or("(nil)")); _counts.push_back(count); }
+void Universe::addCommsMessage(const std::optional<std::string> &text, oo::TimeDelta count)	{ _comms.push_back(text.value_or("(nil)")); _counts.push_back(count); }
 void Universe::startSpeakingString(const std::string &text)	{ _spoken.push_back(text); }
 bool Universe::isSpeaking()	{ return _speaking; }
 void Universe::stopSpeaking()	{ _stops++; _speaking = false; }
@@ -374,20 +380,25 @@ oo::PList Universe::nearbyDestinationsWithinRange(double range)	{ _range = range
 
 
 // The display strings, as PlayerEntity.m and OOConstToString.mm make them, for what the test uses.
-std::optional<std::string> OODisplayRatingStringFromKillCount(unsigned kills)
+namespace oo {
+
+std::optional<std::string> DisplayRatingStringFromKillCount(unsigned kills)
 {
 	return kills >= 8 ? std::optional<std::string>("Poor") : std::optional<std::string>("Harmless");
 }
 
-std::optional<std::string> OODisplayStringFromLegalStatus(int legalStatus)
+std::optional<std::string> DisplayStringFromLegalStatus(int legalStatus)
 {
 	if (legalStatus < 0)  return std::nullopt;
 	return legalStatus == 0 ? "Clean" : (legalStatus <= 50 ? "Offender" : "Fugitive");
 }
 
-std::string DockingClearanceStatusToString(OODockingClearanceStatus dockingClearanceStatus)
+}  // namespace oo
+
+
+std::string DockingClearanceStatusToString(oo::DockingClearanceStatus dockingClearanceStatus)
 {
-	return dockingClearanceStatus == OODockingClearanceStatus::kGranted ? "DOCKING_CLEARANCE_STATUS_GRANTED" : "DOCKING_CLEARANCE_STATUS_NONE";
+	return dockingClearanceStatus == oo::DockingClearanceStatus::kGranted ? "DOCKING_CLEARANCE_STATUS_GRANTED" : "DOCKING_CLEARANCE_STATUS_NONE";
 }
 
 
@@ -629,16 +640,16 @@ void SetUpContext()
 	sPlayer->_score = 5;
 	sPlayer->_credits = 100.5;
 	sPlayer->_legalStatus = 30;
-	sPlayer->_alertCondition = OOAlertCondition::kYellow;
+	sPlayer->_alertCondition = oo::AlertCondition::kYellow;
 	sPlayer->_alertFlags = ALERT_FLAG_MASS_LOCK | ALERT_FLAG_ENERGY;
 	sPlayer->_escapePodRescueTime = 3600;
 	sPlayer->_trumbleCount = 12;
 	sPlayer->_contractReputation = 35;
 	sPlayer->_passengerReputation = -17;
 	sPlayer->_parcelReputation = 70;
-	sPlayer->_dockingClearanceStatus = OODockingClearanceStatus::kGranted;
+	sPlayer->_dockingClearanceStatus = oo::DockingClearanceStatus::kGranted;
 	sPlayer->_roleWeights = { "trader", "pirate", "trader" };
-	sPlayer->_status = OOEntityStatus::kDocked;
+	sPlayer->_status = oo::EntityStatus::kDocked;
 	sPlayer->_targetSystem = -1;
 	sStation = oo::test::NewRetained<TestEntityObject>();
 	sStation->_cxxEntity = oo::makeShared<ShipEntity>();
@@ -677,7 +688,7 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 
 std::string Events()
@@ -693,18 +704,18 @@ std::string Events()
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSPlayer, registration)
 {
 	SetUpContext();
-	OO_CHECK_EQ(sConverters[JSPlayerClassID()], 1);
+	EXPECT_EQ(sConverters[JSPlayerClassID()], 1);
 	const char *playerClassName = OOJSClassName(JSPlayerClassID());
-	OO_CHECK(playerClassName != nullptr && std::strcmp(playerClassName, "Player") == 0);
+	EXPECT_TRUE(playerClassName != nullptr && std::strcmp(playerClassName, "Player") == 0);
 	JSValue prototype = JS_GetClassProto(sContext, JSPlayerClassID());
-	OO_CHECK(JS_IsObject(prototype));
+	EXPECT_TRUE(JS_IsObject(prototype));
 	JS_FreeValue(sContext, prototype);
 	JSValue player = JS_GetPropertyStr(sContext, sGlobal, "player");
 	JSValue playerObject = JSPlayerObject();
-	OO_CHECK(JS_IsObject(player) && JS_VALUE_GET_PTR(player) == JS_VALUE_GET_PTR(playerObject));
+	EXPECT_TRUE(JS_IsObject(player) && JS_VALUE_GET_PTR(player) == JS_VALUE_GET_PTR(playerObject));
 	JS_FreeValue(sContext, playerObject);
 	JS_FreeValue(sContext, player);
 	OO_CHECK_EVAL("typeof Player", "function");
@@ -713,11 +724,11 @@ OO_TEST(registration)
 	OO_CHECK_EVAL("(function () { player = 5; return player instanceof Player; })()", "true");	// read-only
 	OO_CHECK_EVAL("Object.keys(Player.prototype).join()",
 				  "alertAltitude,alertCondition,alertEnergy,alertHostiles,alertMassLocked,alertTemperature,bounty,contractReputation,contractReputationPrecise,credits,dockingClearanceStatus,escapePodRescueTime,legalStatus,name,parcelReputation,parcelReputationPrecise,passengerReputation,passengerReputationPrecise,rank,roleWeights,score,trumbleCount");
-	OO_CHECK(OOPlayerForScripting() == sPlayer);
+	EXPECT_TRUE(OOPlayerForScripting() == sPlayer);
 }
 
 
-OO_TEST(readProperties)
+TEST(OOJSPlayer, readProperties)
 {
 	SetUpContext();
 	sPlayer->_scriptTargetSets = 0;
@@ -740,11 +751,11 @@ OO_TEST(readProperties)
 	OO_CHECK_EVAL("player.name + ':' + player.legalStatus", "null:null");
 	sPlayer->_commanderName = "Jameson";
 	sPlayer->_legalStatus = 30;
-	OO_CHECK(sPlayer->_scriptTargetSets > 0);	// every native asks for the player for scripting
+	EXPECT_TRUE(sPlayer->_scriptTargetSets > 0);	// every native asks for the player for scripting
 }
 
 
-OO_TEST(writeProperties)
+TEST(OOJSPlayer, writeProperties)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("(function () { player.name = 'Blake'; return player.name; })()", "Blake");
@@ -764,7 +775,7 @@ OO_TEST(writeProperties)
 	sPlayer->_credits = 100.5;
 
 	OO_CHECK_EVAL("(function () { player.bounty = 60; return player.bounty + ':' + player.legalStatus; })()", "60:Fugitive");
-	OO_CHECK(sPlayer->_bountyReason == OOLegalStatusReason::kByScript);
+	EXPECT_TRUE(sPlayer->_bountyReason == oo::LegalStatusReason::kByScript);
 	OO_CHECK_EVAL("(function () { player.bounty = -10; return player.bounty; })()", "0");
 	OO_CHECK_EVAL("(function () { player.bounty = 'x'; return 'set'; })()", "threw: bad property value");
 	sPlayer->_legalStatus = 30;
@@ -778,102 +789,102 @@ OO_TEST(writeProperties)
 }
 
 
-OO_TEST(messages)
+TEST(OOJSPlayer, messages)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("player.commsMessage('Hello')", "undefined");
 	OO_CHECK_EVAL("player.commsMessage('Again', 10)", "undefined");
-	OO_CHECK(sUniverse->_comms == (std::vector<std::string>{ "Hello", "Again" }));
-	OO_CHECK(sUniverse->_counts == (std::vector<double>{ 4.5, 10 }));
-	OO_CHECK_EQ(Events(), std::string("commsMessageReceived(Hello, null); commsMessageReceived(Again, null)"));
+	EXPECT_TRUE(sUniverse->_comms == (std::vector<std::string>{ "Hello", "Again" }));
+	EXPECT_TRUE(sUniverse->_counts == (std::vector<double>{ 4.5, 10 }));
+	EXPECT_EQ(Events(), std::string("commsMessageReceived(Hello, null); commsMessageReceived(Again, null)"));
 	OO_CHECK_EVAL("player.commsMessage()", "threw: bad arguments: Player.commsMessage(0) - / message and optional duration");
-	OO_CHECK_EQ(sUniverse->_comms.size(), static_cast<std::size_t>(2));
+	EXPECT_EQ(sUniverse->_comms.size(), static_cast<std::size_t>(2));
 	// Any duration that converts to a number will do, NaN included.
 	OO_CHECK_EVAL("player.commsMessage('x', 'y')", "undefined");
-	OO_CHECK(sUniverse->_comms.size() == 3 && std::isnan(sUniverse->_counts[2]));
-	OO_CHECK_EQ(Events(), std::string("commsMessageReceived(x, null)"));
+	EXPECT_TRUE(sUniverse->_comms.size() == 3 && std::isnan(sUniverse->_counts[2]));
+	EXPECT_EQ(Events(), std::string("commsMessageReceived(x, null)"));
 	sUniverse->_counts.clear();
 
 	OO_CHECK_EVAL("player.consoleMessage('Status')", "undefined");
 	OO_CHECK_EVAL("player.consoleMessage('Longer', 7.5)", "undefined");
-	OO_CHECK(sUniverse->_console == (std::vector<std::string>{ "Status", "Longer" }));
-	OO_CHECK(sUniverse->_counts == (std::vector<double>{ 3.0, 7.5 }));
+	EXPECT_TRUE(sUniverse->_console == (std::vector<std::string>{ "Status", "Longer" }));
+	EXPECT_TRUE(sUniverse->_counts == (std::vector<double>{ 3.0, 7.5 }));
 	OO_CHECK_EVAL("player.consoleMessage(null)", "threw: bad arguments: Player.consoleMessage(1) - / message and optional duration");
-	OO_CHECK_EQ(Events(), std::string());
+	EXPECT_EQ(Events(), std::string());
 
 	OO_CHECK_EVAL("player.addMessageToArrivalReport('Cargo delivered.')", "undefined");
-	OO_CHECK(sPlayer->_report == (std::vector<std::string>{ "Cargo delivered." }));
+	EXPECT_TRUE(sPlayer->_report == (std::vector<std::string>{ "Cargo delivered." }));
 	OO_CHECK_EVAL("player.addMessageToArrivalReport()", "threw: bad arguments: Player.addMessageToArrivalReport(0) - / string (arrival message)");
 
 	// Speech: spoken only when speech is on for comms; stopped only while speaking.
-	sPlayer->_speech = OOSpeechSettings::kOff;
+	sPlayer->_speech = oo::SpeechSettings::kOff;
 	OO_CHECK_EVAL("player.audioMessage('quiet')", "undefined");
-	sPlayer->_speech = OOSpeechSettings::kComms;
+	sPlayer->_speech = oo::SpeechSettings::kComms;
 	OO_CHECK_EVAL("player.audioMessage('loud')", "undefined");
-	sPlayer->_speech = OOSpeechSettings::kAll;
+	sPlayer->_speech = oo::SpeechSettings::kAll;
 	OO_CHECK_EVAL("player.audioMessage('louder')", "undefined");
-	OO_CHECK(sUniverse->_spoken == (std::vector<std::string>{ "loud", "louder" }));
+	EXPECT_TRUE(sUniverse->_spoken == (std::vector<std::string>{ "loud", "louder" }));
 	OO_CHECK_EVAL("player.audioMessage()", "threw: bad arguments: Player.audioMessage(0) - / audiomessage (string)");
 	OO_CHECK_EVAL("player.stopAudioMessage()", "undefined");
-	OO_CHECK_EQ(sUniverse->_stops, 0);
+	EXPECT_EQ(sUniverse->_stops, 0);
 	sUniverse->_speaking = true;
 	OO_CHECK_EVAL("player.stopAudioMessage()", "undefined");
-	OO_CHECK_EQ(sUniverse->_stops, 1);
+	EXPECT_EQ(sUniverse->_stops, 1);
 }
 
 
-OO_TEST(reputationsAndScenarios)
+TEST(OOJSPlayer, reputationsAndScenarios)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("[player.increaseContractReputation(), player.decreasePassengerReputation(), player.increaseParcelReputation(), player.decreaseParcelReputation(), player.increasePassengerReputation(), player.decreaseContractReputation()].join()",
 				  ",,,,,");
-	OO_CHECK_EQ(sPlayer->_contractReputation, 35);
-	OO_CHECK_EQ(sPlayer->_passengerReputation, -17);
-	OO_CHECK_EQ(sPlayer->_parcelReputation, 70);
+	EXPECT_EQ(sPlayer->_contractReputation, 35);
+	EXPECT_EQ(sPlayer->_passengerReputation, -17);
+	EXPECT_EQ(sPlayer->_parcelReputation, 70);
 	OO_CHECK_EVAL("(function () { player.increaseContractReputation(); return player.contractReputationPrecise; })()", "3.6");
 	sPlayer->_contractReputation = 35;
 
 	OO_CHECK_EVAL("player.endScenario('oolite-tutorial')", "true");
 	OO_CHECK_EVAL("player.endScenario('other')", "false");
-	OO_CHECK_EQ(sPlayer->_endedScenario, std::string("other"));
+	EXPECT_EQ(sPlayer->_endedScenario, std::string("other"));
 	OO_CHECK_EVAL("player.endScenario()", "threw: bad arguments: Player.endScenario(0) - / scenario key");
 
 	// setPlayerRole() and setEscapePodDestination() succeed without setting a result, so the test
 	// does not look at what the call gives.
 	OO_CHECK_EVAL("(player.setPlayerRole('hunter'), 'called')", "called");
-	OO_CHECK(sPlayer->_lastRole == "hunter" && sPlayer->_lastRoleSlot == 999);
+	EXPECT_TRUE(sPlayer->_lastRole == "hunter" && sPlayer->_lastRoleSlot == 999);
 	OO_CHECK_EVAL("(player.setPlayerRole('miner', 3), 'called')", "called");
-	OO_CHECK(sPlayer->_lastRole == "miner" && sPlayer->_lastRoleSlot == 3);
+	EXPECT_TRUE(sPlayer->_lastRole == "miner" && sPlayer->_lastRoleSlot == 3);
 	OO_CHECK_EVAL("(player.setPlayerRole('miner', -1), 'called')", "called");
-	OO_CHECK(sPlayer->_lastRoleSlot == 4294967295u);	// as an ECMA uint32
+	EXPECT_TRUE(sPlayer->_lastRoleSlot == 4294967295u);	// as an ECMA uint32
 	OO_CHECK_EVAL("player.setPlayerRole()", "threw: bad arguments: Player.setPlayerRole(0) - / string (role) [, number (index)]");
 }
 
 
-OO_TEST(replaceShip)
+TEST(OOJSPlayer, replaceShip)
 {
 	SetUpContext();
 	OO_CHECK_EVAL("player.replaceShip('cobra3-player')", "true");
-	OO_CHECK_EQ(sPlayer->_replacedWith, std::string("cobra3-player"));
-	OO_CHECK_EQ(Events(), std::string("playerReplacedShip(PlayerEntity); playerBoughtNewShip(PlayerEntity, 0)"));
+	EXPECT_EQ(sPlayer->_replacedWith, std::string("cobra3-player"));
+	EXPECT_EQ(Events(), std::string("playerReplacedShip(PlayerEntity); playerBoughtNewShip(PlayerEntity, 0)"));
 	OO_CHECK_EVAL("player.replaceShip('no-such-ship', 12)", "false");
-	OO_CHECK_EQ(sPlayer->_personality, 12);	// the personality is set either way
-	OO_CHECK_EQ(Events(), std::string());
+	EXPECT_EQ(sPlayer->_personality, 12);	// the personality is set either way
+	EXPECT_EQ(Events(), std::string());
 	OO_CHECK_EVAL("player.replaceShip('cobra3-player', 32767)", "true");
-	OO_CHECK_EQ(sPlayer->_personality, 12);	// out of range
+	EXPECT_EQ(sPlayer->_personality, 12);	// out of range
 	OO_CHECK_EVAL("player.replaceShip('cobra3-player', -1)", "true");
-	OO_CHECK_EQ(sPlayer->_personality, 12);
+	EXPECT_EQ(sPlayer->_personality, 12);
 	OO_CHECK_EVAL("player.replaceShip('cobra3-player', 32766)", "true");
-	OO_CHECK_EQ(sPlayer->_personality, 32766);
+	EXPECT_EQ(sPlayer->_personality, 32766);
 	Events();
 	OO_CHECK_EVAL("player.replaceShip()", "threw: bad arguments: Player.replaceShip(0) - / string (shipyard key)");
-	sPlayer->_status = OOEntityStatus::kInFlight;
+	sPlayer->_status = oo::EntityStatus::kInFlight;
 	OO_CHECK_EVAL("player.replaceShip('cobra3-player')", "threw: Player.replaceShip() only works while the player is docked.");
-	sPlayer->_status = OOEntityStatus::kDocked;
+	sPlayer->_status = oo::EntityStatus::kDocked;
 }
 
 
-OO_TEST(escapePodDestination)
+TEST(OOJSPlayer, escapePodDestination)
 {
 	SetUpContext();
 	// Only while the escape pod is in flight (the player is stale).
@@ -882,12 +893,12 @@ OO_TEST(escapePodDestination)
 
 	sPlayer->_dockTargetSet = false;
 	OO_CHECK_EVAL("(player.setEscapePodDestination(station), 'called')", "called");
-	OO_CHECK(sPlayer->_dockTargetSet && sPlayer->_dockTarget == sStationShip);
+	EXPECT_TRUE(sPlayer->_dockTargetSet && sPlayer->_dockTarget == sStationShip);
 	OO_CHECK_EVAL("(player.setEscapePodDestination(null), 'called')", "called");
-	OO_CHECK(sPlayer->_dockTarget == nullptr);
+	EXPECT_TRUE(sPlayer->_dockTarget == nullptr);
 	sPlayer->_dockTarget = sStationShip;
 	OO_CHECK_EVAL("(player.setEscapePodDestination(false), 'called')", "called");
-	OO_CHECK(sPlayer->_dockTarget == nullptr);
+	EXPECT_TRUE(sPlayer->_dockTarget == nullptr);
 
 	OO_CHECK_EVAL("player.setEscapePodDestination(freighter)", "threw: bad arguments: Player.setEscapePodDestination(1) - / a valid station, null, or 'NEARBY_SYSTEM'");
 	OO_CHECK_EVAL("player.setEscapePodDestination(true)", "threw: bad arguments: Player.setEscapePodDestination(1) - / a valid station, null, or 'NEARBY_SYSTEM'");
@@ -900,11 +911,11 @@ OO_TEST(escapePodDestination)
 	sPlayer->_adjustTime = 0;
 	sUniverse->_destinations = oo::PList(oo::PList::Array{});
 	OO_CHECK_EVAL("(player.setEscapePodDestination('NEARBY_SYSTEM'), 'called')", "called");
-	OO_CHECK(sPlayer->_dockTarget == nullptr && sPlayer->_adjustTime == 0 && sPlayer->_targetSystem == -1);
-	OO_CHECK(sUniverse->_range == 7.0);
+	EXPECT_TRUE(sPlayer->_dockTarget == nullptr && sPlayer->_adjustTime == 0 && sPlayer->_targetSystem == -1);
+	EXPECT_TRUE(sUniverse->_range == 7.0);
 	sUniverse->_interstellar = true;
 	OO_CHECK_EVAL("(player.setEscapePodDestination('NEARBY_SYSTEM'), 'called')", "called");
-	OO_CHECK(sUniverse->_range == 3.5);
+	EXPECT_TRUE(sUniverse->_range == 3.5);
 	sUniverse->_interstellar = false;
 	// Systems going nova are skipped (but not the first one, which the loop never looks at); with
 	// one left, it is chosen without a random draw. The target is its index in the list that is left.
@@ -913,16 +924,16 @@ OO_TEST(escapePodDestination)
 		Dict({ { "distance", oo::PList(1.0) }, { "sysID", oo::PList(18) }, { "nova", oo::PList(true) } }),
 	});
 	OO_CHECK_EVAL("(player.setEscapePodDestination('NEARBY_SYSTEM'), 'called')", "called");
-	OO_CHECK_EQ(sPlayer->_targetSystem, 0);
-	OO_CHECK(sPlayer->_adjustTime >= (0.2 + 4.0) * 3600.0 + 0 && sPlayer->_adjustTime <= (0.2 + 4.0) * 3600.0 + 5400.0 * 127);
-	OO_CHECK(std::fmod(sPlayer->_adjustTime - (0.2 + 4.0) * 3600.0, 5400.0) == 0);
+	EXPECT_EQ(sPlayer->_targetSystem, 0);
+	EXPECT_TRUE(sPlayer->_adjustTime >= (0.2 + 4.0) * 3600.0 + 0 && sPlayer->_adjustTime <= (0.2 + 4.0) * 3600.0 + 5400.0 * 127);
+	EXPECT_TRUE(std::fmod(sPlayer->_adjustTime - (0.2 + 4.0) * 3600.0, 5400.0) == 0);
 
 	gOOJSPlayerIfStale = nullptr;
 	sPlayer->_targetSystem = -1;
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSPlayer, nativeExceptions)
 {
 	SetUpContext();
 	sPlayer->_raise = true;
@@ -932,9 +943,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("player.rank", "threw: Native exception: cxx boom");
 	sPlayer->_throwCxx = false;
 	OO_CHECK_EVAL("player.score", "5");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

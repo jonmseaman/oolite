@@ -28,13 +28,16 @@ SOFTWARE.
 #include "OOJSFrameCallbacks.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <memory>
 #include <new>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "oofnd/Date.hpp"
 #include "oofnd/Log.hpp"
-#include "oofnd/objc/OOAssert.h"
+#include "oofnd/objc/Assert.h"
 
 /*
         By default, tracking IDs are scrambled to discourage people from trying
@@ -78,12 +81,12 @@ constexpr uint32_t kIDScrambleMask = 0;
 constexpr uint32_t kIDIncrement = 1;
 #else
 constexpr uint32_t kIDScrambleMask = 0x2315EB16;  // Just a random number.
-constexpr uint32_t kIDIncrement =
-    992699;  // A large prime number, to produce a non-obvious sequence which
-             // still uses all 2^32 values.
+// A large prime number, to produce a non-obvious sequence which still uses all
+// 2^32 values.
+constexpr uint32_t kIDIncrement = 992699;
 #endif
 
-using CallbackEntry = struct {
+struct CallbackEntry {
   JSValue callback;  // Owned.
   uint32_t trackingID;
   uint32_t _padding;
@@ -96,19 +99,22 @@ using CallbackEntry = struct {
    observer is needed.
 */
 static std::vector<CallbackEntry> sCallbacks;
+
 // A deferred add or remove.
-using DeferredOperation = struct {
+struct DeferredOperation {
   std::string operation;  // "add" or "remove"
   uint32_t trackingID;
   std::shared_ptr<OOJSValue> value;  // the callback, for "add"
 };
 
 namespace {
-static std::vector<DeferredOperation>*
-    sDeferredOps;  // Deferred adds/removes while running.
+// Deferred adds/removes while running.
+static std::unique_ptr<std::vector<DeferredOperation>> sDeferredOps;
 }  // namespace
+
 static uint32_t sNextID;
 static std::optional<uint32_t> sIDSeed;  // set by a headless game
+
 namespace {
 static bool sRunning;
 }  // namespace
@@ -135,12 +141,14 @@ namespace {
 static bool RemoveCallbackWithTrackingID(JSContext* context,
                                          uint32_t trackingID);
 }  // namespace
+
 static void RemoveCallbackAtIndex(JSContext* context, std::size_t index);
 
 namespace {
 static void QueueDeferredOperation(const std::string& opType,
                                    uint32_t trackingID, OOJSValue* value);
 }  // namespace
+
 static void RunDeferredOperations(JSContext* context);
 
 static const JSCFunctionListEntry sFrameCallbackMethods[] = {
@@ -168,7 +176,7 @@ void InitOOJSFrameCallbacks(JSContext* context, JSValueConst global) {
   if (sIDSeed.has_value()) {
     sNextID = *sIDSeed;
   } else {
-    sNextID = oo::date::timeIntervalSinceReferenceDate();
+    sNextID = static_cast<uint32_t>(oo::date::timeIntervalSinceReferenceDate());
   }
 #endif
 }
@@ -177,12 +185,12 @@ void OOJSFrameCallbacksSetIDSeed(std::optional<uint32_t> seed) {
   sIDSeed = seed;
 }
 
-void OOJSFrameCallbacksInvoke(OOTimeDelta inDeltaT) {
+void OOJSFrameCallbacksInvoke(oo::TimeDelta inDeltaT) {
   OOCAssert(!sRunning, "%s cannot be called while frame callbacks are running.",
             __PRETTY_FUNCTION__);
 
   if (!sCallbacks.empty()) {
-    const OOTimeDelta delta =
+    const oo::TimeDelta delta =
         inDeltaT *
         (UNIVERSE != nullptr ? UNIVERSE->getTimeAccelerationFactor() : 0.0);
     JSContext* context = OOJSAcquireContext();
@@ -218,10 +226,9 @@ void OOJSFrameCallbacksInvoke(OOTimeDelta inDeltaT) {
     JS_FreeValue(context, global);
     JS_FreeValue(context, deltaVal);
 
-    if (EXPECT_NOT(sDeferredOps != nullptr)) {
+    if (sDeferredOps != nullptr) [[unlikely]] {
       RunDeferredOperations(context);
-      delete sDeferredOps;
-      sDeferredOps = nullptr;
+      sDeferredOps.reset();
     }
     OOJSRelinquishContext(context);
   }
@@ -242,14 +249,17 @@ void OOJSFrameCallbacksRemoveAll() {
 // MARK: Methods
 
 // addFrameCallback(callback : Function) : Number
-static JSValue GlobalAddFrameCallback(OOJS_NATIVE_ARGS) {
+static JSValue GlobalAddFrameCallback(JSContext* context,
+                                      JSValueConst /*oojsThis*/, int argc,
+                                      JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   // Get callback argument and verify that it's a function.
   JSValueConst callback = OOJS_ARGV[0];
-  if (EXPECT_NOT(argc < 1 || !OOJSValueIsFunction(context, callback))) {
+  if (argc < 1 || !OOJSValueIsFunction(context, callback)) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "addFrameCallback",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt, "function");
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
+                           "function");
     return JS_EXCEPTION;
   }
 
@@ -257,10 +267,11 @@ static JSValue GlobalAddFrameCallback(OOJS_NATIVE_ARGS) {
   uint32_t trackingID = sNextID ^ kIDScrambleMask;
   sNextID += kIDIncrement;
 
-  if (EXPECT(!sRunning)) {
+  if (!sRunning) [[likely]] {
     // Add to list immediately.
     std::optional<std::string> errorString;
-    if (EXPECT_NOT(!AddCallback(context, callback, trackingID, &errorString))) {
+    if (!AddCallback(context, callback, trackingID, &errorString))
+        [[unlikely]] {
       OOJSReportError(context, "%s",
                       (errorString ? errorString->c_str() : "(null)"));
       return JS_EXCEPTION;
@@ -275,30 +286,32 @@ static JSValue GlobalAddFrameCallback(OOJS_NATIVE_ARGS) {
         OOJSValue::valueWithJSValue(callback, context).get());
   }
 
-  OOJS_RETURN_INT(trackingID);
+  OOJS_RETURN_INT(static_cast<int32_t>(trackingID));
 
   OOJS_NATIVE_EXIT
 }
 
 // removeFrameCallback(trackingID : Number)
-static JSValue GlobalRemoveFrameCallback(OOJS_NATIVE_ARGS) {
+static JSValue GlobalRemoveFrameCallback(JSContext* context,
+                                         JSValueConst /*oojsThis*/, int argc,
+                                         JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   // Get tracking ID argument.
   uint32_t trackingID;
-  if (EXPECT_NOT(argc < 1 ||
-                 JS_ToUint32(context, &trackingID, OOJS_ARGV[0]) < 0)) {
+  if (argc < 1 || JS_ToUint32(context, &trackingID, OOJS_ARGV[0]) < 0)
+      [[unlikely]] {
     if (JS_HasException(context))
       JS_FreeValue(context, JS_GetException(context));
     OOJSReportBadArguments(context, std::nullopt, "removeFrameCallback",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "frame callback tracking ID");
     return JS_EXCEPTION;
   }
 
-  if (EXPECT(!sRunning)) {
+  if (!sRunning) [[likely]] {
     // Remove it.
-    if (EXPECT_NOT(!RemoveCallbackWithTrackingID(context, trackingID))) {
+    if (!RemoveCallbackWithTrackingID(context, trackingID)) [[unlikely]] {
       OOJSReportWarning(context, "removeFrameCallback(): invalid tracking ID.");
     }
   } else {
@@ -315,10 +328,12 @@ static JSValue GlobalRemoveFrameCallback(OOJS_NATIVE_ARGS) {
 }
 
 // isValidFrameCallback(trackingID : Number)
-static JSValue GlobalIsValidFrameCallback(OOJS_NATIVE_ARGS) {
+static JSValue GlobalIsValidFrameCallback(JSContext* context,
+                                          JSValueConst /*oojsThis*/, int argc,
+                                          JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(argc < 1)) {
+  if (argc < 1) [[unlikely]] {
     OOJSReportBadArguments(context, std::nullopt, "isValidFrameCallback", 0,
                            OOJS_ARGV, std::nullopt,
                            "frame callback tracking ID");
@@ -327,7 +342,7 @@ static JSValue GlobalIsValidFrameCallback(OOJS_NATIVE_ARGS) {
 
   // Get tracking ID argument.
   uint32_t trackingID;
-  if (EXPECT_NOT(JS_ToUint32(context, &trackingID, OOJS_ARGV[0]) < 0)) {
+  if (JS_ToUint32(context, &trackingID, OOJS_ARGV[0]) < 0) [[unlikely]] {
     JS_FreeValue(context, JS_GetException(context));
     OOJS_RETURN_BOOL(false);
   }
@@ -349,7 +364,7 @@ static bool AddCallback(JSContext* context, JSValueConst callback,
   OOCAssert(!sRunning, "%s cannot be called while frame callbacks are running.",
             __PRETTY_FUNCTION__);
 
-  if (EXPECT_NOT(sCallbacks.size() == sCallbacks.capacity())) {
+  if (sCallbacks.size() == sCallbacks.capacity()) [[unlikely]] {
     if (!GrowCallbackList(context, errorString)) return false;
   }
 
@@ -453,7 +468,7 @@ static void QueueDeferredOperation(const std::string& opType,
             __PRETTY_FUNCTION__);
 
   if (sDeferredOps == nullptr)
-    sDeferredOps = new std::vector<DeferredOperation>;
+    sDeferredOps = std::make_unique<std::vector<DeferredOperation>>();
   sDeferredOps->push_back(
       DeferredOperation{opType, trackingID, oo::share(value)});
 }
@@ -462,7 +477,7 @@ static void QueueDeferredOperation(const std::string& opType,
 static void RunDeferredOperations(JSContext* context) {
   FCBLog("script.frameCallback.debug.run-deferred",
          "Running {} deferred frame callback operations.",
-         (long)sDeferredOps->size());
+         static_cast<std::uint64_t>(sDeferredOps->size()));
   FCBLogIndentIf("script.frameCallback.debug.run-deferred");
 
   for (const DeferredOperation& operation : *sDeferredOps) {

@@ -15,23 +15,29 @@
 #include <cmath>
 #include <cstdlib>
 
-#include "OOBasicMaterial.h"
-#include "OOTexture.h"
+#include <gtest/gtest.h>
+
+#include "BasicMaterial.h"
+#include "Texture.h"
 #include "oo_gl_test_context.hpp"
-#include "oo_test.hpp"
 
 /*	The game's OOLogging.mm reaches the resource manager, so it is not
    linked; what the material and the GL error check call of it is defined here.
 */
-void OOLogGenericSubclassResponsibilityForFunction(const char* inFunction) {
+namespace oo {
+
+void LogGenericSubclassResponsibilityForFunction(const char* inFunction) {
   (void)inFunction;
 }
-void OOLogGenericParameterErrorForFunction(const char* inFunction) {
+void LogGenericParameterErrorForFunction(const char* inFunction) {
   (void)inFunction;
 }
-void OOLogIndent(void) {
+void LogIndent(void) {
 }  // OOOpenGL.mm's error check (OOGL) indents what it logs
-void OOLogOutdent(void) {}
+void LogOutdent(void) {}
+
+}  // namespace oo
+
 
 /*	OOTexture (OOTexture.mm links the texture loaders and the game) stands
    in for the one class method the material sends, and counts it.
@@ -39,18 +45,23 @@ void OOLogOutdent(void) {}
 static int gTextureApplyNones = 0;
 
 // The C++ OOTexture's static member.
-void OOTexture::applyNone() { gTextureApplyNones++; }
+void oo::Texture::applyNone() { gTextureApplyNones++; }
 
 // Link stubs, never reached here:
 // OOMaterialSpecifier.mm's texture specifiers, and OOOpenGL.mm's GL state dump.
-oo::PList OOTextureSpecFromObject(const oo::PList&,
+namespace oo {
+
+oo::PList TextureSpecFromObject(const oo::PList&,
                                       const std::optional<std::string>&) {
   std::abort();
 }
-OOOpenGLExtensionManager* OOOpenGLExtensionManager::sharedManager() {
+
+}  // namespace oo
+
+oo::OpenGLExtensionManager* oo::OpenGLExtensionManager::sharedManager() {
   std::abort();
 }
-GLint OOOpenGLExtensionManager::textureUnitCount() { std::abort(); }
+GLint oo::OpenGLExtensionManager::textureUnitCount() { std::abort(); }
 // OOOpenGLStateManager.mm's (linked for the debug build's
 // OOGLNoteCurrentFunction) multitexture entry points live in
 // OOOpenGLExtensionManager.mm, which this test stubs; never called here.
@@ -87,12 +98,12 @@ bool Universe::useShaders() { return false; }
 
 // A C++ subclass, as OOSingleTextureMaterial is: it denies specular, and asks
 // the base class.
-class TestSubMaterial : public OOBasicMaterial {
+class TestSubMaterial : public oo::BasicMaterial {
  public:
   bool permitSpecular() override { return false; }
   bool doApply() override {
     doApplies++;
-    return OOBasicMaterial::doApply();
+    return oo::BasicMaterial::doApply();
   }
 
   int doApplies = 0;
@@ -112,28 +123,28 @@ bool Same(const GLfloat* a, std::initializer_list<GLfloat> b) {
   return true;
 }
 
-Components Diffuse(OOBasicMaterial* m) {
+Components Diffuse(oo::BasicMaterial* m) {
   Components c = {};
   m->getDiffuseComponents(c.v);
   return c;
 }
-Components Ambient(OOBasicMaterial* m) {
+Components Ambient(oo::BasicMaterial* m) {
   Components c = {};
   m->getAmbientComponents(c.v);
   return c;
 }
-Components Specular(OOBasicMaterial* m) {
+Components Specular(oo::BasicMaterial* m) {
   Components c = {};
   m->getSpecularComponents(c.v);
   return c;
 }
-Components Emission(OOBasicMaterial* m) {
+Components Emission(oo::BasicMaterial* m) {
   Components c = {};
   m->getEmissionComponents(c.v);
   return c;
 }
 
-bool SameColor(const std::shared_ptr<OOColor>& color,
+bool SameColor(const std::shared_ptr<oo::Color>& color,
                std::initializer_list<GLfloat> b) {
   if (color == nullptr) return false;
   const GLfloat v[4] = {color->redComponent(), color->greenComponent(),
@@ -155,8 +166,8 @@ GLfloat GLShininess() {
 
 oo::PList Config(oo::PList::Dict dict) { return oo::PList(std::move(dict)); }
 
-std::shared_ptr<OOBasicMaterial> Named(const char* name) {
-  return OOBasicMaterial::materialWithName(std::string(name));
+std::shared_ptr<oo::BasicMaterial> Named(const char* name) {
+  return oo::BasicMaterial::materialWithName(std::string(name));
 }
 
 std::shared_ptr<TestSubMaterial> NamedSub(
@@ -169,43 +180,43 @@ std::shared_ptr<TestSubMaterial> NamedSub(
 
 }  // namespace
 
-OO_TEST(defaults) {
+TEST(OOBasicMaterial, defaults) {
   {
-    const std::shared_ptr<OOBasicMaterial> m = Named("Hull");
-    OO_CHECK(m->name() == std::optional<std::string>("Hull"));
-    OO_CHECK(Same(Diffuse(m.get()).v, {1, 1, 1, 1}));
-    OO_CHECK(Same(Ambient(m.get()).v, {1, 1, 1, 1}));
-    OO_CHECK(Same(Specular(m.get()).v, {0, 0, 0, 1}));
-    OO_CHECK(Same(Emission(m.get()).v, {0, 0, 0, 1}));
-    OO_CHECK(m->shininess() == 0);
-    OO_CHECK(m->permitSpecular());  // no universe: not reduced detail
-    OO_CHECK(m->isFinishedLoading() && !m->wantsNormalsAsTextureCoordinates());
+    const std::shared_ptr<oo::BasicMaterial> m = Named("Hull");
+    EXPECT_TRUE(m->name() == std::optional<std::string>("Hull"));
+    EXPECT_TRUE(Same(Diffuse(m.get()).v, {1, 1, 1, 1}));
+    EXPECT_TRUE(Same(Ambient(m.get()).v, {1, 1, 1, 1}));
+    EXPECT_TRUE(Same(Specular(m.get()).v, {0, 0, 0, 1}));
+    EXPECT_TRUE(Same(Emission(m.get()).v, {0, 0, 0, 1}));
+    EXPECT_TRUE(m->shininess() == 0);
+    EXPECT_TRUE(m->permitSpecular());  // no universe: not reduced detail
+    EXPECT_TRUE(m->isFinishedLoading() && !m->wantsNormalsAsTextureCoordinates());
 #ifndef NDEBUG
-    OO_CHECK(m->allTextures().empty());
+    EXPECT_TRUE(m->allTextures().empty());
 #endif
-    OO_CHECK(
-        !OOBasicMaterial::materialWithName(std::nullopt)->name().has_value());
+    EXPECT_TRUE(
+        !oo::BasicMaterial::materialWithName(std::nullopt)->name().has_value());
   }
 }
 
-OO_TEST(emptyConfiguration) {
+TEST(OOBasicMaterial, emptyConfiguration) {
   {
     // A null configuration is an empty one: the specifier's defaults apply
     // (exponent 10, 0.2 white).
-    const std::shared_ptr<OOBasicMaterial> m =
-        OOBasicMaterial::materialWithName(std::string("Plain"), oo::PList());
-    OO_CHECK(m->name() == std::optional<std::string>("Plain"));
-    OO_CHECK(Same(Diffuse(m.get()).v, {1, 1, 1, 1}));
-    OO_CHECK(Same(Ambient(m.get()).v, {1, 1, 1, 1}));
-    OO_CHECK(Same(Specular(m.get()).v, {0.2f, 0.2f, 0.2f, 1}));
-    OO_CHECK(Same(Emission(m.get()).v, {0, 0, 0, 1}));
-    OO_CHECK(m->shininess() == 10);
+    const std::shared_ptr<oo::BasicMaterial> m =
+        oo::BasicMaterial::materialWithName(std::string("Plain"), oo::PList());
+    EXPECT_TRUE(m->name() == std::optional<std::string>("Plain"));
+    EXPECT_TRUE(Same(Diffuse(m.get()).v, {1, 1, 1, 1}));
+    EXPECT_TRUE(Same(Ambient(m.get()).v, {1, 1, 1, 1}));
+    EXPECT_TRUE(Same(Specular(m.get()).v, {0.2f, 0.2f, 0.2f, 1}));
+    EXPECT_TRUE(Same(Emission(m.get()).v, {0, 0, 0, 1}));
+    EXPECT_TRUE(m->shininess() == 10);
   }
 }
 
-OO_TEST(configuration) {
+TEST(OOBasicMaterial, configuration) {
   {
-    std::shared_ptr<OOBasicMaterial> m = OOBasicMaterial::materialWithName(
+    std::shared_ptr<oo::BasicMaterial> m = oo::BasicMaterial::materialWithName(
         std::string("Painted"),
         Config({
             {"diffuse_color", oo::PList("redColor")},
@@ -213,16 +224,16 @@ OO_TEST(configuration) {
             {"specular_color", oo::PList("blueColor")},
             {"specular_exponent", oo::PList(std::int64_t(200))},
         }));
-    OO_CHECK(Same(Diffuse(m.get()).v, {1, 0, 0, 1}));
-    OO_CHECK(Same(Ambient(m.get()).v,
+    EXPECT_TRUE(Same(Diffuse(m.get()).v, {1, 0, 0, 1}));
+    EXPECT_TRUE(Same(Ambient(m.get()).v,
                   {1, 0, 0, 1}));  // no ambient: the diffuse colour
-    OO_CHECK(Same(Emission(m.get()).v, {0, 1, 0, 1}));
-    OO_CHECK(Same(Specular(m.get()).v, {0, 0, 1, 1}));
-    OO_CHECK(m->shininess() == 128);  // clamped
+    EXPECT_TRUE(Same(Emission(m.get()).v, {0, 1, 0, 1}));
+    EXPECT_TRUE(Same(Specular(m.get()).v, {0, 0, 1, 1}));
+    EXPECT_TRUE(m->shininess() == 128);  // clamped
 
     // Legacy names; white diffuse and black emission count as none; exponent 0:
     // no specular.
-    m = OOBasicMaterial::materialWithName(
+    m = oo::BasicMaterial::materialWithName(
         std::string("Legacy"), Config({
                                    {"diffuse", oo::PList("whiteColor")},
                                    {"ambient", oo::PList("yellowColor")},
@@ -230,15 +241,15 @@ OO_TEST(configuration) {
                                    {"shininess", oo::PList(std::int64_t(0))},
                                    {"specular", oo::PList("blueColor")},
                                }));
-    OO_CHECK(Same(Diffuse(m.get()).v, {1, 1, 1, 1}));
-    OO_CHECK(Same(Ambient(m.get()).v, {1, 1, 0, 1}));
-    OO_CHECK(Same(Emission(m.get()).v, {0, 0, 0, 1}));
-    OO_CHECK(Same(Specular(m.get()).v, {0, 0, 0, 1}));
-    OO_CHECK(m->shininess() == 0);
+    EXPECT_TRUE(Same(Diffuse(m.get()).v, {1, 1, 1, 1}));
+    EXPECT_TRUE(Same(Ambient(m.get()).v, {1, 1, 0, 1}));
+    EXPECT_TRUE(Same(Emission(m.get()).v, {0, 0, 0, 1}));
+    EXPECT_TRUE(Same(Specular(m.get()).v, {0, 0, 0, 1}));
+    EXPECT_TRUE(m->shininess() == 0);
   }
 }
 
-OO_TEST(permitSpecular) {
+TEST(OOBasicMaterial, permitSpecular) {
   {
     const oo::PList config =
         Config({{"specular_exponent", oo::PList(std::int64_t(20))}});
@@ -247,90 +258,90 @@ OO_TEST(permitSpecular) {
     TestUniverse* universe = new TestUniverse();
     universe->_reducedDetail = true;
     gSharedUniverse = universe;
-    const std::shared_ptr<OOBasicMaterial> m =
-        OOBasicMaterial::materialWithName(std::string("Reduced"), config);
-    OO_CHECK(!m->permitSpecular());
-    OO_CHECK(m->shininess() == 0 && Same(Specular(m.get()).v, {0, 0, 0, 1}));
+    const std::shared_ptr<oo::BasicMaterial> m =
+        oo::BasicMaterial::materialWithName(std::string("Reduced"), config);
+    EXPECT_TRUE(!m->permitSpecular());
+    EXPECT_TRUE(m->shininess() == 0 && Same(Specular(m.get()).v, {0, 0, 0, 1}));
     universe->_reducedDetail = false;
-    OO_CHECK(m->permitSpecular());
+    EXPECT_TRUE(m->permitSpecular());
     gSharedUniverse = nullptr;
 
     // A subclass's override is asked while the superclass initialises.
     const std::shared_ptr<TestSubMaterial> sub = NamedSub(std::string("Sub"), config);
-    OO_CHECK(sub->shininess() == 0 &&
+    EXPECT_TRUE(sub->shininess() == 0 &&
              Same(Specular(sub.get()).v, {0, 0, 0, 1}));
-    OO_CHECK(sub->name() == std::optional<std::string>("Sub"));
-    OO_CHECK(Same(Diffuse(sub.get()).v, {1, 1, 1, 1}));
+    EXPECT_TRUE(sub->name() == std::optional<std::string>("Sub"));
+    EXPECT_TRUE(Same(Diffuse(sub.get()).v, {1, 1, 1, 1}));
   }
 }
 
-OO_TEST(accessors) {
+TEST(OOBasicMaterial, accessors) {
   {
-    const std::shared_ptr<OOBasicMaterial> mRef = Named("Accessors");
-    OOBasicMaterial* m = mRef.get();
+    const std::shared_ptr<oo::BasicMaterial> mRef = Named("Accessors");
+    oo::BasicMaterial* m = mRef.get();
 
     m->setDiffuseRed(0.1f, 0.2f, 0.3f, 0.4f);
-    OO_CHECK(SameColor(m->diffuseColor(), {0.1f, 0.2f, 0.3f, 0.4f}));
+    EXPECT_TRUE(SameColor(m->diffuseColor(), {0.1f, 0.2f, 0.3f, 0.4f}));
     m->setDiffuseColor(nullptr);  // null: unchanged
-    OO_CHECK(Same(Diffuse(m).v, {0.1f, 0.2f, 0.3f, 0.4f}));
-    m->setDiffuseColor(OOColor::redColor().get());
-    OO_CHECK(Same(Diffuse(m).v, {1, 0, 0, 1}));
+    EXPECT_TRUE(Same(Diffuse(m).v, {0.1f, 0.2f, 0.3f, 0.4f}));
+    m->setDiffuseColor(oo::Color::redColor().get());
+    EXPECT_TRUE(Same(Diffuse(m).v, {1, 0, 0, 1}));
 
-    m->setAmbientAndDiffuseColor(OOColor::greenColor().get());
-    OO_CHECK(Same(Diffuse(m).v, {0, 1, 0, 1}) &&
+    m->setAmbientAndDiffuseColor(oo::Color::greenColor().get());
+    EXPECT_TRUE(Same(Diffuse(m).v, {0, 1, 0, 1}) &&
              Same(Ambient(m).v, {0, 1, 0, 1}));
-    m->setAmbientColor(OOColor::blueColor().get());
-    OO_CHECK(SameColor(m->ambientColor(), {0, 0, 1, 1}));
+    m->setAmbientColor(oo::Color::blueColor().get());
+    EXPECT_TRUE(SameColor(m->ambientColor(), {0, 0, 1, 1}));
     m->setAmbientColor(nullptr);
-    OO_CHECK(Same(Ambient(m).v, {0, 0, 1, 1}));
+    EXPECT_TRUE(Same(Ambient(m).v, {0, 0, 1, 1}));
 
-    m->setSpecularColor(OOColor::yellowColor().get());
-    OO_CHECK(SameColor(m->specularColor(), {1, 1, 0, 1}));
+    m->setSpecularColor(oo::Color::yellowColor().get());
+    EXPECT_TRUE(SameColor(m->specularColor(), {1, 1, 0, 1}));
     m->setSpecularColor(nullptr);
-    OO_CHECK(Same(Specular(m).v, {1, 1, 0, 1}));
-    m->setEmissionColor(OOColor::magentaColor().get());
-    OO_CHECK(SameColor(m->emmisionColor(), {1, 0, 1, 1}));
+    EXPECT_TRUE(Same(Specular(m).v, {1, 1, 0, 1}));
+    m->setEmissionColor(oo::Color::magentaColor().get());
+    EXPECT_TRUE(SameColor(m->emmisionColor(), {1, 0, 1, 1}));
     m->setEmissionColor(nullptr);
-    OO_CHECK(Same(Emission(m).v, {1, 0, 1, 1}));
+    EXPECT_TRUE(Same(Emission(m).v, {1, 0, 1, 1}));
 
     const GLfloat c[4] = {0.5f, 0.25f, 0.125f, 1};
     m->setDiffuseComponents(c);
     m->setSpecularComponents(c);
     m->setEmissionComponents(c);
     m->setAmbientComponents(c);
-    OO_CHECK(Same(Diffuse(m).v, {0.5f, 0.25f, 0.125f, 1}) &&
+    EXPECT_TRUE(Same(Diffuse(m).v, {0.5f, 0.25f, 0.125f, 1}) &&
              Same(Specular(m).v, {0.5f, 0.25f, 0.125f, 1}));
-    OO_CHECK(Same(Emission(m).v, {0.5f, 0.25f, 0.125f, 1}) &&
+    EXPECT_TRUE(Same(Emission(m).v, {0.5f, 0.25f, 0.125f, 1}) &&
              Same(Ambient(m).v, {0.5f, 0.25f, 0.125f, 1}));
     const GLfloat d[4] = {0, 0.5f, 0, 0.5f};
     m->setAmbientAndDiffuseComponents(d);
-    OO_CHECK(Same(Diffuse(m).v, {0, 0.5f, 0, 0.5f}) &&
+    EXPECT_TRUE(Same(Diffuse(m).v, {0, 0.5f, 0, 0.5f}) &&
              Same(Ambient(m).v, {0, 0.5f, 0, 0.5f}));
 
     m->setAmbientAndDiffuseRed(1, 0, 1, 1);
-    OO_CHECK(Same(Diffuse(m).v, {1, 0, 1, 1}) &&
+    EXPECT_TRUE(Same(Diffuse(m).v, {1, 0, 1, 1}) &&
              Same(Ambient(m).v, {1, 0, 1, 1}));
     m->setAmbientRed(0.25f, 0.25f, 0.25f, 1);
     m->setSpecularRed(0.75f, 0.75f, 0.75f, 1);
     m->setEmissionRed(0.5f, 0, 0, 0);
-    OO_CHECK(Same(Ambient(m).v, {0.25f, 0.25f, 0.25f, 1}) &&
+    EXPECT_TRUE(Same(Ambient(m).v, {0.25f, 0.25f, 0.25f, 1}) &&
              Same(Specular(m).v, {0.75f, 0.75f, 0.75f, 1}));
-    OO_CHECK(Same(Emission(m).v, {0.5f, 0, 0, 0}));
+    EXPECT_TRUE(Same(Emission(m).v, {0.5f, 0, 0, 0}));
 
     m->setShininess(5);
-    OO_CHECK(m->shininess() == 5);
+    EXPECT_TRUE(m->shininess() == 5);
     m->setShininess(200);
-    OO_CHECK(m->shininess() == 128);
+    EXPECT_TRUE(m->shininess() == 128);
   }
 }
 
-OO_TEST(doApplySetsTheGLMaterial) {
+TEST(OOBasicMaterial, doApplySetsTheGLMaterial) {
   if (!OOTestGLContext()) {
-    OO_CHECK(false);
+    EXPECT_TRUE(false);
     return;
   }
   {
-    const std::shared_ptr<OOBasicMaterial> m = Named("Applied");
+    const std::shared_ptr<oo::BasicMaterial> m = Named("Applied");
     m->setDiffuseRed(0.1f, 0.2f, 0.3f, 0.4f);
     m->setAmbientRed(0.5f, 0.6f, 0.7f, 0.8f);
     m->setSpecularRed(0.9f, 0.8f, 0.7f, 0.6f);
@@ -338,34 +349,34 @@ OO_TEST(doApplySetsTheGLMaterial) {
     m->setShininess(64);
 
     const int applyNones = gTextureApplyNones;
-    OO_CHECK(m->doApply());
-    OO_CHECK(gTextureApplyNones ==
+    EXPECT_TRUE(m->doApply());
+    EXPECT_TRUE(gTextureApplyNones ==
              applyNones + 1);  // exactly an OOBasicMaterial: no texture
-    OO_CHECK(Same(GLMaterial(GL_DIFFUSE).v, {0.1f, 0.2f, 0.3f, 0.4f}));
-    OO_CHECK(Same(GLMaterial(GL_AMBIENT).v, {0.5f, 0.6f, 0.7f, 0.8f}));
-    OO_CHECK(Same(GLMaterial(GL_SPECULAR).v, {0.9f, 0.8f, 0.7f, 0.6f}));
-    OO_CHECK(Same(GLMaterial(GL_EMISSION).v, {0.4f, 0.3f, 0.2f, 0.1f}));
-    OO_CHECK(GLShininess() == 64);
+    EXPECT_TRUE(Same(GLMaterial(GL_DIFFUSE).v, {0.1f, 0.2f, 0.3f, 0.4f}));
+    EXPECT_TRUE(Same(GLMaterial(GL_AMBIENT).v, {0.5f, 0.6f, 0.7f, 0.8f}));
+    EXPECT_TRUE(Same(GLMaterial(GL_SPECULAR).v, {0.9f, 0.8f, 0.7f, 0.6f}));
+    EXPECT_TRUE(Same(GLMaterial(GL_EMISSION).v, {0.4f, 0.3f, 0.2f, 0.1f}));
+    EXPECT_TRUE(GLShininess() == 64);
 
     // A subclass's base-class doApply() sets the same state, and leaves the
     // texture to the subclass.
     const std::shared_ptr<TestSubMaterial> sub = NamedSub(std::string("Sub"));
     sub->setShininess(3);
-    OO_CHECK(sub->doApply() && sub->doApplies == 1);
-    OO_CHECK(gTextureApplyNones == applyNones + 1);
-    OO_CHECK(Same(GLMaterial(GL_DIFFUSE).v, {1, 1, 1, 1}) &&
+    EXPECT_TRUE(sub->doApply() && sub->doApplies == 1);
+    EXPECT_TRUE(gTextureApplyNones == applyNones + 1);
+    EXPECT_TRUE(Same(GLMaterial(GL_DIFFUSE).v, {1, 1, 1, 1}) &&
              GLShininess() == 3);
-    OO_CHECK(glGetError() == GL_NO_ERROR);
+    EXPECT_TRUE(glGetError() == GL_NO_ERROR);
   }
 }
 
-OO_TEST(unapplyFallsBackToTheDefaultMaterial) {
+TEST(OOBasicMaterial, unapplyFallsBackToTheDefaultMaterial) {
   if (!OOTestGLContext()) {
-    OO_CHECK(false);
+    EXPECT_TRUE(false);
     return;
   }
   {
-    const std::shared_ptr<OOBasicMaterial> m = Named("Current");
+    const std::shared_ptr<oo::BasicMaterial> m = Named("Current");
     m->setDiffuseRed(0.1f, 0.2f, 0.3f, 0.4f);
     m->setSpecularRed(0.9f, 0.8f, 0.7f, 0.6f);
     m->setShininess(64);
@@ -376,109 +387,107 @@ OO_TEST(unapplyFallsBackToTheDefaultMaterial) {
     const int applyNones = gTextureApplyNones;
     m->unapplyWithNext(Named("Next").get());
     m->unapplyWithNext(NamedSub(std::nullopt).get());
-    OO_CHECK(gTextureApplyNones == applyNones);
-    OO_CHECK(Same(GLMaterial(GL_DIFFUSE).v, {0.1f, 0.2f, 0.3f, 0.4f}) &&
+    EXPECT_TRUE(gTextureApplyNones == applyNones);
+    EXPECT_TRUE(Same(GLMaterial(GL_DIFFUSE).v, {0.1f, 0.2f, 0.3f, 0.4f}) &&
              GLShininess() == 64);
 
     // Followed by nothing, or by a material that is not a basic one: the
     // default material's state.
     m->unapplyWithNext(nullptr);
-    OO_CHECK(gTextureApplyNones == applyNones + 1);
-    OO_CHECK(Same(GLMaterial(GL_DIFFUSE).v, {1, 1, 1, 1}) &&
+    EXPECT_TRUE(gTextureApplyNones == applyNones + 1);
+    EXPECT_TRUE(Same(GLMaterial(GL_DIFFUSE).v, {1, 1, 1, 1}) &&
              Same(GLMaterial(GL_AMBIENT).v, {1, 1, 1, 1}));
-    OO_CHECK(Same(GLMaterial(GL_SPECULAR).v, {0, 0, 0, 1}) &&
+    EXPECT_TRUE(Same(GLMaterial(GL_SPECULAR).v, {0, 0, 0, 1}) &&
              Same(GLMaterial(GL_EMISSION).v, {0, 0, 0, 1}));
-    OO_CHECK(GLShininess() == 0);
+    EXPECT_TRUE(GLShininess() == 0);
 
     m->doApply();
-    const std::shared_ptr<OOMaterial> plainMaterial = oo::makeShared<OOMaterial>();
+    const std::shared_ptr<oo::Material> plainMaterial = oo::makeShared<oo::Material>();
     m->unapplyWithNext(plainMaterial.get());
-    OO_CHECK(gTextureApplyNones == applyNones + 3);
-    OO_CHECK(Same(GLMaterial(GL_DIFFUSE).v, {1, 1, 1, 1}) &&
+    EXPECT_TRUE(gTextureApplyNones == applyNones + 3);
+    EXPECT_TRUE(Same(GLMaterial(GL_DIFFUSE).v, {1, 1, 1, 1}) &&
              GLShininess() == 0);
   }
 }
 
-OO_TEST(applyAndCurrent) {
+TEST(OOBasicMaterial, applyAndCurrent) {
   if (!OOTestGLContext()) {
-    OO_CHECK(false);
+    EXPECT_TRUE(false);
     return;
   }
   {
-    const std::shared_ptr<OOBasicMaterial> a = Named("A");
+    const std::shared_ptr<oo::BasicMaterial> a = Named("A");
     const std::shared_ptr<TestSubMaterial> b = NamedSub(std::string("B"));
     a->apply();
-    OO_CHECK(OOMaterial::current().get() == a.get());
+    EXPECT_TRUE(oo::Material::current().get() == a.get());
     b->apply();
-    OO_CHECK(OOMaterial::current().get() == b.get() && b->doApplies == 1);
-    OOMaterial::applyNone();
-    OO_CHECK(OOMaterial::current() == nullptr);
+    EXPECT_TRUE(oo::Material::current().get() == b.get() && b->doApplies == 1);
+    oo::Material::applyNone();
+    EXPECT_TRUE(oo::Material::current() == nullptr);
   }
 }
 
-OO_TEST(description) {
+TEST(OOBasicMaterial, description) {
   {
-    const std::shared_ptr<OOBasicMaterial> m = Named("Hull");
+    const std::shared_ptr<oo::BasicMaterial> m = Named("Hull");
     const std::string text = m->description();
-    OO_CHECK(text.starts_with("<OOBasicMaterial 0x"));
-    OO_CHECK(text.ends_with(">{\"Hull\"}"));
+    EXPECT_TRUE(text.starts_with("<OOBasicMaterial 0x"));
+    EXPECT_TRUE(text.ends_with(">{\"Hull\"}"));
     const std::shared_ptr<TestSubMaterial> sub = NamedSub(std::string("Sub"));
     const std::string subText = sub->description();
-    OO_CHECK(subText.starts_with("<TestSubMaterial 0x") &&
+    EXPECT_TRUE(subText.starts_with("<TestSubMaterial 0x") &&
              subText.ends_with(">{\"Sub\"}"));
   }
 }
 
-OO_TEST(cxxAPI) {
+TEST(OOBasicMaterial, cxxAPI) {
   {
-    const std::shared_ptr<OOBasicMaterial> m =
-        OOBasicMaterial::materialWithName(std::string("Cxx"));
-    OO_CHECK(m->name() == std::optional<std::string>("Cxx") &&
+    const std::shared_ptr<oo::BasicMaterial> m =
+        oo::BasicMaterial::materialWithName(std::string("Cxx"));
+    EXPECT_TRUE(m->name() == std::optional<std::string>("Cxx") &&
              m->shininess() == 0);
     GLfloat c[4] = {};
     m->getDiffuseComponents(c);
-    OO_CHECK(Same(c, {1, 1, 1, 1}));
+    EXPECT_TRUE(Same(c, {1, 1, 1, 1}));
     m->getSpecularComponents(c);
-    OO_CHECK(Same(c, {0, 0, 0, 1}));
+    EXPECT_TRUE(Same(c, {0, 0, 0, 1}));
     m->setShininess(200);
-    OO_CHECK(m->shininess() == 128);
-    m->setAmbientAndDiffuseColor(OOColor::redColor().get());
+    EXPECT_TRUE(m->shininess() == 128);
+    m->setAmbientAndDiffuseColor(oo::Color::redColor().get());
     m->setDiffuseColor(nullptr);
-    OO_CHECK(m->diffuseColor()->redComponent() == 1 &&
+    EXPECT_TRUE(m->diffuseColor()->redComponent() == 1 &&
              m->ambientColor()->greenComponent() == 0);
-    OO_CHECK(m->descriptionComponents() ==
+    EXPECT_TRUE(m->descriptionComponents() ==
              std::optional<std::string>("\"Cxx\""));
-    OO_CHECK(m->permitSpecular() && m->isFinishedLoading());
+    EXPECT_TRUE(m->permitSpecular() && m->isFinishedLoading());
 
-    const std::shared_ptr<OOBasicMaterial> configured =
-        OOBasicMaterial::materialWithName(
+    const std::shared_ptr<oo::BasicMaterial> configured =
+        oo::BasicMaterial::materialWithName(
             std::nullopt,
             Config({
                 {"diffuse_color", oo::PList("blueColor")},
                 {"specular_exponent", oo::PList(std::int64_t(20))},
             }));
-    OO_CHECK(!configured->name().has_value());
+    EXPECT_TRUE(!configured->name().has_value());
     configured->getAmbientComponents(c);
-    OO_CHECK(Same(c, {0, 0, 1, 1}) && configured->shininess() == 20);
+    EXPECT_TRUE(Same(c, {0, 0, 1, 1}) && configured->shininess() == 20);
     configured->getSpecularComponents(c);
-    OO_CHECK(Same(c, {0.2f, 0.2f, 0.2f, 1}));
+    EXPECT_TRUE(Same(c, {0.2f, 0.2f, 0.2f, 1}));
 
     // The C++ subclass's override is asked by the initialiser.
     const std::shared_ptr<TestSubMaterial> denying =
         NamedSub(std::string("Denying"),
                  Config({{"specular_exponent", oo::PList(std::int64_t(20))}}));
-    OO_CHECK(denying->shininess() == 0 &&
+    EXPECT_TRUE(denying->shininess() == 0 &&
              denying->name() == std::optional<std::string>("Denying"));
   }
 }
 
 // The name of a C++ material.
-OO_TEST(nameOfACxxMaterial) {
+TEST(OOBasicMaterial, nameOfACxxMaterial) {
   {
-    const std::shared_ptr<OOBasicMaterial> m =
-        OOBasicMaterial::materialWithName(std::string("Cxx"));
-    OO_CHECK(m->name() == std::optional<std::string>("Cxx"));
+    const std::shared_ptr<oo::BasicMaterial> m =
+        oo::BasicMaterial::materialWithName(std::string("Cxx"));
+    EXPECT_TRUE(m->name() == std::optional<std::string>("Cxx"));
   }
 }
-
-OO_TEST_MAIN()

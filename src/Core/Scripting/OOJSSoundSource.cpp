@@ -25,6 +25,9 @@ MA 02110-1301, USA.
 #include "OOJSSoundSource.h"
 
 #include <format>
+#include <memory>
+#include <optional>
+#include <string>
 
 #include "OOJSPrivateObject.h"
 #include "OOJSSound.h"
@@ -99,13 +102,17 @@ static const JSCFunctionListEntry sSoundSourceMethods[] = {
 
 // OOJSSoundSourceHolder (OOJSSoundSource.h): the JS glue of a SoundSource
 // object's slot.
-OOJSSoundSourceHolder::OOJSSoundSourceHolder(OOSoundSource* inSource)
+OOJSSoundSourceHolder::OOJSSoundSourceHolder(oo::SoundSource* inSource)
     : _source(oo::share(inSource)) {}
+
 OOJSSoundSourceHolder::~OOJSSoundSourceHolder() = default;
-OOSoundSource* OOJSSoundSourceHolder::source() const { return _source.get(); }
+
+oo::SoundSource* OOJSSoundSourceHolder::source() const { return _source.get(); }
+
 JSValue OOJSSoundSourceHolder::jsValueInContext(JSContext* context) {
   return OOJSSoundSourceJSValueInContext(_source.get(), context);
 }
+
 void OOJSSoundSourceHolder::clearJSSelf(JSValueConst) {}  // no wrapper is kept
 
 std::optional<std::string> OOJSSoundSourceHolder::jsDescription() {
@@ -120,7 +127,7 @@ std::optional<std::string> OOJSSoundSourceHolder::jsDescription() {
 // (OOJSPrivateObject.h): the source, or null for SoundSource.prototype, which
 // has none.
 static bool JSSoundSourceGetSoundSource(JSContext* context, JSValueConst object,
-                                        OOSoundSource** outSource) {
+                                        oo::SoundSource** outSource) {
   OOJSSoundSourceHolder* holder = nullptr;
   if (!OOJSGetCxxPrivate(context, object, sSoundSourceClassID, &holder))
     return false;
@@ -145,19 +152,20 @@ void InitOOJSSoundSource(JSContext* context, JSValueConst global) {
   OOJSRegisterObjectConverter(sSoundSourceClassID, SoundSourceConverter);
 }
 
-static JSValue SoundSourceConstruct(OOJS_NATIVE_ARGS) {
+static JSValue SoundSourceConstruct(JSContext* context, JSValueConst oojsThis,
+                                    int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  if (EXPECT_NOT(!OOJS_IS_CONSTRUCTING)) {
+  if (!OOJS_IS_CONSTRUCTING) [[unlikely]] {
     OOJSReportError(context,
                     "SoundSource() cannot be called as a function, it must "
                     "be used as a constructor (as in new SoundSource()).");
     return JS_EXCEPTION;
   }
 
-  const std::shared_ptr<OOSoundSource> source =
-      oo::makeShared<OOSoundSource>();  // [[[OOSoundSource alloc] init]
-                                        // autorelease]
+  // [[[OOSoundSource alloc] init] autorelease]
+  const std::shared_ptr<oo::SoundSource> source =
+      oo::makeShared<oo::SoundSource>();
   OOJS_RETURN(OOJSSoundSourceJSValueInContext(source.get(), context));
 
   OOJS_NATIVE_EXIT
@@ -168,7 +176,7 @@ static JSValue SoundSourceConstruct(OOJS_NATIVE_ARGS) {
 static JSValue SoundSourceGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOSoundSource* soundSource = nullptr;  // null for SoundSource.prototype
+  oo::SoundSource* soundSource = nullptr;  // null for SoundSource.prototype
 
   if (!JSSoundSourceGetSoundSource(context, thisObj, &soundSource))
     return OOJSNativeFailure(context);
@@ -218,7 +226,7 @@ static JSValue SoundSourceGetProperty(OOJS_GETTER_ARGS) {
 static JSValue SoundSourceSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOSoundSource* soundSource = nullptr;  // null for SoundSource.prototype
+  oo::SoundSource* soundSource = nullptr;  // null for SoundSource.prototype
   int32_t iValue;
   int bValue;
   Vector vValue;
@@ -246,13 +254,16 @@ static JSValue SoundSourceSetProperty(OOJS_SETTER_ARGS) {
       if (OOJSValueToInt32(context, value, &iValue)) {
         if (iValue > 100) iValue = 100;
         if (100 < 1) iValue = 1;
-        if (soundSource != nullptr) soundSource->setRepeatCount(iValue);
+        if (soundSource != nullptr)
+          soundSource->setRepeatCount(static_cast<uint8_t>(iValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kPosition:
-      if (JSValueToVector(context, value, &vValue)) {
+      if (const std::optional<Vector> converted =
+              JSValueToVector(context, value)) {
+        vValue = *converted;
         if (soundSource != nullptr) soundSource->setPosition(vValue);
         return JS_UNDEFINED;
       }
@@ -267,8 +278,9 @@ static JSValue SoundSourceSetProperty(OOJS_SETTER_ARGS) {
 
     case kVolume:
       if (JS_ToFloat64(context, &fValue, value) == 0) {
-        fValue = OOClamp_0_max_d(fValue, 1);
-        if (soundSource != nullptr) soundSource->setGain(fValue);
+        fValue = oo::Clamp_0_max_d(fValue, 1);
+        if (soundSource != nullptr)
+          soundSource->setGain(static_cast<float>(fValue));
         return JS_UNDEFINED;
       }
       break;
@@ -290,7 +302,8 @@ static JSValue SoundSourceSetProperty(OOJS_SETTER_ARGS) {
 // *** Methods ***
 
 // toString() : String
-static JSValue SoundSourceToString(OOJS_NATIVE_ARGS) {
+static JSValue SoundSourceToString(JSContext* context, JSValueConst oojsThis,
+                                   int /*argc*/, JSValueConst* /*oojsArgv*/) {
   return OOJSCxxObjectWrapperToString(context, OOJS_THIS, sSoundSourceClassID);
 }
 
@@ -298,10 +311,10 @@ static JSValue SoundSourceToString(OOJS_NATIVE_ARGS) {
 static JSValue SoundSourcePlay(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOSoundSource* thisv = nullptr;  // null for SoundSource.prototype
+  oo::SoundSource* thisv = nullptr;  // null for SoundSource.prototype
   int32_t count = 0;
 
-  if (EXPECT_NOT(!JSSoundSourceGetSoundSource(context, OOJS_THIS, &thisv)))
+  if (!JSSoundSourceGetSoundSource(context, OOJS_THIS, &thisv)) [[unlikely]]
     return OOJSNativeFailure(context);
   if (argc > 0 && !JS_IsUndefined(OOJS_ARGV[0]) &&
       !OOJSValueToInt32(context, OOJS_ARGV[0], &count)) {
@@ -312,7 +325,7 @@ static JSValue SoundSourcePlay(OOJS_NATIVE_ARGS) {
 
   if (count > 0) {
     if (count > 100) count = 100;
-    if (thisv != nullptr) thisv->setRepeatCount(count);
+    if (thisv != nullptr) thisv->setRepeatCount(static_cast<uint8_t>(count));
   }
 
   OOJS_BEGIN_FULL_NATIVE(context)
@@ -325,12 +338,13 @@ static JSValue SoundSourcePlay(OOJS_NATIVE_ARGS) {
 }
 
 // stop()
-static JSValue SoundSourceStop(OOJS_NATIVE_ARGS) {
+static JSValue SoundSourceStop(JSContext* context, JSValueConst oojsThis,
+                               int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  OOSoundSource* thisv = nullptr;  // null for SoundSource.prototype
+  oo::SoundSource* thisv = nullptr;  // null for SoundSource.prototype
 
-  if (EXPECT_NOT(!JSSoundSourceGetSoundSource(context, OOJS_THIS, &thisv)))
+  if (!JSSoundSourceGetSoundSource(context, OOJS_THIS, &thisv)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   OOJS_BEGIN_FULL_NATIVE(context)
@@ -343,12 +357,14 @@ static JSValue SoundSourceStop(OOJS_NATIVE_ARGS) {
 }
 
 // playOrRepeat()
-static JSValue SoundSourcePlayOrRepeat(OOJS_NATIVE_ARGS) {
+static JSValue SoundSourcePlayOrRepeat(JSContext* context,
+                                       JSValueConst oojsThis, int /*argc*/,
+                                       JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  OOSoundSource* thisv = nullptr;  // null for SoundSource.prototype
+  oo::SoundSource* thisv = nullptr;  // null for SoundSource.prototype
 
-  if (EXPECT_NOT(!JSSoundSourceGetSoundSource(context, OOJS_THIS, &thisv)))
+  if (!JSSoundSourceGetSoundSource(context, OOJS_THIS, &thisv)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   OOJS_BEGIN_FULL_NATIVE(context)
@@ -362,12 +378,12 @@ static JSValue SoundSourcePlayOrRepeat(OOJS_NATIVE_ARGS) {
 
 // The bodies of OOSoundSource (OOJavaScriptExtentions). A null source is JS
 // null.
-JSValue OOJSSoundSourceJSValueInContext(OOSoundSource* source,
+JSValue OOJSSoundSourceJSValueInContext(oo::SoundSource* source,
                                         JSContext* context) {
   if (source == nullptr) return JS_NULL;
 
-  JSValue result =
-      JS_NewObjectClass(context, static_cast<int>(sSoundSourceClassID));
+  JSValue result = JS_NewObjectClass(
+      context, static_cast<JSClassID>(static_cast<int>(sSoundSourceClassID)));
   if (JS_IsException(result)) {
     JS_FreeValue(context, JS_GetException(context));
     return JS_NULL;

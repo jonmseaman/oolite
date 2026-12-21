@@ -128,13 +128,14 @@ class PList {
   };
 
   struct Integer {
-    std::int64_t value =
-        0;  // two's-complement bits; read as uint64 when isUnsigned
+    // two's-complement bits; read as uint64 when isUnsigned
+    std::int64_t value = 0;
     bool isUnsigned = false;
 
     std::uint64_t unsignedValue() const noexcept {
       return static_cast<std::uint64_t>(value);
     }
+
     friend bool operator==(const Integer&, const Integer&) = default;
   };
 
@@ -153,6 +154,7 @@ class PList {
   // ---------------------------------------------------------------------
 
   PList() noexcept = default;
+
   PList(std::nullptr_t) noexcept {}
 
   template <class B>
@@ -170,22 +172,32 @@ class PList {
       : v_(std::in_place_type<double>, static_cast<double>(d)) {}
 
   PList(const char* s) : v_(std::in_place_type<std::string>, s) {}
+
   PList(std::string s) noexcept
       : v_(std::in_place_type<std::string>, std::move(s)) {}
+
   PList(std::string_view s) : v_(std::in_place_type<std::string>, s) {}
+
   PList(Integer i) noexcept : v_(std::in_place_type<Integer>, i) {}
+
   PList(Data d) noexcept : v_(std::in_place_type<Data>, std::move(d)) {}
+
   PList(Date d) noexcept : v_(std::in_place_type<Date>, d) {}
+
   PList(Array a) noexcept : v_(std::in_place_type<Array>, std::move(a)) {}
+
   PList(Dict d) noexcept : v_(std::in_place_type<Dict>, std::move(d)) {}
+
   PList(Object o) noexcept : v_(std::in_place_type<Object>, std::move(o)) {}
 
   static PList signedInteger(std::int64_t i) noexcept {
     return PList(Integer{i, false});
   }
+
   static PList unsignedInteger(std::uint64_t u) noexcept {
     return PList(Integer{static_cast<std::int64_t>(u), true});
   }
+
   // A real that was a single-precision NSNumber (+numberWithFloat:): it prints
   // as %0.7g where a double prints as %0.16g, and compares unequal to the same
   // value as a double (type-strict ==).
@@ -199,20 +211,33 @@ class PList {
   // ---------------------------------------------------------------------
 
   Type type() const noexcept { return static_cast<Type>(v_.index()); }
+
   bool isNull() const noexcept { return type() == Type::kNull; }
+
   bool isBool() const noexcept { return type() == Type::kBool; }
+
   bool isInteger() const noexcept { return type() == Type::kInteger; }
+
   bool isReal() const noexcept { return type() == Type::kReal; }
+
   bool isNumber() const noexcept {
     return isBool() || isInteger() || isReal();
   }  // NSNumber
+
   bool isString() const noexcept { return type() == Type::kString; }
+
   bool isData() const noexcept { return type() == Type::kData; }
+
   bool isDate() const noexcept { return type() == Type::kDate; }
+
   bool isArray() const noexcept { return type() == Type::kArray; }
+
   bool isDict() const noexcept { return type() == Type::kDict; }
+
   bool isObject() const noexcept { return type() == Type::kObject; }
+
   bool isSinglePrecision() const noexcept { return isReal() && single_; }
+
   explicit operator bool() const noexcept { return !isNull(); }  // "!= nil"
 
   // --- payload access
@@ -222,6 +247,7 @@ class PList {
   T* getIf() noexcept {
     return std::get_if<T>(&v_);
   }
+
   template <class T>
   const T* getIf() const noexcept {
     return std::get_if<T>(&v_);
@@ -235,6 +261,7 @@ class PList {
     auto it = d->find(key);
     return it == d->end() ? nullptr : &it->second;
   }
+
   PList* find(std::string_view key) noexcept {
     return const_cast<PList*>(std::as_const(*this).find(key));
   }
@@ -263,12 +290,14 @@ class PList {
     if (const double* d = getIf<double>()) return *d != 0.0;
     return false;
   }
+
   std::int64_t int64Value() const noexcept {
     if (const bool* b = getIf<bool>()) return *b ? 1 : 0;
     if (const Integer* i = getIf<Integer>()) return i->value;
     if (const double* d = getIf<double>()) return saturate<std::int64_t>(*d);
     return 0;
   }
+
   std::uint64_t uint64Value() const noexcept {
     if (const bool* b = getIf<bool>()) return *b ? 1 : 0;
     if (const Integer* i = getIf<Integer>()) return i->unsignedValue();
@@ -278,6 +307,7 @@ class PList {
     }
     return 0;
   }
+
   double doubleValue() const noexcept {
     if (const bool* b = getIf<bool>()) return *b ? 1.0 : 0.0;
     if (const Integer* i = getIf<Integer>()) {
@@ -355,6 +385,7 @@ struct PListError {
     return "Error Domain=NSPropertyListSerialization Code=0 \"" + message +
            "\"";
   }
+
   friend bool operator==(const PListError&, const PListError&) = default;
 };
 
@@ -415,7 +446,7 @@ inline std::optional<double> parseCalendarDate(std::string_view s, bool zulu) {
   std::size_t src = 0;
   // getDigits(): returns the characters consumed; *value gets the digits'
   // value.
-  auto getDigits = [&](unsigned limit, long* value) {
+  auto getDigits = [&](unsigned limit, std::int64_t* value) {
     unsigned i = 0;
     bool found = false;
     *value = 0;
@@ -431,8 +462,8 @@ inline std::optional<double> parseCalendarDate(std::string_view s, bool zulu) {
     if (!found) error = true;
     return i;
   };
-  long year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0,
-       zoneSeconds = 0;
+  std::int64_t year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0,
+               zoneSeconds = 0;
   for (std::size_t f = 0; !error && f < format.size(); ++f) {
     const char fc = format[f];
     if (fc != '%') {
@@ -466,10 +497,10 @@ inline std::optional<double> parseCalendarDate(std::string_view s, bool zulu) {
         src += getDigits(2, &second);
         break;
       case 'z': {
-        long sign = 1, zone = 0;
-        if (at(src) == '+')
+        std::int64_t sign = 1, zone = 0;
+        if (at(src) == '+') {
           ++src;
-        else if (at(src) == '-') {
+        } else if (at(src) == '-') {
           sign = -1;
           ++src;
         }
@@ -479,7 +510,7 @@ inline std::optional<double> parseCalendarDate(std::string_view s, bool zulu) {
           if (found == 2) zone *= 100;
           // +timeZoneForSecondsFromGMT: is nil beyond 18 hours, and a nil zone
           // is the local one: UTC in oofnd.
-          const long seconds = ((zone / 100) * 60 + (zone % 100)) * 60;
+          const std::int64_t seconds = ((zone / 100) * 60 + (zone % 100)) * 60;
           zoneSeconds = seconds > 64800 ? 0 : sign * seconds;
         }
         break;
@@ -490,7 +521,7 @@ inline std::optional<double> parseCalendarDate(std::string_view s, bool zulu) {
   }
   if (error) return std::nullopt;
 
-  auto lastDayOfMonth = [](long m, long y) -> long {
+  auto lastDayOfMonth = [](std::int64_t m, std::int64_t y) -> std::int64_t {
     switch (m) {
       case 2:
         return ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0) ? 29 : 28;
@@ -503,12 +534,13 @@ inline std::optional<double> parseCalendarDate(std::string_view s, bool zulu) {
         return 31;
     }
   };
-  auto absoluteDay = [&](long d, long m, long y) {
+  auto absoluteDay = [&](std::int64_t d, std::int64_t m, std::int64_t y) {
     while (--m > 0) d += lastDayOfMonth(m, y);
     if (y > 0) --y;
     return d + 365 * y + y / 4 - y / 100 + y / 400;
   };
-  const long days = absoluteDay(day, month, year) - absoluteDay(1, 1, 2001);
+  const std::int64_t days =
+      absoluteDay(day, month, year) - absoluteDay(1, 1, 2001);
   return static_cast<double>(days) * 86400.0 +
          static_cast<double>(hour * 3600 + minute * 60 + second - zoneSeconds);
 }
@@ -630,4 +662,6 @@ inline std::u16string utf8ToUtf16(std::string_view s) {
 // The definitions of get<T>/at<T>. Outside the include guard so that
 // PListGet.hpp, which includes this header first, still sees the complete class
 // when it is the header included first.
+#include <memory>
+
 #include "oofnd/PListGet.hpp"

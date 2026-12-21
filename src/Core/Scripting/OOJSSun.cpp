@@ -25,9 +25,11 @@ MA 02110-1301, USA.
 
 #include "OOJSSun.h"
 
+#include <string>
+
 #include "OOJSEntity.h"
 #include "OOJavaScriptEngine.h"
-#include "OOSunEntity.h"
+#include "SunEntity.h"
 
 static JSClassID sSunClassID;
 
@@ -37,8 +39,8 @@ static JSValue SunCancelNova(OOJS_NATIVE_ARGS);
 
 static JSClassDef sSunClass = {
     .class_name = "Sun",
-    .finalizer =
-        OOJSCxxObjectWrapperFinalize,  // the slot holds an OOJSEntityHolder
+    // the slot holds an OOJSEntityHolder
+    .finalizer = OOJSCxxObjectWrapperFinalize,
 };
 
 namespace {
@@ -72,11 +74,11 @@ namespace {
 // C++ entity, read by OOJSEntityGetEntityOfClass for the Sun class); null for a
 // stale entity.
 bool JSSunGetSunEntity(JSContext* context, JSValueConst inObject,
-                       OOSunEntity** outObject) {
+                       oo::SunEntity** outObject) {
   Entity* entity = nullptr;
   if (!OOJSEntityGetEntityOfClass(context, inObject, sSunClassID, &entity))
     return false;
-  *outObject = dynamic_cast<OOSunEntity*>(entity);
+  *outObject = dynamic_cast<oo::SunEntity*>(entity);
   return true;
 }
 }  // namespace
@@ -107,9 +109,9 @@ std::optional<std::string> OOJSSunJSClassName() { return std::string("Sun"); }
 static JSValue SunGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOSunEntity* sun = nullptr;
+  oo::SunEntity* sun = nullptr;
 
-  if (EXPECT_NOT(!JSSunGetSunEntity(context, thisObj, &sun)))
+  if (!JSSunGetSunEntity(context, thisObj, &sun)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   switch (static_cast<SunProperty>(magic)) {
@@ -148,12 +150,12 @@ static JSValue SunGetProperty(OOJS_GETTER_ARGS) {
 static JSValue SunGoNova(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOSunEntity* sun = nullptr;
+  oo::SunEntity* sun = nullptr;
   double delay = 0;
 
-  if (EXPECT_NOT(!JSSunGetSunEntity(context, OOJS_THIS, &sun)))
+  if (!JSSunGetSunEntity(context, OOJS_THIS, &sun)) [[unlikely]]
     return OOJSNativeFailure(context);
-  if (argc > 0 && EXPECT_NOT(JS_ToFloat64(context, &delay, OOJS_ARGV[0]) != 0))
+  if (argc > 0 && (JS_ToFloat64(context, &delay, OOJS_ARGV[0]) != 0))
     return OOJSNativeFailure(context);
 
   if (sun != nullptr) sun->setGoingNova(true, delay);
@@ -165,12 +167,13 @@ static JSValue SunGoNova(OOJS_NATIVE_ARGS) {
 // namespace
 
 // cancelNova()
-static JSValue SunCancelNova(OOJS_NATIVE_ARGS) {
+static JSValue SunCancelNova(JSContext* context, JSValueConst oojsThis,
+                             int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
-  OOSunEntity* sun = nullptr;
+  oo::SunEntity* sun = nullptr;
 
-  if (EXPECT_NOT(!JSSunGetSunEntity(context, OOJS_THIS, &sun)))
+  if (!JSSunGetSunEntity(context, OOJS_THIS, &sun)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   if ((sun != nullptr ? sun->willGoNova() : false) &&

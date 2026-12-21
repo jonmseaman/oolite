@@ -2,19 +2,20 @@
         Unit tests for src/Core/Materials/OOShaderUniformMethodType.h.
 
         The shader uniform member tables give the type of a bound member's
-   return type by its encoding (OOShaderUniformTypeFromEncoding(), which
-   compares it with a table of known ones). This pins the type each encoding is
-   given (the ones the table has, and those it has not): typesFromEncodings,
+   return type by its value type (oo::ShaderUniformTypeOf(), from the kind
+   oo::kValueType<> gives the type). This pins the type each return type is
+   given (the ones a uniform has, and those it has not): typesFromEncodings,
    encodingsTheTableHasNot. Run: tests/run.sh unit
 */
 
 #include <string>
 #include <vector>
 
-#include "OORegExpMatcher.h"
-#include "OOShaderUniformMethodType.h"
-#include "OOTypeEncodings.h"  // @encode()'s measured literals
-#include "oo_test.hpp"
+#include <gtest/gtest.h>
+
+#include "RegExpMatcher.h"
+#include "ShaderUniformMethodType.h"
+#include "ValueType.h"
 #include "oofnd/PList.hpp"
 
 /*	OOMatrix.mm (the test's matrices) links the extension manager, whose
@@ -33,31 +34,35 @@ oo::PList ResourceManager::dictionaryFromFilesNamed(
 }
 
 // OORegExpMatcher stub: answers no match.
-std::shared_ptr<OORegExpMatcher> OORegExpMatcher::regExpMatcher() {
-  return oo::makeShared<OORegExpMatcher>();
+std::shared_ptr<oo::RegExpMatcher> oo::RegExpMatcher::regExpMatcher() {
+  return oo::makeShared<oo::RegExpMatcher>();
 }
-bool OORegExpMatcher::string(const std::string&, const std::string&) {
+bool oo::RegExpMatcher::string(const std::string&, const std::string&) {
   return false;
 }
-OORegExpMatcher::~OORegExpMatcher() {}
+namespace oo {
+
+RegExpMatcher::~RegExpMatcher() {}
 
 // OOLogging.mm's (it would bring the resource manager into the link);
 // OOOpenGL.mm's OOGL error check and state dump call them.
-void OOLogIndent(void) {}
-void OOLogOutdent(void) {}
+void LogIndent(void) {}
+void LogOutdent(void) {}
 
-OOShaderSetting OOShaderSettingFromString(const std::string& string) {
-  return string == "SHADERS_FULL" ? OOShaderSetting::kFull : OOShaderSetting::kNotSupported;
+ShaderSetting ShaderSettingFromString(const std::string& string) {
+  return string == "SHADERS_FULL" ? ShaderSetting::kFull : ShaderSetting::kNotSupported;
 }
+
+}  // namespace oo
+
 
 namespace {
 
-// The type of a return type, by its encoding: the member tables' rows give
-// @encode() of their types, the measured literals kOOTypeEncoding<> (id's keyed
-// OOObjCId).
+// The type of a return type, by its value type: the member tables' rows give
+// oo::kValueType<> of their types (an object result's keyed oo::ObjectResult).
 template <typename T>
-OOShaderUniformType TypeOf() {
-  return OOShaderUniformTypeFromEncoding(kOOTypeEncoding<T>);
+oo::ShaderUniformType TypeOf() {
+  return oo::ShaderUniformTypeOf(oo::kValueType<T>);
 }
 
 }  // namespace
@@ -65,38 +70,36 @@ OOShaderUniformType TypeOf() {
 /*	The types of the return types, one each, are the types their encodings
    are given.
 */
-OO_TEST(typesFromEncodings) {
-  OO_CHECK(TypeOf<float>() == kOOShaderUniformTypeFloat);
-  OO_CHECK(TypeOf<double>() == kOOShaderUniformTypeDouble);
-  OO_CHECK(TypeOf<signed char>() == kOOShaderUniformTypeChar);
-  OO_CHECK(TypeOf<unsigned char>() == kOOShaderUniformTypeUnsignedChar);
-  OO_CHECK(TypeOf<signed short>() == kOOShaderUniformTypeShort);
-  OO_CHECK(TypeOf<unsigned short>() == kOOShaderUniformTypeUnsignedShort);
-  OO_CHECK(TypeOf<signed int>() == kOOShaderUniformTypeInt);
-  OO_CHECK(TypeOf<unsigned int>() == kOOShaderUniformTypeUnsignedInt);
-  OO_CHECK(TypeOf<signed long>() == kOOShaderUniformTypeLong);
-  OO_CHECK(TypeOf<unsigned long>() == kOOShaderUniformTypeUnsignedLong);
-  OO_CHECK(TypeOf<Vector>() == kOOShaderUniformTypeVector);
-  OO_CHECK(TypeOf<HPVector>() == kOOShaderUniformTypeHPVector);
-  OO_CHECK(TypeOf<Quaternion>() == kOOShaderUniformTypeQuaternion);
-  OO_CHECK(TypeOf<OOMatrix>() == kOOShaderUniformTypeMatrix);
-  OO_CHECK(TypeOf<NSPoint>() == kOOShaderUniformTypePoint);
-  OO_CHECK(TypeOf<OOObjCId>() == kOOShaderUniformTypeObject);
+TEST(OOShaderUniformMethodType, typesFromEncodings) {
+  EXPECT_TRUE(TypeOf<float>() == oo::kShaderUniformTypeFloat);
+  EXPECT_TRUE(TypeOf<double>() == oo::kShaderUniformTypeDouble);
+  EXPECT_TRUE(TypeOf<signed char>() == oo::kShaderUniformTypeChar);
+  EXPECT_TRUE(TypeOf<unsigned char>() == oo::kShaderUniformTypeUnsignedChar);
+  EXPECT_TRUE(TypeOf<signed short>() == oo::kShaderUniformTypeShort);
+  EXPECT_TRUE(TypeOf<unsigned short>() == oo::kShaderUniformTypeUnsignedShort);
+  EXPECT_TRUE(TypeOf<signed int>() == oo::kShaderUniformTypeInt);
+  EXPECT_TRUE(TypeOf<unsigned int>() == oo::kShaderUniformTypeUnsignedInt);
+  EXPECT_TRUE(TypeOf<signed long>() == oo::kShaderUniformTypeLong);
+  EXPECT_TRUE(TypeOf<unsigned long>() == oo::kShaderUniformTypeUnsignedLong);
+  EXPECT_TRUE(TypeOf<Vector>() == oo::kShaderUniformTypeVector);
+  EXPECT_TRUE(TypeOf<HPVector>() == oo::kShaderUniformTypeHPVector);
+  EXPECT_TRUE(TypeOf<Quaternion>() == oo::kShaderUniformTypeQuaternion);
+  EXPECT_TRUE(TypeOf<oo::Matrix>() == oo::kShaderUniformTypeMatrix);
+  EXPECT_TRUE(TypeOf<NSPoint>() == oo::kShaderUniformTypePoint);
+  EXPECT_TRUE(TypeOf<oo::ObjectResult>() == oo::kShaderUniformTypeObject);
 }
 
 /*	The types the table has no row for, through the encoding.
  */
-OO_TEST(encodingsTheTableHasNot) {
+TEST(OOShaderUniformMethodType, encodingsTheTableHasNot) {
   // bool is encoded as a signed char here.
-  OO_CHECK(TypeOf<bool>() == kOOShaderUniformTypeChar);
+  EXPECT_TRUE(TypeOf<bool>() == oo::kShaderUniformTypeChar);
   // The table has no long long entries: on this platform (LLP64) a long is 32
   // bits, so a long long matches nothing.
-  OO_CHECK(TypeOf<long long>() == kOOShaderUniformTypeInvalid);
-  OO_CHECK(TypeOf<unsigned long long>() == kOOShaderUniformTypeInvalid);
-  OO_CHECK(TypeOf<void>() == kOOShaderUniformTypeInvalid);
-  OO_CHECK(TypeOf<NSRect>() == kOOShaderUniformTypeInvalid);
-  OO_CHECK(OOShaderUniformTypeFromEncoding(NULL) ==
-           kOOShaderUniformTypeInvalid);
+  EXPECT_TRUE(TypeOf<long long>() == oo::kShaderUniformTypeInvalid);
+  EXPECT_TRUE(TypeOf<unsigned long long>() == oo::kShaderUniformTypeInvalid);
+  EXPECT_TRUE(TypeOf<void>() == oo::kShaderUniformTypeInvalid);
+  EXPECT_TRUE(TypeOf<NSRect>() == oo::kShaderUniformTypeInvalid);
+  EXPECT_TRUE(oo::ShaderUniformTypeOf(oo::ValueType::kOther) ==
+           oo::kShaderUniformTypeInvalid);
 }
-
-OO_TEST_MAIN()

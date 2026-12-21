@@ -31,8 +31,10 @@ MA 02110-1301, USA.
 
 #include <quickjs.h>
 
-#include "OOFoundation.h"
-#include "OOMaths.h"
+#include <memory>
+
+#include "Foundation.h"
+#include "Maths.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
 

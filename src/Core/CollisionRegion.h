@@ -27,42 +27,35 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
-#include "OOFoundation.h"
-#include "OOMaths.h"
+#include "Foundation.h"
+#include "Maths.h"
 #include "oofnd/Object.hpp"
 
-#define COLLISION_REGION_BORDER_RADIUS 32000.0f
-#define COLLISION_MAX_ENTITIES 128
-#define MINIMUM_SHADOWING_ENTITY_RADIUS 75.0
+inline constexpr float COLLISION_REGION_BORDER_RADIUS = 32000.0f;
+inline constexpr int COLLISION_MAX_ENTITIES = 128;
+inline constexpr double MINIMUM_SHADOWING_ENTITY_RADIUS = 75.0;
 
 class Entity;
-class OOSunEntity;
+
+namespace oo {
+
+class SunEntity;
+
+}  // namespace oo
 
 class CollisionRegion : public oo::Object {
  public:
   struct AsUniverse {};
+
   explicit CollisionRegion(AsUniverse);  // -initAsUniverse
-  CollisionRegion(HPVector locn, GLfloat rad,
-                  CollisionRegion*
-                      otherRegion);  // -initAtLocation:withRadius:withinRegion:
+
+  // -initAtLocation:withRadius:withinRegion:
+  CollisionRegion(HPVector locn, GLfloat rad, CollisionRegion* otherRegion);
   ~CollisionRegion() override;
 
   void clearSubregions();
@@ -102,9 +95,9 @@ class CollisionRegion : public oo::Object {
   int crid = {};           // identifier
   HPVector location = {};  // center of the region
   GLfloat radius = {};     // inner radius of the region
-  GLfloat border_radius =
-      {};  // additiønal, border radius of the region (typically 32km or some
-           // value > the scanner range)
+  // additiønal, border radius of the region (typically 32km or some value > the
+  // scanner range)
+  GLfloat border_radius = {};
 
   unsigned checks_this_tick = {};
   unsigned checks_within_range = {};
@@ -113,14 +106,20 @@ class CollisionRegion : public oo::Object {
 
   bool isPlayerInRegion = {};
 
-  std::vector<Entity*> entity_array;  // entities within the region: their C++
-                                      // parts, borrowed
+  // entities within the region: their C++ parts, borrowed
+  std::vector<Entity*> entity_array;
 
   CollisionRegion* parentRegion = {};
 };
 
-/* Given a region centred at e1pos with a radius of e1rad, the depth
- * of shadowing cast by e2 from the_sun is recorded in outValue, with
- * >1 = no shadow, <1 = shadow */
-bool shadowAtPointOcclusionToValue(HPVector e1pos, GLfloat e1rad, Entity* e2,
-                                   OOSunEntity* the_sun, float* outValue);
+// Whether e2 shades the point, and the depth of its shadow: >1 = no shadow,
+// <1 = shadow. The value is given either way.
+struct Occlusion {
+  bool occluded;
+  float value;
+};
+
+/* Given a region centred at e1pos with a radius of e1rad, the occlusion of
+ * the_sun by e2. */
+Occlusion shadowAtPointOcclusion(HPVector e1pos, GLfloat e1rad, Entity* e2,
+                                 oo::SunEntity* the_sun);

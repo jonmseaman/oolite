@@ -29,25 +29,26 @@ MA 02110-1301, USA.
 #include <math.h>
 #include <stdint.h>
 
+#include <cstdint>
 #include <format>
-
-const Random_Seed kNilRandomSeed = {0};
+#include <random>
 
 static RNG_Seed rnd_seed;
 
 // TODO: Why is this based on a static? Should change to
 // OOMungeCheckSum(&checkSum, value);
 static int32_t checksum;
+
 void clear_checksum() { checksum = 0; }
 
-int16_t munge_checksum(long long value_) {
+int16_t munge_checksum(std::int64_t value_) {
   uint32_t value = static_cast<uint32_t>(value_);
   int32_t mult1 = (value & 15) + 8;
   checksum += value;
   checksum *= mult1;
   checksum += mult1;
   checksum &= 0xffff;
-  return checksum;
+  return static_cast<int16_t>(checksum);
 }
 
 // cunning price rounding routine:
@@ -57,18 +58,20 @@ double cunningFee(double value, double precision) {
   double superfee = 100000.0;
   double max = 1 + precision;
   double min = 1 - precision;
-  unsigned long long rounded_fee = superfee * floor(0.5 + fee / superfee);
+  std::uint64_t rounded_fee =
+      static_cast<std::uint64_t>(superfee * floor(0.5 + fee / superfee));
   if (rounded_fee == 0) rounded_fee = 1;
   double ratio = fee / static_cast<double>(rounded_fee);
 
   while ((ratio < min || ratio > max) && superfee > 1) {
-    rounded_fee = superfee * floor(0.5 + fee / superfee);
+    rounded_fee =
+        static_cast<std::uint64_t>(superfee * floor(0.5 + fee / superfee));
     if (rounded_fee == 0) rounded_fee = 1;
     ratio = fee / static_cast<double>(rounded_fee);
     superfee /= 10.0;
   }
 
-  if (ratio > min && ratio < max) fee = rounded_fee;
+  if (ratio > min && ratio < max) fee = static_cast<double>(rounded_fee);
 
   return fee;
 }
@@ -132,7 +135,7 @@ float bellf(int n) {
   int i = n;
   float total = 0;
 
-  if (EXPECT_NOT(i <= 0)) {
+  if (i <= 0) [[unlikely]] {
     std::fputs(
         std::format("***** ERROR - attempt to generate bellf({})\n", n).c_str(),
         stdout);
@@ -140,12 +143,25 @@ float bellf(int n) {
   }
 
   while (i-- > 0) total += (Ranrot() & 1023);
-  return total / (1024.0f * n);
+  return total / (1024.0f * static_cast<float>(n));
 }
 
 RANROTSeed RANROTGetFullSeed() { return sRANROT; }
 
 void RANROTSetFullSeed(RANROTSeed seed) { sRANROT = seed; }
+
+Random_Seed oo::RandomDescriptionSeed() {
+  static std::mt19937 engine{std::random_device{}()};
+  std::uniform_int_distribution<int> byte(0, 255);
+  Random_Seed seed;
+  seed.a = static_cast<uint8_t>(byte(engine));
+  seed.b = static_cast<uint8_t>(byte(engine));
+  seed.c = static_cast<uint8_t>(byte(engine));
+  seed.d = static_cast<uint8_t>(byte(engine));
+  seed.e = static_cast<uint8_t>(byte(engine));
+  seed.f = static_cast<uint8_t>(byte(engine));
+  return seed;
+}
 
 void seed_RNG_only_for_planet_description(Random_Seed s_seed) {
   rnd_seed.a = s_seed.c;
@@ -186,12 +202,14 @@ static bool sReallyRandomInited = false;
 #endif
 static RANROTSeed sReallyRandomSeed;
 
-uint32_t OOReallyRandom() {
+namespace oo {
+
+uint32_t ReallyRandom() {
   assert(sReallyRandomInited);
   return RanrotWithSeed(&sReallyRandomSeed);
 }
 
-void OOInitReallyRandom(uint64_t seed) {
+void InitReallyRandom(uint64_t seed) {
   assert(!sReallyRandomInited);
   seed ^= 0xA471D52AEF3B6322ULL;
   sReallyRandomSeed.high = (seed >> 32) & 0xFFFFFFFF;
@@ -199,44 +217,46 @@ void OOInitReallyRandom(uint64_t seed) {
 #ifndef NDEBUG
   sReallyRandomInited = true;
 #endif
-  OOReallyRandom();
+  ReallyRandom();
 }
 
-void OOSetReallyRandomRANROTSeed() {
+void SetReallyRandomRANROTSeed() {
   assert(sReallyRandomInited);
   sRANROT = sReallyRandomSeed;
-  OOReallyRandom();  // Don't go reusing it.
+  ReallyRandom();  // Don't go reusing it.
 }
 
-void OOSetReallyRandomRndSeed() {
-  uint32_t val = OOReallyRandom();
+void SetReallyRandomRndSeed() {
+  uint32_t val = ReallyRandom();
   rnd_seed.a = (val >> 24) & 0xFF;
   rnd_seed.b = (val >> 16) & 0xFF;
   rnd_seed.c = (val >> 8) & 0xFF;
   rnd_seed.d = val & 0xFF;
 }
 
-void OOSetReallyRandomRANROTAndRndSeeds() {
-  OOSetReallyRandomRANROTSeed();
-  OOSetReallyRandomRndSeed();
+void SetReallyRandomRANROTAndRndSeeds() {
+  SetReallyRandomRANROTSeed();
+  SetReallyRandomRndSeed();
 }
 
-OORandomState OOSaveRandomState() {
-  return (OORandomState){.ranrot = sRANROT, .rnd = rnd_seed};
+RandomState SaveRandomState() {
+  return RandomState{.ranrot = sRANROT, .rnd = rnd_seed};
 }
 
-void OORestoreRandomState(OORandomState state) {
+void RestoreRandomState(RandomState state) {
   sRANROT = state.ranrot;
   rnd_seed = state.rnd;
 }
 
+}  // namespace oo
+
 void make_pseudo_random_seed(Random_Seed* seed_ptr) {
-  seed_ptr->a = gen_rnd_number();
-  seed_ptr->b = gen_rnd_number();
-  seed_ptr->c = gen_rnd_number();
-  seed_ptr->d = gen_rnd_number();
-  seed_ptr->e = gen_rnd_number();
-  seed_ptr->f = gen_rnd_number();
+  seed_ptr->a = static_cast<uint8_t>(gen_rnd_number());
+  seed_ptr->b = static_cast<uint8_t>(gen_rnd_number());
+  seed_ptr->c = static_cast<uint8_t>(gen_rnd_number());
+  seed_ptr->d = static_cast<uint8_t>(gen_rnd_number());
+  seed_ptr->e = static_cast<uint8_t>(gen_rnd_number());
+  seed_ptr->f = static_cast<uint8_t>(gen_rnd_number());
 }
 
 void rotate_seed(Random_Seed* seed_ptr) {
@@ -259,6 +279,6 @@ void rotate_seed(Random_Seed* seed_ptr) {
   seed_ptr->c = seed_ptr->e;
   seed_ptr->d = seed_ptr->f;
 
-  seed_ptr->e = x;
-  seed_ptr->f = y + (x >> 8);
+  seed_ptr->e = static_cast<uint8_t>(x);
+  seed_ptr->f = static_cast<uint8_t>(y + (x >> 8));
 }

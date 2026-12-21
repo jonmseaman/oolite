@@ -29,17 +29,23 @@ MA 02110-1301, USA.
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_timer.h>
 
+#include <cstdint>
+#include <memory>
+#include <numbers>
+#include <string>
 #include <string_view>
+#include <utility>
 
+#include "ConstToString.h"
+#include "FullScreenController.h"
 #include "GameController.h"
 #include "GuiDisplayGen.h"
-#include "OOConstToString.h"
-#include "OOFullScreenController.h"
-#include "OOHeadless.h"
-#include "OOSDLJoystickManager.h"
+#include "Headless.h"
 #include "OOVersion.h"
 #include "PlayerEntity.h"
 #include "ResourceManager.h"
+#include "SDLJoystickManager.h"
+#include "SpeechSynthesizer.h"
 #include "Universe.h"
 #include "oofnd/Defaults.hpp"
 #include "oofnd/FileSystem.hpp"
@@ -50,8 +56,8 @@ MA 02110-1301, USA.
 #include "stb_image_write.h"
 
 // The save and snapshot directory names.
-#define SAVEDIR "oolite-saves"
-#define SNAPSHOTDIR "snapshots"
+constexpr std::string_view kSavedir = "oolite-saves";
+constexpr std::string_view kSnapshotdir = "snapshots";
 
 int SaveEXRSnapshot(const char* outfilename, int width, int height,
                     const float* rgb);
@@ -127,11 +133,11 @@ oo::PList MyOpenGLView::getNativeSize() {
            "SDL_GetWMInfo failed, defaulting to 1024x768 for native size");
   }
 
-  mode[std::string(kOODisplayWidth)] =
+  mode[std::string(oo::kDisplayWidth)] =
       oo::PList(static_cast<std::int64_t>(nativeDisplayWidth));
-  mode[std::string(kOODisplayHeight)] =
+  mode[std::string(oo::kDisplayHeight)] =
       oo::PList(static_cast<std::int64_t>(nativeDisplayHeight));
-  mode[std::string(kOODisplayRefreshRate)] =
+  mode[std::string(oo::kDisplayRefreshRate)] =
       oo::PList(static_cast<std::int64_t>(0));
 
   return oo::PList(std::move(mode));
@@ -189,9 +195,10 @@ void MyOpenGLView::createWindowWithSize(NSSize size) {
   SDL_PropertiesID props = SDL_CreateProperties();
   SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING,
                         windowCaption.c_str());
-  SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, size.width);
+  SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER,
+                        static_cast<Sint64>(size.width));
   SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER,
-                        size.height);
+                        static_cast<Sint64>(size.height));
   SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER,
                         windowFlags);
 
@@ -276,7 +283,7 @@ void MyOpenGLView::createWindowWithSize(NSSize size) {
   // transitioning between full screen and window). Don't use anywhere else.
   SDL_PropertiesID windowPropertiesId = SDL_GetWindowProperties(window);
   windowHandle = static_cast<HWND>(SDL_GetPointerProperty(
-      windowPropertiesId, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL));
+      windowPropertiesId, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
   if (!windowHandle) {
     OO_LOG("sdl.window_handle", "{}", "Failed to retrieve window handle");
     exit(1);
@@ -294,7 +301,7 @@ void MyOpenGLView::createWindowWithSize(NSSize size) {
   SDL_Surface* icon = SDL_LoadBMP(
       oo::str::appendingPathComponent(imagesDir, "WMicon.bmp").c_str());
 
-  if (icon != NULL) {
+  if (icon != nullptr) {
     const SDL_PixelFormatDetails* pixelFormat =
         SDL_GetPixelFormatDetails(icon->format);
     const SDL_Palette* palette = SDL_GetSurfacePalette(icon);
@@ -316,11 +323,11 @@ void MyOpenGLView::createWindowWithSize(NSSize size) {
   _hdrPaperWhiteBrightness = oo::PListGet<float>::from(
       hdrPaperWhiteBrightness.isNull() ? nullptr : &hdrPaperWhiteBrightness,
       200.0f);
-  _hdrToneMapper = OOHDRToneMapperFromString(
+  _hdrToneMapper = oo::HDRToneMapperFromString(
       DefaultsString("hdr-tone-mapper", "OOHDR_TONEMAPPER_ACES_APPROX"));
 #endif
 
-  _sdrToneMapper = OOSDRToneMapperFromString(
+  _sdrToneMapper = oo::SDRToneMapperFromString(
       DefaultsString("sdr-tone-mapper", "OOSDR_TONEMAPPER_ACES"));
 
 #if OOLITE_MACOS
@@ -427,18 +434,15 @@ bool MyOpenGLView::init() {
   OO_LOG("process.args", "{}", cmdLineArgsStr);
 
 #if OOLITE_SPEECH_SYNTH
-#if OOLITE_ESPEAK
-  if (!SDL_getenv("ESPEAK_DATA_PATH")) {
-    espeak_Initialize(
-        AUDIO_OUTPUT_PLAYBACK, 100,
-        ResourceManager::builtInPath().value_or(std::string()).c_str(), 0);
-  } else {
-    espeak_Initialize(AUDIO_OUTPUT_PLAYBACK, 100, nullptr, 0);
-  }
-#endif
+  // espeak's data comes with the game unless ESPEAK_DATA_PATH names it.
+  oo::SpeechSynthesizer::shared().initialize(
+      SDL_getenv("ESPEAK_DATA_PATH") == nullptr
+          ? std::optional<std::string>(
+                ResourceManager::builtInPath().value_or(std::string()))
+          : std::nullopt);
 #endif
 
-  matrixManager = oo::makeShared<OOOpenGLMatrixManager>();
+  matrixManager = oo::makeShared<oo::OpenGLMatrixManager>();
 
   // TODO: This code up to and including stickHandler really ought
   // not to be in this class.
@@ -446,8 +450,9 @@ bool MyOpenGLView::init() {
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK |
                 SDL_INIT_GAMEPAD)) {
     OO_LOG("sdl.init.failed", "Unable to init SDL: {}\n", SDL_GetError());
-    return false;  // the maker releases the view (as -init released itself):
-                   // -dealloc's body is the destructor
+    // the maker releases the view (as -init released itself): -dealloc's body
+    // is the destructor
+    return false;
   }
 
   populateFullScreenModelist();
@@ -460,17 +465,17 @@ bool MyOpenGLView::init() {
 
   // Set up the drawing surface's dimensions.
   firstScreen = (fullScreen) ? modeAsSize(currentSize) : currentWindowSize;
-  viewSize = firstScreen;  // viewSize must be set prior to splash screen
-                           // initialization
+  // viewSize must be set prior to splash screen initialization
+  viewSize = firstScreen;
 
-  OOJoystickManager::setStickHandlerFactory(
-      []() -> std::shared_ptr<OOJoystickManager> {
-        return oo::makeShared<OOSDLJoystickManager>();
+  oo::JoystickManager::setStickHandlerFactory(
+      []() -> std::shared_ptr<oo::JoystickManager> {
+        return oo::makeShared<oo::SDLJoystickManager>();
       });  // was +setStickHandlerClass:
   // end TODO
 
-  OOSound::setUp();
-  if (!OOSound::isSoundOK())
+  oo::Sound::setUp();
+  if (!oo::Sound::isSoundOK())
     OO_LOG("sound.init", "{}", "Sound system disabled.");
 
   grabMouseStatus = false;
@@ -489,9 +494,10 @@ bool MyOpenGLView::init() {
 
   const oo::PList mouseFlightSensitivity =
       prefs.object("mouse-flight-sensitivity");
-  _mouseVirtualStickSensitivityFactor = OOClamp_0_1_f(oo::PListGet<float>::from(
-      mouseFlightSensitivity.isNull() ? nullptr : &mouseFlightSensitivity,
-      0.95f));
+  _mouseVirtualStickSensitivityFactor =
+      oo::Clamp_0_1_f(oo::PListGet<float>::from(
+          mouseFlightSensitivity.isNull() ? nullptr : &mouseFlightSensitivity,
+          0.95f));
   // ensure no chance of a divide by zero later on
   if (_mouseVirtualStickSensitivityFactor < 0.005f)
     _mouseVirtualStickSensitivityFactor = 0.005f;
@@ -499,11 +505,10 @@ bool MyOpenGLView::init() {
   allowingStringInput = StringInput::kNo;
   isAlphabetKeyDown = false;
 
-  timeIntervalAtLastClick =
-      static_cast<double>(SDL_GetTicksNS()) /
-      1e9;  // the clock SDL stamps events on (MyOpenGLView+Input.cpp)
-  timeSinceLastMouseWheel =
-      oo::date::monotonicSeconds();  // intervals only (MyOpenGLView+Input.cpp)
+  // the clock SDL stamps events on (MyOpenGLView+Input.cpp)
+  timeIntervalAtLastClick = static_cast<double>(SDL_GetTicksNS()) / 1e9;
+  // intervals only (MyOpenGLView+Input.cpp)
+  timeSinceLastMouseWheel = oo::date::monotonicSeconds();
 
   _mouseWheelDelta = 0.0f;
 
@@ -514,7 +519,7 @@ bool MyOpenGLView::initHeadless() {
   initKeyMappingData();
   scancode2Unicode[55] = gvPrintScreenKey;  // as init()
 
-  matrixManager = oo::makeShared<OOOpenGLMatrixManager>();
+  matrixManager = oo::makeShared<oo::OpenGLMatrixManager>();
 
   OO_LOG("sdl.init", "{}", "initialising SDL (headless)");
   SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
@@ -536,9 +541,9 @@ bool MyOpenGLView::initHeadless() {
   viewSize = currentWindowSize;
   bounds.size = currentWindowSize;
 
-  OOJoystickManager::setStickHandlerFactory(
-      []() -> std::shared_ptr<OOJoystickManager> {
-        return oo::makeShared<OOSDLJoystickManager>();
+  oo::JoystickManager::setStickHandlerFactory(
+      []() -> std::shared_ptr<oo::JoystickManager> {
+        return oo::makeShared<oo::SDLJoystickManager>();
       });
 
   grabMouseStatus = false;
@@ -559,7 +564,7 @@ void MyOpenGLView::endSplashScreen() {
   // been shown - this method also prepares the main game window
   if (hdrOutput() && !isOutputDisplayHDREnabled()) {
     if (MessageBox(
-            NULL,
+            nullptr,
             "No primary display in HDR mode was detected.\n\n"
             "If you continue, graphics will not be rendered as intended.\n"
             "Click OK to launch anyway, or Cancel to exit.",
@@ -589,8 +594,8 @@ void MyOpenGLView::endSplashScreen() {
     // border and centred position before it is mapped. The splash window is
     // destroyed before the new one is shown, so no other Oolite window holds
     // focus when the new one is mapped.
-    SDL_Window* previousWindow =
-        window;  // the window in use so far, which showed the splash
+    // the window in use so far, which showed the splash
+    SDL_Window* previousWindow = window;
     window = nullptr;
     createWindowWithSize(firstScreen);
     SDL_DestroyWindow(previousWindow);
@@ -633,26 +638,31 @@ void MyOpenGLView::updateGLSize(NSSize size) {
   viewSize = size;
 
   if (bounds.size.width / bounds.size.height > 4.0 / 3.0) {
-    display_z = 480.0 * bounds.size.width / bounds.size.height;
-    x_offset = 240.0 * bounds.size.width / bounds.size.height;
+    display_z =
+        static_cast<GLfloat>(480.0 * bounds.size.width / bounds.size.height);
+    x_offset =
+        static_cast<GLfloat>(240.0 * bounds.size.width / bounds.size.height);
     y_offset = 240.0;
   } else {
     display_z = 640.0;
     x_offset = 320.0;
-    y_offset = 320.0 * bounds.size.height / bounds.size.width;
+    y_offset =
+        static_cast<GLfloat>(320.0 * bounds.size.height / bounds.size.width);
   }
 
   float ratio = 0.5;
-  float aspect = bounds.size.height / bounds.size.width;
+  float aspect = static_cast<float>(bounds.size.height / bounds.size.width);
 
-  OOGL(glViewport(0, 0, bounds.size.width, bounds.size.height));
-  OOGLResetProjection();
-  OOGLFrustum(-ratio, ratio, -aspect * ratio, aspect * ratio, 1.0,
-              MAX_CLEAR_DEPTH);
+  OOGL(glViewport(0, 0, static_cast<GLsizei>(bounds.size.width),
+                  static_cast<GLsizei>(bounds.size.height)));
+  oo::GLResetProjection();
+  oo::GLFrustum(-ratio, ratio, -aspect * ratio, aspect * ratio, 1.0,
+                MAX_CLEAR_DEPTH);
 }
 
 void MyOpenGLView::setUpBasicOpenGLStateWithSize() {
-  OOOpenGLExtensionManager* extMgr = OOOpenGLExtensionManager::sharedManager();
+  oo::OpenGLExtensionManager* extMgr =
+      oo::OpenGLExtensionManager::sharedManager();
 
   OOGL(glClearColor(0.0, 0.0, 0.0, 0.0));
   OOGL(glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
@@ -664,7 +674,7 @@ void MyOpenGLView::setUpBasicOpenGLStateWithSize() {
   } else {
     GLfloat black[4] = {0.0, 0.0, 0.0, 1.0};
     GLfloat white[] = {1.0, 1.0, 1.0, 1.0};
-    GLfloat stars_ambient[] = {0.25, 0.2, 0.25, 1.0};
+    GLfloat stars_ambient[] = {0.25, static_cast<GLfloat>(0.2), 0.25, 1.0};
 
     OOGL(glLightfv(GL_LIGHT1, GL_AMBIENT, black));
     OOGL(glLightfv(GL_LIGHT1, GL_SPECULAR, white));
@@ -690,7 +700,7 @@ void MyOpenGLView::setUpBasicOpenGLStateWithSize() {
 void MyOpenGLView::initialiseGLWithSize(NSSize v_size) {
   // A headless view (initHeadless) has no window and makes none: the size is
   // noted, as a resize would note it.
-  if (!OOGraphicsAvailable()) {
+  if (!oo::GraphicsAvailable()) {
     viewSize = v_size;
     return;
   }
@@ -709,13 +719,15 @@ void MyOpenGLView::initialiseGLWithSize(NSSize v_size) {
   SDL_SetWindowFullscreen(window, fullScreen);
 
   if (!fullScreen) {
-    SDL_SetWindowSize(window, viewSize.width, viewSize.height);
+    SDL_SetWindowSize(window, static_cast<int>(viewSize.width),
+                      static_cast<int>(viewSize.height));
     SDL_SetWindowBordered(window, true);
   }
 #if OOLITE_WINDOWS
-  else  // Hack for Windows SDL3 pause issue:
-        // https://github.com/libsdl-org/SDL/issues/12791
-  {  // Occurs on some systems eg. when going fullscreen -> window or vice versa
+  // Occurs on some systems eg. when going fullscreen -> window or vice versa
+  else {
+    // Hack for Windows SDL3 pause issue:
+    // https://github.com/libsdl-org/SDL/issues/12791
     LONG currentWindowStyle = GetWindowLong(windowHandle, GWL_STYLE);
     currentWindowStyle &= ~WS_POPUP;
     SetWindowLong(windowHandle, GWL_STYLE, currentWindowStyle);
@@ -794,13 +806,15 @@ void MyOpenGLView::initSplashScreen() {
   // Let the window system map the window before drawing into it: on macOS a
   // window is not put on screen until the event loop runs.
   SDL_PumpEvents();
-  OOSetOpenGLState(OOOpenGLStateID::kOverlay);
+  OOSetOpenGLState(oo::OpenGLStateID::kOverlay);
   float pixelDensity = SDL_GetWindowPixelDensity(window);
   if (pixelDensity == 0.0f) {
     pixelDensity = 1.0f;
   }
 
-  glViewport(0, 0, dest.w * pixelDensity, dest.h * pixelDensity);
+  glViewport(0, 0,
+             static_cast<GLsizei>(static_cast<float>(dest.w) * pixelDensity),
+             static_cast<GLsizei>(static_cast<float>(dest.h) * pixelDensity));
 
   glEnable(GL_TEXTURE_2D);
   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
@@ -821,14 +835,14 @@ void MyOpenGLView::initSplashScreen() {
   const SDL_PixelFormatDetails* pixelFormat =
       SDL_GetPixelFormatDetails(image->format);
   nOfColors = pixelFormat->bytes_per_pixel;
-  if (nOfColors == 4)  // contains an alpha channel
-  {
+  if (nOfColors == 4) {
+    // contains an alpha channel
     if (pixelFormat->Rmask == 0x000000ff)
       texture_format = GL_RGBA;
     else
       texture_format = GL_BGRA;
-  } else if (nOfColors == 3)  // no alpha channel
-  {
+  } else if (nOfColors == 3) {
+    // no alpha channel
     if (pixelFormat->Rmask == 0x000000ff)
       texture_format = GL_RGB;
     else
@@ -946,9 +960,9 @@ std::vector<oo::PList> MyOpenGLView::getScreenSizeArray() {
 }
 
 NSSize MyOpenGLView::modeAsSize(int sizeIndex) {
-  const oo::PList& mode = screenSizes.at(sizeIndex);
-  return NSMakeSize(mode.get<int>(std::string(kOODisplayWidth)),
-                    mode.get<int>(std::string(kOODisplayHeight)));
+  const oo::PList& mode = screenSizes.at(static_cast<std::size_t>(sizeIndex));
+  return NSMakeSize(mode.get<int>(oo::kDisplayWidth),
+                    mode.get<int>(oo::kDisplayHeight));
 }
 
 #endif
@@ -996,15 +1010,15 @@ bool MyOpenGLView::hdrOutput() { return _hdrOutput; }
 
 bool MyOpenGLView::isOutputDisplayHDREnabled() {
   bool result = false;
-  SDL_DisplayID displayID =
-      SDL_GetPrimaryDisplay();  // Get the primary display ID
+  // Get the primary display ID
+  SDL_DisplayID displayID = SDL_GetPrimaryDisplay();
   if (displayID == 0) {
     OO_LOG("gameView.isOutputDisplayHDREnabled",
            "Error! Failed to retrieve primary display ID: {}", SDL_GetError());
     return false;
   }
-  SDL_PropertiesID props = SDL_GetDisplayProperties(
-      displayID);  // Retrieve properties for the target display
+  // Retrieve properties for the target display
+  SDL_PropertiesID props = SDL_GetDisplayProperties(displayID);
   if (props == 0) {
     OO_LOG("gameView.isOutputDisplayHDREnabled",
            "Error! Failed to get display properties: {}", SDL_GetError());
@@ -1045,13 +1059,13 @@ void MyOpenGLView::setHDRPaperWhiteBrightness(float newPaperWhiteBrightness) {
                                     _hdrPaperWhiteBrightness);
 }
 
-OOHDRToneMapper MyOpenGLView::hdrToneMapper() { return _hdrToneMapper; }
+oo::HDRToneMapper MyOpenGLView::hdrToneMapper() { return _hdrToneMapper; }
 
-void MyOpenGLView::setHDRToneMapper(OOHDRToneMapper newToneMapper) {
-  if (newToneMapper > OOHDRToneMapper::kReinhard)
-    newToneMapper = OOHDRToneMapper::kReinhard;
-  if (newToneMapper < OOHDRToneMapper::kNone)
-    newToneMapper = OOHDRToneMapper::kNone;
+void MyOpenGLView::setHDRToneMapper(oo::HDRToneMapper newToneMapper) {
+  if (newToneMapper > oo::HDRToneMapper::kReinhard)
+    newToneMapper = oo::HDRToneMapper::kReinhard;
+  if (newToneMapper < oo::HDRToneMapper::kNone)
+    newToneMapper = oo::HDRToneMapper::kNone;
   _hdrToneMapper = newToneMapper;
 }
 
@@ -1063,13 +1077,13 @@ bool MyOpenGLView::isOutputDisplayHDREnabled() { return false; }
 
 #endif  // OOLITE_WINDOWS
 
-OOSDRToneMapper MyOpenGLView::sdrToneMapper() { return _sdrToneMapper; }
+oo::SDRToneMapper MyOpenGLView::sdrToneMapper() { return _sdrToneMapper; }
 
-void MyOpenGLView::setSDRToneMapper(OOSDRToneMapper newToneMapper) {
-  if (newToneMapper > OOSDRToneMapper::kReinhard)
-    newToneMapper = OOSDRToneMapper::kReinhard;
-  if (newToneMapper < OOSDRToneMapper::kNone)
-    newToneMapper = OOSDRToneMapper::kNone;
+void MyOpenGLView::setSDRToneMapper(oo::SDRToneMapper newToneMapper) {
+  if (newToneMapper > oo::SDRToneMapper::kReinhard)
+    newToneMapper = oo::SDRToneMapper::kReinhard;
+  if (newToneMapper < oo::SDRToneMapper::kNone)
+    newToneMapper = oo::SDRToneMapper::kNone;
   _sdrToneMapper = newToneMapper;
 }
 
@@ -1077,7 +1091,7 @@ float MyOpenGLView::colorSaturation() { return _colorSaturation; }
 
 void MyOpenGLView::adjustColorSaturation(float colorSaturationAdjustment) {
   _colorSaturation += colorSaturationAdjustment;
-  _colorSaturation = OOClamp_0_max_f(_colorSaturation, MAX_COLOR_SATURATION);
+  _colorSaturation = oo::Clamp_0_max_f(_colorSaturation, MAX_COLOR_SATURATION);
 }
 
 // Full screen mode enumerator.
@@ -1103,13 +1117,13 @@ void MyOpenGLView::populateFullScreenModelist() {
 
   for (i = 0; i < displayModeCount; i++) {
     oo::PList::Dict modeDict;
-    modeDict[std::string(kOODisplayWidth)] =
+    modeDict[std::string(oo::kDisplayWidth)] =
         oo::PList(static_cast<std::int64_t>(modes[i]->w));
-    modeDict[std::string(kOODisplayHeight)] =
+    modeDict[std::string(oo::kDisplayHeight)] =
         oo::PList(static_cast<std::int64_t>(modes[i]->h));
-    modeDict[std::string(kOODisplayRefreshRate)] =
-        oo::PList::singleReal(static_cast<float>(
-            static_cast<int>(modes[i]->refresh_rate)));  // +numberWithFloat:
+    // +numberWithFloat:
+    modeDict[std::string(oo::kDisplayRefreshRate)] = oo::PList::singleReal(
+        static_cast<float>(static_cast<int>(modes[i]->refresh_rate)));
     const oo::PList mode(std::move(modeDict));
     if (std::find_if(screenSizes.begin(), screenSizes.end(),
                      [&](const oo::PList& m) { return SameMode(m, mode); }) ==
@@ -1135,8 +1149,9 @@ NSSize MyOpenGLView::loadWindowSize() {
   oo::Defaults& defaults = oo::Defaults::standard();
   if (!defaults.object("window_width").isNull() &&
       !defaults.object("window_height").isNull()) {
-    windowSize = NSMakeSize(defaults.integerForKey("window_width"),
-                            defaults.integerForKey("window_height"));
+    windowSize = NSMakeSize(
+        static_cast<double>(defaults.integerForKey("window_width")),
+        static_cast<double>(defaults.integerForKey("window_height")));
   } else {
     windowSize =
         NSMakeSize(WINDOW_SIZE_DEFAULT_WIDTH, WINDOW_SIZE_DEFAULT_HEIGHT);
@@ -1171,7 +1186,9 @@ int MyOpenGLView::loadFullscreenSettings() {
   }
 
   if (width && height) {
-    currentSize = indexOfDisplayModeForWidth(width, height, refresh);
+    currentSize = indexOfDisplayModeForWidth(
+        static_cast<unsigned int>(width), static_cast<unsigned int>(height),
+        static_cast<unsigned int>(refresh));
     return currentSize;
   }
   return currentSize;
@@ -1186,10 +1203,11 @@ int MyOpenGLView::indexOfDisplayModeForWidth(unsigned int d_width,
   modeCount = static_cast<int>(screenSizes.size());
 
   for (i = 0; i < modeCount; i++) {
-    const oo::PList& mode = screenSizes[i];
-    modeWidth = mode.get<int>(std::string(kOODisplayWidth));
-    modeHeight = mode.get<int>(std::string(kOODisplayHeight));
-    modeRefresh = mode.get<int>(std::string(kOODisplayRefreshRate));
+    const oo::PList& mode = screenSizes[static_cast<std::size_t>(i)];
+    modeWidth = static_cast<unsigned int>(mode.get<int>(oo::kDisplayWidth));
+    modeHeight = static_cast<unsigned int>(mode.get<int>(oo::kDisplayHeight));
+    modeRefresh =
+        static_cast<unsigned int>(mode.get<int>(oo::kDisplayRefreshRate));
     if ((modeWidth == d_width) && (modeHeight == d_height) &&
         (modeRefresh == d_refresh)) {
       OO_LOG("display.mode.found", "Found mode {}", oo::DescriptionOf(mode));
@@ -1207,33 +1225,37 @@ int MyOpenGLView::indexOfDisplayModeForWidth(unsigned int d_width,
 }
 
 NSSize MyOpenGLView::currentScreenSize() {
-  const oo::PList& mode = screenSizes.at(currentSize);
+  const oo::PList& mode = screenSizes.at(static_cast<std::size_t>(currentSize));
 
   if (mode) {
-    return NSMakeSize(mode.get<int>(std::string(kOODisplayWidth)),
-                      mode.get<int>(std::string(kOODisplayHeight)));
+    return NSMakeSize(mode.get<int>(oo::kDisplayWidth),
+                      mode.get<int>(oo::kDisplayHeight));
   }
   OO_LOG("display.mode.unknown", "{}", "Screen size unknown!");
   return NSMakeSize(WINDOW_SIZE_DEFAULT_WIDTH, WINDOW_SIZE_DEFAULT_HEIGHT);
 }
 
 oo::PList MyOpenGLView::currentScreenMode() {
-  return screenSizes.at(currentSize);
+  return screenSizes.at(static_cast<std::size_t>(currentSize));
 }
 
 void MyOpenGLView::setFov(float value, bool fromFraction) {
-  _fov = fromFraction ? value : tan((value / 2) * M_PI / 180);
+  _fov = fromFraction
+             ? value
+             : static_cast<float>(tan((value / 2) * std::numbers::pi / 180));
 }
 
 float MyOpenGLView::fov(bool inFraction) {
-  return inFraction ? _fov : 2 * atan(_fov) * 180 / M_PI;
+  return inFraction
+             ? _fov
+             : static_cast<float>(2 * atan(_fov) * 180 / std::numbers::pi);
 }
 
 bool MyOpenGLView::msaa() { return _msaa; }
 
 void MyOpenGLView::setMsaa(bool newMsaa) { _msaa = !!newMsaa; }
 
-OOOpenGLMatrixManager* MyOpenGLView::getOpenGLMatrixManager() {
+oo::OpenGLMatrixManager* MyOpenGLView::getOpenGLMatrixManager() {
   return matrixManager.get();  // borrowed
 }
 
@@ -1252,7 +1274,7 @@ bool MyOpenGLView::pollShiftKey() {
 
 bool MyOpenGLView::snapShot(const std::optional<std::string>& filename) {
   // A headless view has no framebuffer to read: no snapshot is taken.
-  if (!OOGraphicsAvailable()) return false;
+  if (!oo::GraphicsAvailable()) return false;
   bool snapShotOK = true;
   SDL_Surface* tmpSurface;
 
@@ -1339,7 +1361,7 @@ bool MyOpenGLView::snapShot(const std::optional<std::string>& filename) {
 
   int pitch = surface->pitch;
   std::vector<unsigned char> pixls(static_cast<std::size_t>(pitch) *
-                                   surface->h);
+                                   static_cast<std::size_t>(surface->h));
   int y;
   int off;
 
@@ -1391,7 +1413,8 @@ bool MyOpenGLView::snapShot(const std::optional<std::string>& filename) {
     OO_LOG("screenshot", "Saving screen shot \"{}\" ({} x {} pixels).",
            pathToPicHDR, static_cast<unsigned>(surface->w),
            static_cast<unsigned>(surface->h));
-    std::vector<GLfloat> pixlsf(static_cast<std::size_t>(pitch) * surface->h);
+    std::vector<GLfloat> pixlsf(static_cast<std::size_t>(pitch) *
+                                static_cast<std::size_t>(surface->h));
     for (y = surface->h - 1, off = 0; y >= 0; y--, off += pitch) {
       glReadPixels(0, y, surface->w, 1, GL_RGB, GL_FLOAT, pixlsf.data() + off);
     }
@@ -1428,12 +1451,13 @@ void MyOpenGLView::dumpRGBAToFileNamed(const std::string& name, uint8_t* bytes,
   std::string dumpFile = oo::str::appendingPathComponent(
       oo::str::appendingPathComponent(
           oo::fs::utf8String(oo::ResourcePaths::current().homeDirectory()),
-          SAVEDIR),
-      SNAPSHOTDIR);
+          kSavedir),
+      kSnapshotdir);
   dumpFile = oo::str::appendingPathComponent(dumpFile, name + ".png");
 
   SDL_Surface* tmpSurface = SDL_CreateSurfaceFrom(
-      width, height, SDL_PIXELFORMAT_RGBA32, bytes, rowBytes);
+      static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_RGBA32,
+      bytes, static_cast<int>(rowBytes));
   SDL_SavePNG(tmpSurface, dumpFile.c_str());
   SDL_DestroySurface(tmpSurface);
 }
@@ -1448,12 +1472,13 @@ void MyOpenGLView::dumpRGBToFileNamed(const std::string& name, uint8_t* bytes,
   std::string dumpFile = oo::str::appendingPathComponent(
       oo::str::appendingPathComponent(
           oo::fs::utf8String(oo::ResourcePaths::current().homeDirectory()),
-          SAVEDIR),
-      SNAPSHOTDIR);
+          kSavedir),
+      kSnapshotdir);
   dumpFile = oo::str::appendingPathComponent(dumpFile, name + ".png");
 
   SDL_Surface* tmpSurface = SDL_CreateSurfaceFrom(
-      width, height, SDL_PIXELFORMAT_RGB24, bytes, rowBytes);
+      static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_RGB24,
+      bytes, static_cast<int>(rowBytes));
   SDL_SavePNG(tmpSurface, dumpFile.c_str());
   SDL_DestroySurface(tmpSurface);
 }
@@ -1467,21 +1492,22 @@ void MyOpenGLView::dumpGrayToFileNamed(const std::string& name, uint8_t* bytes,
   std::string dumpFile = oo::str::appendingPathComponent(
       oo::str::appendingPathComponent(
           oo::fs::utf8String(oo::ResourcePaths::current().homeDirectory()),
-          SAVEDIR),
-      SNAPSHOTDIR);
+          kSavedir),
+      kSnapshotdir);
   dumpFile = oo::str::appendingPathComponent(dumpFile, name + ".png");
 
   SDL_Surface* tmpSurface =
-      SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
+      SDL_CreateSurface(static_cast<int>(width), static_cast<int>(height),
+                        SDL_PIXELFORMAT_RGBA32);
   for (int y = 0; static_cast<std::size_t>(y) < height; y++) {
-    uint8_t* srcRow = bytes + rowBytes * y;
+    uint8_t* srcRow = bytes + rowBytes * static_cast<std::size_t>(y);
     uint8_t* dstRow =
         static_cast<uint8_t*>(tmpSurface->pixels) + y * tmpSurface->pitch;
     for (int x = 0; static_cast<std::size_t>(x) < width; x++) {
       dstRow[4 * x + 0] = srcRow[x];
       dstRow[4 * x + 1] = srcRow[x];
       dstRow[4 * x + 2] = srcRow[x];
-      dstRow[4 * x + 3] = '\xff';
+      dstRow[4 * x + 3] = static_cast<uint8_t>('\xff');
     }
   }
   SDL_SavePNG(tmpSurface, dumpFile.c_str());
@@ -1499,16 +1525,16 @@ void MyOpenGLView::dumpGrayAlphaToFileNamed(const std::string& name,
   std::string dumpFile = oo::str::appendingPathComponent(
       oo::str::appendingPathComponent(
           oo::fs::utf8String(oo::ResourcePaths::current().homeDirectory()),
-          SAVEDIR),
-      SNAPSHOTDIR);
+          kSavedir),
+      kSnapshotdir);
   dumpFile = oo::str::appendingPathComponent(dumpFile, name + ".png");
 
   SDL_Surface* tmpSurface = SDL_CreateSurface(
-      width, height,
-      SDL_PIXELFORMAT_RGBA32);  // its own pixels, as -dumpGray: never the
-                                // caller's 2-byte-a-pixel buffer
+      static_cast<int>(width), static_cast<int>(height),
+      // its own pixels, as -dumpGray: never the caller's 2-byte-a-pixel buffer
+      SDL_PIXELFORMAT_RGBA32);
   for (int y = 0; static_cast<std::size_t>(y) < height; y++) {
-    uint8_t* srcRow = bytes + rowBytes * y;
+    uint8_t* srcRow = bytes + rowBytes * static_cast<std::size_t>(y);
     uint8_t* dstRow =
         static_cast<uint8_t*>(tmpSurface->pixels) + y * tmpSurface->pitch;
     for (int x = 0; static_cast<std::size_t>(x) < width; x++) {
@@ -1546,10 +1572,8 @@ void MyOpenGLView::dumpRGBAToRGBFileNamed(
       *rgbPx++ = *srcPx++;
       *rgbPx++ = *srcPx++;
       *rgbPx++ = *srcPx++;
-      trivalAlpha =
-          trivalAlpha &&
-          ((*srcPx == 0xFF) ||
-           (*srcPx == 0x00));  // Look for any "interesting" pixels in alpha.
+      // Look for any "interesting" pixels in alpha.
+      trivalAlpha = trivalAlpha && ((*srcPx == 0xFF) || (*srcPx == 0x00));
       *grayPx++ = *srcPx++;
     }
   }

@@ -29,6 +29,7 @@ MA 02110-1301, USA.
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <initializer_list>
 #include <map>
@@ -40,70 +41,70 @@ MA 02110-1301, USA.
 #include <vector>
 
 #include "AI.h"
+#include "CommodityMarket.h"
+#include "CompassMode.h"
+#include "ConstToString.h"
+#include "DebugFlags.h"
+#include "DebugMonitor.h"
+#include "DebugSupport.h"
+#include "Description.h"
 #include "DockEntity.h"
 #include "Entity.h"
 #include "EntityHelpers.h"
 #include "EntityPListForeign.h"
+#include "EntityStatus.h"
+#include "EnumFlags.h"
+#include "EquipmentType.h"
+#include "FastArithmetic.h"
+#include "Foundation.h"
+#include "FullScreenController.h"
+#include "GUIScreenID.h"
 #include "GameController.h"
 #include "GuiDisplayGen.h"
 #include "HeadUpDisplay.h"
+#include "JoystickManager.h"
+#include "LoggingExtended.h"
+#include "LongRangeChartMode.h"
+#include "MathsBase.h"
+#include "MouseInteractionMode.h"
+#include "MusicController.h"
 #include "MyOpenGLView.h"
-#include "OOCommodityMarket.h"
-#include "OOCompassMode.h"
 #include "OOConstToJSString.h"
-#include "OOConstToString.h"
-#include "OODebugFlags.h"
-#include "OODebugMonitor.h"
-#include "OODebugSupport.h"
-#include "OODescription.h"
-#include "OOEntityStatus.h"
-#include "OOEnumFlags.h"
-#include "OOEquipmentType.h"
-#include "OOFastArithmetic.h"
-#include "OOFoundation.h"
-#include "OOFullScreenController.h"
-#include "OOFunctionAttributes.h"
-#include "OOGUIScreenID.h"
 #include "OOJSEngineCore.h"
 #include "OOJSGuiScreenKeyDefinition.h"
 #include "OOJSPropID.h"
-#include "OOJoystickManager.h"
-#include "OOLoggingExtended.h"
-#include "OOLongRangeChartMode.h"
-#include "OOMathsBase.h"
-#include "OOMouseInteractionMode.h"
-#include "OOMusicController.h"
-#include "OOOXZManager.h"
-#include "OOPlanetEntity.h"
-#include "OOQuaternion.h"
-#include "OOStringExpander.h"
-#include "OOSunEntity.h"
-#include "OOSystemDescriptionManager.h"
-#include "OOTypes.h"
-#include "OOVector.h"
-#include "OOViewID.h"
+#include "OXZManager.h"
+#include "PlanetEntity.h"
 #include "PlayerEntity.h"
 #include "PlayerEntityContracts.h"
 #include "PlayerEntityKeyMapper.h"
 #include "PlayerEntityStickMapper.h"
 #include "PlayerEntityStickProfile.h"
+#include "Quaternion.h"
 #include "ResourceManager.h"
 #include "ShipEntity.h"
 #include "ShipEntityAI.h"
+#include "SpeechSynthesizer.h"
 #include "StationEntity.h"
+#include "StringExpander.h"
+#include "SunEntity.h"
+#include "SystemDescriptionManager.h"
+#include "Types.h"
 #include "Universe.h"
+#include "Vector.h"
+#include "ViewID.h"
 #include "legacy_random.h"
 #include "oofnd/Date.hpp"
 #include "oofnd/Defaults.hpp"
+#include "oofnd/Exception.hpp"
 #include "oofnd/Log.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/PListGet.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOException.h"
-#include "oofnd/objc/OOFoundationTypes.h"
-#define CUSTOM_VIEW_ROTATE_SPEED 1.0
-#define CUSTOM_VIEW_ZOOM_SPEED 5.0
-#define CUSTOM_VIEW_SPEED_REDUCTION_FACTOR 0.3
+#include "oofnd/objc/FoundationTypes.h"
+constexpr double CUSTOM_VIEW_ROTATE_SPEED = 1.0;
+constexpr double CUSTOM_VIEW_ZOOM_SPEED = 5.0;
+constexpr double CUSTOM_VIEW_SPEED_REDUCTION_FACTOR = 0.3;
 
 // Whether any of the keys is down. Every key is read, as the "a | b | c" it
 // replaces read them all (a bitwise OR of bools, which clang flags once
@@ -202,10 +203,10 @@ static NSPoint centre_at_mouse_click;
 static std::size_t searchStringLength;
 static double timeLastKeyPress;
 // static OOGUIRow			oldSelection;
-static OOViewID saved_view_direction;
+static oo::ViewID saved_view_direction;
 static double saved_script_time;
-static OOGUIScreenID saved_gui_screen;
-static OOWeaponFacing saved_weapon_facing;
+static oo::GUIScreenID saved_gui_screen;
+static oo::WeaponFacing saved_weapon_facing;
 static int pressedArrow = 0;
 static bool mouse_x_axis_map_to_yaw = false;
 static double time_last_frame;
@@ -217,9 +218,10 @@ namespace {
 // OOShipLibraryDescriptions.cpp ExpandCategoryKey); nothing expanded is "".
 std::string ExpandKeyWithArguments(std::string_view key,
                                    const oo::PList::Dict& args) {
-  return OOExpandDescriptionString(
-             OOStringExpanderDefaultRandomSeed(), std::string(key),
-             oo::PList(args), oo::PList(), std::nullopt, OOExpandOptions::kKey)
+  return oo::ExpandDescriptionString(oo::StringExpanderDefaultRandomSeed(),
+                                     std::string(key), oo::PList(args),
+                                     oo::PList(), std::nullopt,
+                                     oo::ExpandOptions::kKey)
       .value_or(std::string());
 }
 
@@ -312,7 +314,7 @@ void PlayerEntity::initControls() {
 
 void PlayerEntity::initKeyConfigSettings() {
   const oo::PList kdicmaster = ResourceManager::dictionaryFromFilesNamed(
-      "keyconfig2.plist", "Config", OOResourceMergeMode::kBasic, false);
+      "keyconfig2.plist", "Config", oo::ResourceMergeMode::kBasic, false);
   oo::Defaults& defaults = oo::Defaults::standard();
   // the stored keyboard code (oo_stringForKey:defaultValue: over the value)
   const oo::PList kbdValue = defaults.object("keyboard-code");
@@ -329,7 +331,7 @@ void PlayerEntity::initKeyConfigSettings() {
 
   // load custom equipment keys/buttons (the live entries, edited in place)
   const oo::PList savedCustomEquip =
-      defaults.arrayForKey(std::string(KEYCONFIG_CUSTOMEQUIP));
+      defaults.arrayForKey(KEYCONFIG_CUSTOMEQUIP);
   const oo::PList::Array* customEntries =
       savedCustomEquip.getIf<oo::PList::Array>();
   customEquipActivation =
@@ -338,7 +340,7 @@ void PlayerEntity::initKeyConfigSettings() {
   customModePressed.assign(customEquipActivation.size(), false);
 
   // update with overrides from defaults file (unprocessed, as before)
-  const oo::PList overrides = defaults.object(std::string(KEYCONFIG_OVERRIDES));
+  const oo::PList overrides = defaults.object(KEYCONFIG_OVERRIDES);
   if (const oo::PList::Dict* dict = overrides.getIf<oo::PList::Dict>()) {
     for (const auto& entry : *dict) kdic2[entry.first] = entry.second;
   }
@@ -614,8 +616,8 @@ oo::PList PlayerEntity::processKeyCode(const oo::PList& key_def) {
 
     if (value != nullptr && value->isString() && (iValue < 10)) {
       const std::string& keystring = *value->getIf<std::string>();
-      const std::size_t length =
-          oo::str::length(keystring);  // UTF-16 units, as -length
+      // UTF-16 units, as -length
+      const std::size_t length = oo::str::length(keystring);
 
       // check for a named lookup
       if (length != 0) {
@@ -624,8 +626,9 @@ oo::PList PlayerEntity::processKeyCode(const oo::PList& key_def) {
         if (checkVal > 0) {
           iValue = checkVal;
 
-          defNew["key"] = oo::PList::unsignedInteger(
-              iValue);  // was +numberWithUnsignedShort:
+          // was +numberWithUnsignedShort:
+          defNew["key"] =
+              oo::PList::unsignedInteger(static_cast<std::uint64_t>(iValue));
           newList.push_back(oo::PList(std::move(defNew)));
           continue;
         }
@@ -633,11 +636,11 @@ oo::PList PlayerEntity::processKeyCode(const oo::PList& key_def) {
 
       unsigned char keychar;
       if (length == 1 || (iValue == 0 && length != 0)) {
-        keychar = oo::utf8ToUtf16(keystring)[0] &
-                  0x00ff;  // uses lower byte of unichar
-      } else if (iValue <= 0xFF)
-        keychar = iValue;
-      else {
+        // uses lower byte of unichar
+        keychar = oo::utf8ToUtf16(keystring)[0] & 0x00ff;
+      } else if (iValue <= 0xFF) {
+        keychar = static_cast<unsigned char>(iValue);
+      } else {
         OO_LOG_WARN("testing", "continue hit for key {}.",
                     oo::DescriptionOf(nullptr));
         defNew["key"] = *value;
@@ -645,8 +648,8 @@ oo::PList PlayerEntity::processKeyCode(const oo::PList& key_def) {
         continue;
       }
 
-      defNew["key"] =
-          oo::PList::unsignedInteger(keychar);  // was +numberWithUnsignedShort:
+      // was +numberWithUnsignedShort:
+      defNew["key"] = oo::PList::unsignedInteger(keychar);
       newList.push_back(oo::PList(std::move(defNew)));
     } else {
       if (value != nullptr)
@@ -707,15 +710,12 @@ bool PlayerEntity::checkKeyPress(const oo::PList& key_def, bool fKey_only,
       continue;
     if ((gameView != nullptr ? gameView->isDown(keycode) : false) &&
         (def->get<bool>("shift") ==
-         static_cast<bool>(
-             (gameView != nullptr ? gameView->isShiftDown() : false))) &&
+         (gameView != nullptr ? gameView->isShiftDown() : false)) &&
         (ignore_ctrl ||
          (def->get<bool>("mod1") ==
-          static_cast<bool>(
-              (gameView != nullptr ? gameView->isCtrlDown() : false)))) &&
+          (gameView != nullptr ? gameView->isCtrlDown() : false))) &&
         (def->get<bool>("mod2") ==
-         static_cast<bool>(
-             (gameView != nullptr ? gameView->isOptDown() : false))))
+         (gameView != nullptr ? gameView->isOptDown() : false)))
       return true;
   }
   return false;
@@ -737,28 +737,28 @@ void PlayerEntity::getPollControls(double delta_t) {
       exceptionContext = "pollApplicationControls";
       pollApplicationControls();  // quit command-f etc.
       switch (status()) {
-        case OOEntityStatus::kWitchspaceCountdown:
-        case OOEntityStatus::kInFlight:
+        case oo::EntityStatus::kWitchspaceCountdown:
+        case oo::EntityStatus::kInFlight:
           exceptionContext = "pollFlightControls";
           pollFlightControls(delta_t);
           break;
 
-        case OOEntityStatus::kDead:
+        case oo::EntityStatus::kDead:
           exceptionContext = "pollGameOverControls";
           pollGameOverControls(delta_t);
           break;
 
-        case OOEntityStatus::kAutopilotEngaged:
+        case oo::EntityStatus::kAutopilotEngaged:
           exceptionContext = "pollAutopilotControls";
           pollAutopilotControls(delta_t);
           break;
 
-        case OOEntityStatus::kDocked:
+        case oo::EntityStatus::kDocked:
           exceptionContext = "pollDockedControls";
           pollDockedControls(delta_t);
           break;
 
-        case OOEntityStatus::kStartGame:
+        case oo::EntityStatus::kStartGame:
           exceptionContext = "pollDemoControls";
           pollDemoControls(delta_t);
           break;
@@ -771,7 +771,7 @@ void PlayerEntity::getPollControls(double delta_t) {
   } catch (...) {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
-    OO_LOG(kOOLogException, "***** Exception checking controls [{}]: {} : {}",
+    OO_LOG(oo::kLogException, "***** Exception checking controls [{}]: {} : {}",
            exceptionContext, exception->name(), exception->reason());
   }
 }
@@ -791,7 +791,7 @@ static int ClickedGUIRow(GuiDisplayGen* gui) {
   GameController* controller = universe->gameController();
   if (controller != nullptr &&
       controller->mouseInteractionMode() ==
-          OOMouseInteractionMode::kUiScreenWithInteraction &&
+          oo::MouseInteractionMode::kUiScreenWithInteraction &&
       gui != nullptr) {
     MyOpenGLView* view = universe->getGameView();
     return gui->rowAtVirtualJoystickPosition(
@@ -807,7 +807,7 @@ bool PlayerEntity::handleGUIUpDownArrowKeys() {
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
   bool result = false;
   bool arrow_up =
       checkKeyPress(n_key_gui_arrow_up) || joyButtonState[BUTTON_GUIUP];
@@ -906,8 +906,8 @@ void PlayerEntity::targetNewSystem(int direction) {
 }
 
 void PlayerEntity::switchToMainView() {
-  OOGUIScreenID oldScreen = gui_screen;
-  gui_screen = OOGUIScreenID::kMain;
+  oo::GUIScreenID oldScreen = gui_screen;
+  gui_screen = oo::GUIScreenID::kMain;
   if (showDemoShips) {
     setShowDemoShips(false);
     if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
@@ -923,7 +923,7 @@ void PlayerEntity::switchToMainView() {
   noteGUIDidChangeFrom(oldScreen, gui_screen);
 }
 
-void PlayerEntity::noteSwitchToView(OOViewID toView, OOViewID fromView) {
+void PlayerEntity::noteSwitchToView(oo::ViewID toView, oo::ViewID fromView) {
   switchToThisView(toView, fromView, false,
                    true);  // no extra processing needed!
 }
@@ -942,11 +942,11 @@ void PlayerEntity::beginWitchspaceCountdown(int spin_time) {
         witchspaceCountdown = spin_time;
       }
     }
-    setStatus(OOEntityStatus::kWitchspaceCountdown);
+    setStatus(oo::EntityStatus::kWitchspaceCountdown);
     playStandardHyperspace();
     // say it!
     if (UNIVERSE != nullptr) UNIVERSE->clearPreviousMessage();
-    int seconds = round(witchspaceCountdown);
+    int seconds = static_cast<int>(round(witchspaceCountdown));
     const std::string destination =
         (UNIVERSE != nullptr ? UNIVERSE->getSystemName(nextHopTargetSystemID())
                              : std::optional<std::string>())
@@ -969,13 +969,13 @@ void PlayerEntity::beginWitchspaceCountdown(int spin_time) {
 
 void PlayerEntity::beginWitchspaceCountdown() {
   if (hasHyperspaceMotor()) {
-    beginWitchspaceCountdown(hyperspaceMotorSpinTime);
+    beginWitchspaceCountdown(static_cast<int>(hyperspaceMotorSpinTime));
   }
 }
 
 void PlayerEntity::cancelWitchspaceCountdown() {
-  if (status() == OOEntityStatus::kWitchspaceCountdown) {
-    setStatus(OOEntityStatus::kInFlight);
+  if (status() == oo::EntityStatus::kWitchspaceCountdown) {
+    setStatus(oo::EntityStatus::kInFlight);
     playHyperspaceAborted();
   }
   // say it!
@@ -994,11 +994,11 @@ void PlayerEntity::pollApplicationControls() {
   ::GameController* gameController =
       (UNIVERSE != nullptr ? UNIVERSE->gameController() : nullptr);
 
-  bool onTextEntryScreen = (gui_screen == OOGUIScreenID::kLongRangeChart) ||
-                           (gui_screen == OOGUIScreenID::kMission) ||
-                           (gui_screen == OOGUIScreenID::kSave) ||
-                           (gui_screen == OOGUIScreenID::kOXZManager ||
-                            (gui_screen == OOGUIScreenID::kKeyboardEntry));
+  bool onTextEntryScreen = (gui_screen == oo::GUIScreenID::kLongRangeChart) ||
+                           (gui_screen == oo::GUIScreenID::kMission) ||
+                           (gui_screen == oo::GUIScreenID::kSave) ||
+                           (gui_screen == oo::GUIScreenID::kOXZManager ||
+                            (gui_screen == oo::GUIScreenID::kKeyboardEntry));
 
   try {
     //  command-key controls
@@ -1024,13 +1024,12 @@ void PlayerEntity::pollApplicationControls() {
     }
 
     // handle pressing Q or [esc] in error-handling mode
-    if (status() == OOEntityStatus::kHandlingError) {
+    if (status() == oo::EntityStatus::kHandlingError) {
       exceptionContext = "error handling mode";
       if ((gameView != nullptr ? gameView->isDown(113) : false) ||
           (gameView != nullptr ? gameView->isDown(81) : false) ||
-          (gameView != nullptr ? gameView->isDown(27)
-                               : false))  // 'q' | 'Q' | esc
-      {
+          (gameView != nullptr ? gameView->isDown(27) : false)) {
+        // 'q' | 'Q' | esc
         if (gameController != nullptr)
           gameController->exitAppWithContext(
               "Q or escape pressed in error handling mode");
@@ -1040,10 +1039,10 @@ void PlayerEntity::pollApplicationControls() {
     if ((gameController != nullptr ? gameController->isGamePaused() : false)) {
       // What's the status?
       switch (status()) {
-        case OOEntityStatus::kWitchspaceCountdown:
-        case OOEntityStatus::kInFlight:
-        case OOEntityStatus::kAutopilotEngaged:
-        case OOEntityStatus::kDocked:
+        case oo::EntityStatus::kWitchspaceCountdown:
+        case oo::EntityStatus::kInFlight:
+        case oo::EntityStatus::kAutopilotEngaged:
+        case oo::EntityStatus::kDocked:
           // Pause is handled inside their pollControls, no need to unpause.
           break;
 
@@ -1062,31 +1061,30 @@ void PlayerEntity::pollApplicationControls() {
 
     // snapshot
     const bool* joyButtonState =
-        OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+        oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
     if ((checkKeyPress(n_key_snapshot) || joyButtonState[BUTTON_SNAPSHOT]) &&
-        ((gameView != nullptr ? gameView->getAllowingStringInput()
-                              : StringInput{}) <=
-         StringInput::kAlpha) &&  // not while entering text on the keyboard
-                                  // config screens
-        !::OOOXZManager::sharedManager()
-             ->isAcceptingTextInput())  //  '*' key but not while filtering
-                                        //  inside OXZ Manager
-    {
+        ((gameView != nullptr
+              ? gameView->getAllowingStringInput()
+              // not while entering text on the keyboard config screens
+              : StringInput{}) <= StringInput::kAlpha) &&
+        !::oo::OXZManager::sharedManager()->isAcceptingTextInput()) {
+      //  '*' key but not while filtering
+      //  inside OXZ Manager
       exceptionContext = "snapshot";
       if (!taking_snapshot) {
         taking_snapshot = true;
         if (gameView != nullptr)
-          gameView->snapShot(std::nullopt);  // nil filename so that the program
-                                             // auto-names the snapshot
+          // nil filename so that the program auto-names the snapshot
+          gameView->snapShot(std::nullopt);
       }
     } else {
       taking_snapshot = false;
     }
 
     // FPS display
-    if (!onTextEntryScreen && checkKeyPress(n_key_show_fps))  //  'F' key
-    {
+    if (!onTextEntryScreen && checkKeyPress(n_key_show_fps)) {
+      //  'F' key
       exceptionContext = "toggle FPS";
       if (!f_key_pressed) {
         if (UNIVERSE != nullptr)
@@ -1122,10 +1120,9 @@ void PlayerEntity::pollApplicationControls() {
 
     if (allowMouseControl) {
       exceptionContext = "mouse control";
-      if (!onTextEntryScreen &&
-          (checkKeyPress(n_key_mouse_control_roll) ||
-           checkKeyPress(n_key_mouse_control_yaw)))  //  'M' key
-      {
+      if (!onTextEntryScreen && (checkKeyPress(n_key_mouse_control_roll) ||
+                                 checkKeyPress(n_key_mouse_control_yaw))) {
+        //  'M' key
         if (!m_key_pressed) {
           mouse_control_on = !mouse_control_on;
           if (mouse_control_on) {
@@ -1141,10 +1138,9 @@ void PlayerEntity::pollApplicationControls() {
                 gameView->grabMouseInsideGameWindow(true);
             }
             mouse_x_axis_map_to_yaw = checkKeyPress(n_key_mouse_control_yaw);
-            keyboardRollOverride =
-                (mouse_x_axis_map_to_yaw !=
-                 false);  // Getafix: set keyboardRollOverride to TRUE only if
-                          // yaw is mapped to mouse x-axis
+            // Getafix: set keyboardRollOverride to TRUE only if yaw is mapped
+            // to mouse x-axis
+            keyboardRollOverride = (mouse_x_axis_map_to_yaw != false);
             keyboardPitchOverride = false;
             keyboardYawOverride = !keyboardRollOverride;
           } else {
@@ -1153,10 +1149,10 @@ void PlayerEntity::pollApplicationControls() {
             if (gameView != nullptr) gameView->grabMouseInsideGameWindow(false);
           }
         }
-        if (OOMouseInteractionModeIsFlightMode(
+        if (oo::MouseInteractionModeIsFlightMode(
                 (gameController != nullptr
                      ? gameController->mouseInteractionMode()
-                     : OOMouseInteractionMode{}))) {
+                     : oo::MouseInteractionMode{}))) {
           if (gameController != nullptr)
             gameController->setMouseInteractionModeForFlight();
         }
@@ -1171,10 +1167,10 @@ void PlayerEntity::pollApplicationControls() {
           UNIVERSE->addMessage(OO_DESC("mouse-off"), 3.0);
         if (gameView != nullptr) gameView->grabMouseInsideGameWindow(false);
 
-        if (OOMouseInteractionModeIsFlightMode(
+        if (oo::MouseInteractionModeIsFlightMode(
                 (gameController != nullptr
                      ? gameController->mouseInteractionMode()
-                     : OOMouseInteractionMode{}))) {
+                     : oo::MouseInteractionMode{}))) {
           if (gameController != nullptr)
             gameController->setMouseInteractionModeForFlight();
         }
@@ -1184,13 +1180,13 @@ void PlayerEntity::pollApplicationControls() {
     // HUD toggle
     if ((checkKeyPress(n_key_hud_toggle) || joyButtonState[BUTTON_TOGGLEHUD]) &&
         (gameController != nullptr ? gameController->isGamePaused() : false) &&
-        !onTextEntryScreen)  // 'o' key while paused
-    {
+        !onTextEntryScreen) {
+      // 'o' key while paused
       exceptionContext = "toggle HUD";
       if (!hide_hud_pressed) {
         ::HeadUpDisplay* theHUD = getHud();
         theHUD->setHidden(!theHUD->isHidden());
-        if (gui_screen == OOGUIScreenID::kStatus) {
+        if (gui_screen == oo::GUIScreenID::kStatus) {
           // ensure refresh of status page screen if looking at it
           setGuiToStatusScreen();
         }
@@ -1202,7 +1198,7 @@ void PlayerEntity::pollApplicationControls() {
   } catch (...) {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
-    OO_LOG(kOOLogException,
+    OO_LOG(oo::kLogException,
            "***** Exception in pollApplicationControls [{}]: {} : {}",
            exceptionContext, exception->name(), exception->reason());
   }
@@ -1211,22 +1207,22 @@ void PlayerEntity::pollApplicationControls() {
 void PlayerEntity::pollFlightControls(double delta_t) {
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
-  OOJoystickManager* stickHandler = OOJoystickManager::sharedStickHandler();
+  oo::JoystickManager* stickHandler = oo::JoystickManager::sharedStickHandler();
   const char* exceptionContext = "setup";
 
   try {
     exceptionContext = "joystick handling";
     const bool* joyButtonState =
-        OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+        oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
     bool paused = (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr
                        ? UNIVERSE->gameController()->isGamePaused()
                        : false);
     double speed_delta = SHIP_THRUST_FACTOR * thrust;
 
-    if (!paused && gui_screen == OOGUIScreenID::kMission) {
+    if (!paused && gui_screen == oo::GUIScreenID::kMission) {
       exceptionContext = "mission screen";
-      OOViewID view = OOViewID::kNone;
+      oo::ViewID view = oo::ViewID::kNone;
 
       NSPoint virtualView = NSZeroPoint;
       double view_threshold = 0.5;
@@ -1244,22 +1240,22 @@ void PlayerEntity::pollFlightControls(double delta_t) {
       if (checkKeyPress(n_key_view_forward) ||
           (virtualView.y < -view_threshold) ||
           joyButtonState[BUTTON_VIEWFORWARD]) {
-        view = OOViewID::kForward;
+        view = oo::ViewID::kForward;
       }
       if (checkKeyPress(n_key_view_aft) | (virtualView.y > view_threshold) ||
           joyButtonState[BUTTON_VIEWAFT]) {
-        view = OOViewID::kAft;
+        view = oo::ViewID::kAft;
       }
       if (checkKeyPress(n_key_view_port) || (virtualView.x < -view_threshold) ||
           joyButtonState[BUTTON_VIEWPORT]) {
-        view = OOViewID::kPort;
+        view = oo::ViewID::kPort;
       }
       if (checkKeyPress(n_key_view_starboard) ||
           (virtualView.x > view_threshold) ||
           joyButtonState[BUTTON_VIEWSTARBOARD]) {
-        view = OOViewID::kStarboard;
+        view = oo::ViewID::kStarboard;
       }
-      if (view == OOViewID::kNone) {
+      if (view == oo::ViewID::kNone) {
         // still in mission screen, process the input.
         pollDemoControls(delta_t);
       } else {
@@ -1282,10 +1278,10 @@ void PlayerEntity::pollFlightControls(double delta_t) {
       //  view keys
       pollViewControls();
 
-      if (OOMouseInteractionModeIsFlightMode(
+      if (oo::MouseInteractionModeIsFlightMode(
               (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr
                    ? UNIVERSE->gameController()->mouseInteractionMode()
-                   : OOMouseInteractionMode{}))) {
+                   : oo::MouseInteractionMode{}))) {
         exceptionContext = "afterburner";
         if ((joyButtonState[BUTTON_FUELINJECT] ||
              checkKeyPress(n_key_inject_fuel)) &&
@@ -1301,8 +1297,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
                 UNIVERSE->addMessage(OO_DESC("fuel-out"), 1.5);
           }
           afterburner_engaged = (fuel > 0);
-        } else
+        } else {
           afterburner_engaged = false;
+        }
 
         if ((!afterburner_engaged) && (afterburnerSoundLooping))
           stopAfterburnerSound();
@@ -1324,10 +1321,11 @@ void PlayerEntity::pollFlightControls(double delta_t) {
                     ? gameView->mouseWheelState()
                     : MouseWheelStatus::kNeutral) == MouseWheelStatus::kUp) &&
               ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection()
-                                    : OOViewID{}) <= OOViewID::kStarboard ||
+                                    : oo::ViewID{}) <= oo::ViewID::kStarboard ||
                !(gameView != nullptr ? gameView->isCapsLockOn() : false)))) &&
             (flightSpeed < maxFlightSpeed) && (!afterburner_engaged)) {
-          flightSpeed += speed_delta * delta_t * mouseWheelDeltaFactor;
+          flightSpeed += static_cast<GLfloat>(speed_delta * delta_t *
+                                              mouseWheelDeltaFactor);
         }
 
         if ((checkKeyPress(n_key_decrease_speed) ||
@@ -1337,38 +1335,40 @@ void PlayerEntity::pollFlightControls(double delta_t) {
                     ? gameView->mouseWheelState()
                     : MouseWheelStatus::kNeutral) == MouseWheelStatus::kDown) &&
               ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection()
-                                    : OOViewID{}) <= OOViewID::kStarboard ||
+                                    : oo::ViewID{}) <= oo::ViewID::kStarboard ||
                !(gameView != nullptr ? gameView->isCapsLockOn() : false)))) &&
             (!afterburner_engaged)) {
-          flightSpeed -= speed_delta * delta_t * mouseWheelDeltaFactor;
+          flightSpeed -= static_cast<GLfloat>(speed_delta * delta_t *
+                                              mouseWheelDeltaFactor);
           // ** tgape ** - decrease obviously means no hyperspeed
           hyperspeed_engaged = false;
         }
 
         const oo::PList thrustAxes = stickHandler->axisFunctions();
+        // nil: absent or not a Dict
         const oo::PList* functionForThrustAxis =
-            thrustAxes.get<oo::PList::Dict>(
-                std::to_string(AXIS_THRUST));  // nil: absent or not a Dict
+            thrustAxes.get<oo::PList::Dict>(std::to_string(AXIS_THRUST));
         if (stickHandler->joystickCount() != 0 &&
             functionForThrustAxis != nullptr) {
           if (flightSpeed < maxFlightSpeed * reqSpeed) {
-            flightSpeed += speed_delta * delta_t;
+            flightSpeed += static_cast<GLfloat>(speed_delta * delta_t);
           }
           if (flightSpeed > maxFlightSpeed * reqSpeed) {
-            flightSpeed -= speed_delta * delta_t;
+            flightSpeed -= static_cast<GLfloat>(speed_delta * delta_t);
           }
-        }  // DJS: end joystick thrust axis (Getafix - End code update for
-           // fixing BUG #17482)
+        }
+        // DJS: end joystick thrust axis (Getafix - End code update for fixing
+        // BUG #17482)
 
         if (!afterburner_engaged && !atHyperspeed() && !hyperspeed_engaged) {
-          flightSpeed = OOClamp_0_max_f(flightSpeed, maxFlightSpeed);
+          flightSpeed = oo::Clamp_0_max_f(flightSpeed, maxFlightSpeed);
         }
 
         exceptionContext = "hyperspeed";
         //  hyperspeed controls
         if (checkKeyPress(n_key_jumpdrive) ||
-            joyButtonState[BUTTON_HYPERSPEED])  // 'j'
-        {
+            joyButtonState[BUTTON_HYPERSPEED]) {
+          // 'j'
           if (!jump_pressed) {
             if (!hyperspeed_engaged) {
               hyperspeed_locked = (massLocked() != false);
@@ -1394,7 +1394,7 @@ void PlayerEntity::pollFlightControls(double delta_t) {
               ((gameView != nullptr ? gameView->isDown(gvMouseLeftButton)
                                     : false)) &&
               ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection()
-                                    : OOViewID{}) <= OOViewID::kStarboard ||
+                                    : oo::ViewID{}) <= oo::ViewID::kStarboard ||
                !(gameView != nullptr ? gameView->isCapsLockOn() : false))) ||
              joyButtonState[BUTTON_FIRE]) &&
             (shot_time > weapon_recharge_rate)) {
@@ -1426,11 +1426,12 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             if (UNIVERSE != nullptr)
               UNIVERSE->addMessage(weaponsOnlineToggleMsg, 2.0);
             doScriptEvent(OOJSID("weaponsSystemsToggled"),
-                          {oo::PList(static_cast<bool>(weaponsOnline()))});
+                          {oo::PList(weaponsOnline())});
             weaponsOnlineToggle_pressed = true;
           }
-        } else
+        } else {
           weaponsOnlineToggle_pressed = false;
+        }
 
         exceptionContext = "missile fire";
         //  shoot 'm'   // launch missile
@@ -1441,8 +1442,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             fireMissile();
             fire_missile_pressed = true;
           }
-        } else
+        } else {
           fire_missile_pressed = false;
+        }
 
         exceptionContext = "next missile";
         //  shoot 'y'   // next missile
@@ -1453,8 +1455,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             selectNextMissile();
           }
           next_missile_pressed = true;
-        } else
+        } else {
           next_missile_pressed = false;
+        }
 
         exceptionContext = "next target";
         //	'+' // next target
@@ -1465,8 +1468,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             moveTargetMemoryBy(+1);
           }
           next_target_pressed = true;
-        } else
+        } else {
           next_target_pressed = false;
+        }
 
         exceptionContext = "previous target";
         //	'-' // previous target
@@ -1477,8 +1481,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             moveTargetMemoryBy(-1);
           }
           previous_target_pressed = true;
-        } else
+        } else {
           previous_target_pressed = false;
+        }
 
         exceptionContext = "ident R";
         //  shoot 'r'   // switch on ident system
@@ -1488,8 +1493,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             handleButtonIdent();
           }
           ident_pressed = true;
-        } else
+        } else {
           ident_pressed = false;
+        }
 
         exceptionContext = "prime equipment";
         // prime equipment 'N' - selects equipment to use with keypress
@@ -1531,9 +1537,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
               playNextEquipmentSelected();
               eqKey = eqScripts[primedEquipment].first;
               const std::string equipmentName =
-                  (OOEquipmentType::equipmentTypeWithIdentifier(eqKey).get() !=
-                           nullptr
-                       ? OOEquipmentType::equipmentTypeWithIdentifier(eqKey)
+                  (oo::EquipmentType::equipmentTypeWithIdentifier(eqKey)
+                               .get() != nullptr
+                       ? oo::EquipmentType::equipmentTypeWithIdentifier(eqKey)
                              .get()
                              ->name()
                        : std::optional<std::string>())
@@ -1549,9 +1555,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
                           {oo::PList(eqKey)});
           }
           prime_equipment_pressed = true;
-
-        } else
+        } else {
           prime_equipment_pressed = false;
+        }
 
         exceptionContext = "activate equipment";
         // activate equipment 'n' - runs the activated() function inside the
@@ -1560,11 +1566,12 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             joyButtonState[BUTTON_ACTIVATEEQUIPMENT]) {
           if (!activate_equipment_pressed) {
             activatePrimableEquipment(primedEquipment,
-                                      OOPrimedEquipmentMode::kActivated);
+                                      oo::PrimedEquipmentMode::kActivated);
           }
           activate_equipment_pressed = true;
-        } else
+        } else {
           activate_equipment_pressed = false;
+        }
 
         exceptionContext = "mode equipment";
         // mode equipment 'b' - runs the mode() function inside the equipment's
@@ -1573,11 +1580,12 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             joyButtonState[BUTTON_MODEEQUIPMENT]) {
           if (!mode_equipment_pressed) {
             activatePrimableEquipment(primedEquipment,
-                                      OOPrimedEquipmentMode::kMode);
+                                      oo::PrimedEquipmentMode::kMode);
           }
           mode_equipment_pressed = true;
-        } else
+        } else {
           mode_equipment_pressed = false;
+        }
 
         exceptionContext = "fast equipment A";
         if (checkKeyPress(n_key_fastactivate_equipment_a) ||
@@ -1585,11 +1593,12 @@ void PlayerEntity::pollFlightControls(double delta_t) {
           if (!fastactivate_a_pressed) {
             activatePrimableEquipment(
                 eqScriptIndexForKey(fastEquipmentA().value_or("")),
-                OOPrimedEquipmentMode::kActivated);
+                oo::PrimedEquipmentMode::kActivated);
           }
           fastactivate_a_pressed = true;
-        } else
+        } else {
           fastactivate_a_pressed = false;
+        }
 
         exceptionContext = "fast equipment B";
         if (checkKeyPress(n_key_fastactivate_equipment_b) ||
@@ -1597,58 +1606,61 @@ void PlayerEntity::pollFlightControls(double delta_t) {
           if (!fastactivate_b_pressed) {
             activatePrimableEquipment(
                 eqScriptIndexForKey(fastEquipmentB().value_or("")),
-                OOPrimedEquipmentMode::kActivated);
+                oo::PrimedEquipmentMode::kActivated);
           }
           fastactivate_b_pressed = true;
-        } else
+        } else {
           fastactivate_b_pressed = false;
+        }
 
         exceptionContext = "custom equipment";
         // loop through all the objects in the customEquipActivation array
         for (std::size_t i = 0; i < customEquipActivation.size(); i++) {
           const oo::PList& item = customEquipActivation[i];
           const std::string equipKey =
-              item.get<std::string>(std::string(CUSTOMEQUIP_EQUIPKEY));
+              item.get<std::string>(CUSTOMEQUIP_EQUIPKEY);
           // check if the player has the equip item installed
           if (hasOneEquipmentItem(equipKey, false, false)) {
-            const oo::PList* key_act = item.get<oo::PList::Array>(
-                std::string(CUSTOMEQUIP_KEYACTIVATE));
+            const oo::PList* key_act =
+                item.get<oo::PList::Array>(CUSTOMEQUIP_KEYACTIVATE);
             const oo::PList* key_mod =
-                item.get<oo::PList::Array>(std::string(CUSTOMEQUIP_KEYMODE));
-            const oo::PList* but_act = item.get<oo::PList::Dict>(
-                std::string(CUSTOMEQUIP_BUTTONACTIVATE));
+                item.get<oo::PList::Array>(CUSTOMEQUIP_KEYMODE);
+            const oo::PList* but_act =
+                item.get<oo::PList::Dict>(CUSTOMEQUIP_BUTTONACTIVATE);
             const oo::PList* but_mod =
-                item.get<oo::PList::Dict>(std::string(CUSTOMEQUIP_BUTTONMODE));
+                item.get<oo::PList::Dict>(CUSTOMEQUIP_BUTTONMODE);
             // if so,
             // check to see if the key or button was pressed for activate
             if ((key_act != nullptr && checkKeyPress(*key_act)) ||
                 (but_act != nullptr &&
-                 OOJoystickManager::sharedStickHandler()->isButtonDown(
-                     but_act->get<int>(std::string(STICK_AXBUT)),
-                     but_act->get<int>(std::string(STICK_NUMBER))))) {
+                 oo::JoystickManager::sharedStickHandler()->isButtonDown(
+                     but_act->get<int>(STICK_AXBUT),
+                     but_act->get<int>(STICK_NUMBER)))) {
               if (!customActivatePressed[i]) {
                 // initate the activate JS code
                 activatePrimableEquipment(eqScriptIndexForKey(equipKey),
-                                          OOPrimedEquipmentMode::kActivated);
+                                          oo::PrimedEquipmentMode::kActivated);
               }
               customActivatePressed[i] = true;
-            } else
+            } else {
               customActivatePressed[i] = false;
+            }
 
             // check to see if the key or button was pressed for mode
             if ((key_mod != nullptr && checkKeyPress(*key_mod)) ||
                 (but_mod != nullptr &&
-                 OOJoystickManager::sharedStickHandler()->isButtonDown(
-                     but_mod->get<int>(std::string(STICK_AXBUT)),
-                     but_mod->get<int>(std::string(STICK_NUMBER))))) {
+                 oo::JoystickManager::sharedStickHandler()->isButtonDown(
+                     but_mod->get<int>(STICK_AXBUT),
+                     but_mod->get<int>(STICK_NUMBER)))) {
               if (!customModePressed[i]) {
                 // initiate the activate JS code
                 activatePrimableEquipment(eqScriptIndexForKey(equipKey),
-                                          OOPrimedEquipmentMode::kMode);
+                                          oo::PrimedEquipmentMode::kMode);
               }
               customModePressed[i] = true;
-            } else
+            } else {
               customModePressed[i] = false;
+            }
           }
         }
 
@@ -1661,8 +1673,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             targetNearestIncomingMissile();
           }
           target_incoming_missile_pressed = true;
-        } else
+        } else {
           target_incoming_missile_pressed = false;
+        }
 
         exceptionContext = "missile T";
         //  shoot 't'   // switch on missile targeting
@@ -1674,8 +1687,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             handleButtonTargetMissile();
           }
           target_missile_pressed = true;
-        } else
+        } else {
           target_missile_pressed = false;
+        }
 
         exceptionContext = "missile U";
         //  shoot 'u'   // disarm missile targeting
@@ -1698,8 +1712,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             ident_engaged = false;
           }
           safety_pressed = true;
-        } else
+        } else {
           safety_pressed = false;
+        }
 
         exceptionContext = "ECM";
         //  shoot 'e'   // ECM
@@ -1725,7 +1740,7 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             hasEscapePod()) {
           bool goodToLaunch = oo::Defaults::standard().boolForKey(
               "escape-pod-activation-immediate");
-          static OOTimeDelta escapePodKeyResetTime;
+          static oo::TimeDelta escapePodKeyResetTime;
 
           if (!goodToLaunch) {
             if (!escapePodKey_pressed) {
@@ -1741,10 +1756,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
                 stickHandler->clearStickButtonState(BUTTON_ESCAPE);
               }
             } else {
-              OOTimeDelta timeNow =
-                  ::GameController::currentClock()
-                      .monotonicSeconds();  // same clock as
-                                            // escapePodKeyResetTime
+              oo::TimeDelta timeNow = ::GameController::currentClock()
+                                          // same clock as escapePodKeyResetTime
+                                          .monotonicSeconds();
               escapePodKey_pressed = false;
               if (timeNow < escapePodKeyResetTime) goodToLaunch = true;
             }
@@ -1768,26 +1782,27 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             joyButtonState[BUTTON_ROTATECARGO]) {
           if ((!rotateCargo_pressed) && (cargoCount() > 0)) rotateCargo();
           rotateCargo_pressed = true;
-        } else
+        } else {
           rotateCargo_pressed = false;
+        }
 
         exceptionContext = "autopilot C";
         // autopilot 'c'
-        if (checkKeyPress(n_key_autopilot) ||
-            joyButtonState[BUTTON_DOCKCPU])  // look for the 'c' key
-        {
+        if (checkKeyPress(n_key_autopilot) || joyButtonState[BUTTON_DOCKCPU]) {
+          // look for the 'c' key
           if (hasDockingComputer() && (!autopilot_key_pressed)) {
             handleAutopilotOn(false);
           }
           autopilot_key_pressed = true;
-        } else
+        } else {
           autopilot_key_pressed = false;
+        }
 
         exceptionContext = "autopilot shift-C";
         // autopilot 'C' - fast-autopilot
         if (checkKeyPress(n_key_autodock) ||
-            joyButtonState[BUTTON_DOCKCPUFAST])  // look for the 'C' key
-        {
+            joyButtonState[BUTTON_DOCKCPUFAST]) {
+          // look for the 'C' key
           if (hasDockingComputer() && (!fast_autopilot_key_pressed)) {
             handleAutopilotOn(true);
           }
@@ -1813,10 +1828,10 @@ void PlayerEntity::pollFlightControls(double delta_t) {
         // hyperspace 'h'
         if ((checkKeyPress(n_key_hyperspace) ||
              joyButtonState[BUTTON_HYPERDRIVE]) &&
-            hasHyperspaceMotor())  // look for the 'h' key
-        {
+            hasHyperspaceMotor()) {
+          // look for the 'h' key
           if (!hyperspace_pressed) {
-            if (status() == OOEntityStatus::kWitchspaceCountdown) {
+            if (status() == oo::EntityStatus::kWitchspaceCountdown) {
               cancelWitchspaceCountdown();
               if (galactic_witchjump) {
                 galactic_witchjump = false;
@@ -1828,22 +1843,23 @@ void PlayerEntity::pollFlightControls(double delta_t) {
                   UNIVERSE->addMessage(OO_DESC("witch-user-abort"), 3.0);
               }
             } else if (witchJumpChecklist(false)) {
-              beginWitchspaceCountdown(hyperspaceMotorSpinTime);
+              beginWitchspaceCountdown(
+                  static_cast<int>(hyperspaceMotorSpinTime));
             }
           }
           hyperspace_pressed = true;
-        } else
+        } else {
           hyperspace_pressed = false;
+        }
 
         exceptionContext = "galactic hyperspace";
         // Galactic hyperspace 'g'
         if ((checkKeyPress(n_key_galactic_hyperspace) ||
              joyButtonState[BUTTON_GALACTICDRIVE]) &&
-            (hasEquipmentItemProviding(
-                "EQ_GAL_DRIVE")))  // look for the 'g' key
-        {
+            (hasEquipmentItemProviding("EQ_GAL_DRIVE"))) {
+          // look for the 'g' key
           if (!galhyperspace_pressed) {
-            if (status() == OOEntityStatus::kWitchspaceCountdown) {
+            if (status() == oo::EntityStatus::kWitchspaceCountdown) {
               cancelWitchspaceCountdown();
               if (galactic_witchjump) {
                 galactic_witchjump = false;
@@ -1859,12 +1875,12 @@ void PlayerEntity::pollFlightControls(double delta_t) {
 
               // even if we don't have a witchspace motor, we can still do a
               // default galactic jump (!)
-              if (EXPECT(hasHyperspaceMotor()))
+              if (hasHyperspaceMotor()) [[likely]]
                 witchspaceCountdown = hyperspaceMotorSpinTime;
               else
                 witchspaceCountdown = DEFAULT_HYPERSPACE_SPIN_TIME;
 
-              setStatus(OOEntityStatus::kWitchspaceCountdown);
+              setStatus(oo::EntityStatus::kWitchspaceCountdown);
               playGalacticHyperspace();
               // say it!
               if (UNIVERSE != nullptr)
@@ -1881,8 +1897,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             }
           }
           galhyperspace_pressed = true;
-        } else
+        } else {
           galhyperspace_pressed = false;
+        }
       }
 
 #if OO_FOV_INFLIGHT_CONTROL_ENABLED
@@ -1903,8 +1920,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
         }
 
         const oo::PList fovAxes = stickHandler->axisFunctions();
-        const oo::PList* functionForFovAxis = fovAxes.get<oo::PList::Dict>(
-            std::to_string(AXIS_FIELD_OF_VIEW));  // nil: absent or not a Dict
+        // nil: absent or not a Dict
+        const oo::PList* functionForFovAxis =
+            fovAxes.get<oo::PList::Dict>(std::to_string(AXIS_FIELD_OF_VIEW));
         if (stickHandler->joystickCount() != 0 &&
             functionForFovAxis != nullptr) {
           // TODO think reqFov through
@@ -1930,8 +1948,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
           if (target == nullptr) target = this;
           target->dumpState();
         }
-      } else
+      } else {
         dump_target_state_pressed = false;
+      }
 #endif
 
       //  text displays
@@ -1942,7 +1961,7 @@ void PlayerEntity::pollFlightControls(double delta_t) {
       // check options menu request
       exceptionContext = "options menu";
       if ((checkKeyPress(n_key_gui_screen_options)) &&
-          (gui_screen != OOGUIScreenID::kOptions) &&
+          (gui_screen != oo::GUIScreenID::kOptions) &&
           (gameView != nullptr ? gameView->getAllowingStringInput()
                                : StringInput{}) == StringInput::kNo) {
         if (gameView != nullptr) gameView->clearKeys();
@@ -1953,15 +1972,15 @@ void PlayerEntity::pollFlightControls(double delta_t) {
       pollCustomViewControls();  // allow custom views during pause
 #endif
 
-      if (gui_screen == OOGUIScreenID::kOptions ||
-          gui_screen == OOGUIScreenID::kGameOptions ||
-          gui_screen == OOGUIScreenID::kStickMapper ||
-          gui_screen == OOGUIScreenID::kStickProfile ||
-          gui_screen == OOGUIScreenID::kKeyboard ||
-          gui_screen == OOGUIScreenID::kKeyboardConfirmClear ||
-          gui_screen == OOGUIScreenID::kKeyboardConfig ||
-          gui_screen == OOGUIScreenID::kKeyboardEntry ||
-          gui_screen == OOGUIScreenID::kKeyboardLayout) {
+      if (gui_screen == oo::GUIScreenID::kOptions ||
+          gui_screen == oo::GUIScreenID::kGameOptions ||
+          gui_screen == oo::GUIScreenID::kStickMapper ||
+          gui_screen == oo::GUIScreenID::kStickProfile ||
+          gui_screen == oo::GUIScreenID::kKeyboard ||
+          gui_screen == oo::GUIScreenID::kKeyboardConfirmClear ||
+          gui_screen == oo::GUIScreenID::kKeyboardConfig ||
+          gui_screen == oo::GUIScreenID::kKeyboardEntry ||
+          gui_screen == oo::GUIScreenID::kKeyboardLayout) {
         if ((UNIVERSE != nullptr ? UNIVERSE->pauseMessageVisible() : false))
           UNIVERSE->messageGUI()->leaveLastLine();
         else
@@ -1969,11 +1988,11 @@ void PlayerEntity::pollFlightControls(double delta_t) {
         double time_this_frame =
             ::GameController::currentClock()
                 .monotonicSeconds();  // intervals only (time_last_frame)
-        OOTimeDelta time_delta;
+        oo::TimeDelta time_delta;
         if (!::GameController::sharedController()->isGamePaused()) {
           time_delta = time_this_frame - time_last_frame;
           time_last_frame = time_this_frame;
-          time_delta = OOClamp_0_max_d(time_delta, MINIMUM_GAME_TICK);
+          time_delta = oo::Clamp_0_max_d(time_delta, MINIMUM_GAME_TICK);
         } else {
           time_delta = 0.0;
         }
@@ -1986,10 +2005,9 @@ void PlayerEntity::pollFlightControls(double delta_t) {
 #ifdef OO_DEBUG_MONITOR_ENABLED
       // look for debugging keys
       if (checkKeyPress(n_key_dump_entity_list) &&
-          (gameView != nullptr
-               ? gameView->getAllowingStringInput()
-               : StringInput{}) == StringInput::kNo)  // look for the '0' key
-      {
+          (gameView != nullptr ? gameView->getAllowingStringInput()
+                               : StringInput{}) == StringInput::kNo) {
+        // look for the '0' key
         if (!dump_entity_list_pressed) {
           if (UNIVERSE != nullptr) UNIVERSE->debugDumpEntities();
           gDebugFlags = 0;
@@ -1997,102 +2015,101 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             UNIVERSE->addMessage("Entity List dumped. Debugging OFF", 3);
         }
         dump_entity_list_pressed = true;
-      } else
+      } else {
         dump_entity_list_pressed = false;
+      }
 
       // look for debugging keys
       if (checkKeyPress(n_key_debug_full) &&
-          (gameView != nullptr
-               ? gameView->getAllowingStringInput()
-               : StringInput{}) == StringInput::kNo)  // look for the 'd' key
-      {
-        gDebugFlags = oo::ToUnderlying(OODebugFlags::kAll);
+          (gameView != nullptr ? gameView->getAllowingStringInput()
+                               : StringInput{}) == StringInput::kNo) {
+        // look for the 'd' key
+        gDebugFlags = oo::ToUnderlying(oo::DebugFlags::kAll);
         if (UNIVERSE != nullptr) UNIVERSE->addMessage("Full debug ON", 3);
       }
 
       if (checkKeyPress(n_key_debug_collision) &&
-          (gameView != nullptr
-               ? gameView->getAllowingStringInput()
-               : StringInput{}) == StringInput::kNo)  // look for the 'b' key
-      {
-        gDebugFlags |= oo::ToUnderlying(OODebugFlags::kCollisions);
+          (gameView != nullptr ? gameView->getAllowingStringInput()
+                               : StringInput{}) == StringInput::kNo) {
+        // look for the 'b' key
+        gDebugFlags |= oo::ToUnderlying(oo::DebugFlags::kCollisions);
         if (UNIVERSE != nullptr) UNIVERSE->addMessage("Collision debug ON", 3);
       }
 
       if (checkKeyPress(n_key_debug_console_connect) &&
-          !::OODebugMonitor::sharedDebugMonitor()->usingPlugInController() &&
-          (gameView != nullptr
-               ? gameView->getAllowingStringInput()
-               : StringInput{}) == StringInput::kNo)  // look for the 'c' key
-      {
+          !::oo::DebugMonitor::sharedDebugMonitor()->usingPlugInController() &&
+          (gameView != nullptr ? gameView->getAllowingStringInput()
+                               : StringInput{}) == StringInput::kNo) {
+        // look for the 'c' key
         // This code is executed only if we're not using the integrated plugin
         // controller
         if (!autopilot_key_pressed) {
-          if (!::OODebugMonitor::sharedDebugMonitor()->debuggerConnected()) {
+          if (!::oo::DebugMonitor::sharedDebugMonitor()->debuggerConnected()) {
             OOInitDebugSupport();
-            if (::OODebugMonitor::sharedDebugMonitor()->debuggerConnected())
+            if (::oo::DebugMonitor::sharedDebugMonitor()->debuggerConnected())
               if (UNIVERSE != nullptr)
                 UNIVERSE->addMessage("Connected to debug console.", 3);
           } else {
-            ::OODebugMonitor::sharedDebugMonitor()->setDebugger(nullptr);
+            ::oo::DebugMonitor::sharedDebugMonitor()->setDebugger(nullptr);
             if (UNIVERSE != nullptr)
               UNIVERSE->addMessage("Disconnected from debug console.", 3);
           }
         }
         autopilot_key_pressed = true;
-      } else
+      } else {
         autopilot_key_pressed = false;
+      }
 
       if (checkKeyPress(n_key_debug_bounding_boxes) &&
-          (gameView != nullptr
-               ? gameView->getAllowingStringInput()
-               : StringInput{}) == StringInput::kNo)  // look for the 'x' key
-      {
-        gDebugFlags |= oo::ToUnderlying(OODebugFlags::kBoundingBoxes);
+          (gameView != nullptr ? gameView->getAllowingStringInput()
+                               : StringInput{}) == StringInput::kNo) {
+        // look for the 'x' key
+        gDebugFlags |= oo::ToUnderlying(oo::DebugFlags::kBoundingBoxes);
         if (UNIVERSE != nullptr)
           UNIVERSE->addMessage("Bounding box debug ON", 3);
       }
 
       if (checkKeyPress(n_key_debug_shaders) &&
-          (gameView != nullptr
-               ? gameView->getAllowingStringInput()
-               : StringInput{}) == StringInput::kNo)  // look for the 's' key
-      {
+          (gameView != nullptr ? gameView->getAllowingStringInput()
+                               : StringInput{}) == StringInput::kNo) {
+        // look for the 's' key
         oo::log::logger().setDisplay("$shaderDebugOn", true);
         if (UNIVERSE != nullptr) UNIVERSE->addMessage("Shader debug ON", 3);
       }
 
       if ((checkKeyPress(n_key_gui_arrow_left) ||
            checkKeyPress(n_key_gui_arrow_right)) &&
-          gui_screen != OOGUIScreenID::kGameOptions &&
+          gui_screen != oo::GUIScreenID::kGameOptions &&
           (UNIVERSE != nullptr ? UNIVERSE->getDisplayFPS() : false) &&
           (gameView != nullptr ? gameView->getAllowingStringInput()
                                : StringInput{}) == StringInput::kNo) {
         if (!leftRightKeyPressed) {
           float newTimeAccelerationFactor =
               checkKeyPress(n_key_gui_arrow_left)
-                  ? fmax((UNIVERSE != nullptr
-                              ? UNIVERSE->getTimeAccelerationFactor()
-                              : 0.0) /
-                             2.0f,
-                         TIME_ACCELERATION_FACTOR_MIN)
-                  : fmin((UNIVERSE != nullptr
-                              ? UNIVERSE->getTimeAccelerationFactor()
-                              : 0.0) *
-                             2.0f,
-                         TIME_ACCELERATION_FACTOR_MAX);
+                  ? static_cast<float>(
+                        fmax((UNIVERSE != nullptr
+                                  ? UNIVERSE->getTimeAccelerationFactor()
+                                  : 0.0) /
+                                 2.0f,
+                             TIME_ACCELERATION_FACTOR_MIN))
+                  : static_cast<float>(
+                        fmin((UNIVERSE != nullptr
+                                  ? UNIVERSE->getTimeAccelerationFactor()
+                                  : 0.0) *
+                                 2.0f,
+                             TIME_ACCELERATION_FACTOR_MAX));
           if (UNIVERSE != nullptr)
             UNIVERSE->setTimeAccelerationFactor(newTimeAccelerationFactor);
         }
         leftRightKeyPressed = true;
-      } else
+      } else {
         leftRightKeyPressed = false;
+      }
 
       if (checkKeyPress(n_key_debug_off) &&
-          (gameView != nullptr
-               ? gameView->getAllowingStringInput()
-               : StringInput{}) == StringInput::kNo)  // look for the 'n' key
-      {
+          (gameView != nullptr ? gameView->getAllowingStringInput()
+                               : StringInput{}) == StringInput::kNo) {
+        // look for the 'n' key
         gDebugFlags = 0;
         if (UNIVERSE != nullptr) UNIVERSE->addMessage("All debug flags OFF", 3);
         oo::log::logger().setDisplay("$shaderDebugOn", false);
@@ -2103,12 +2120,11 @@ void PlayerEntity::pollFlightControls(double delta_t) {
     exceptionContext = "pause";
     // Pause game 'p'
     if ((checkKeyPress(n_key_pausebutton) || joyButtonState[BUTTON_PAUSE]) &&
-        gui_screen != OOGUIScreenID::kLongRangeChart &&
-        gui_screen != OOGUIScreenID::kMission &&
-        (gameView != nullptr
-             ? gameView->getAllowingStringInput()
-             : StringInput{}) == StringInput::kNo)  // look for the 'p' key
-    {
+        gui_screen != oo::GUIScreenID::kLongRangeChart &&
+        gui_screen != oo::GUIScreenID::kMission &&
+        (gameView != nullptr ? gameView->getAllowingStringInput()
+                             : StringInput{}) == StringInput::kNo) {
+      // look for the 'p' key
       if (!pause_pressed) {
         if (paused) {
           script_time = saved_script_time;
@@ -2117,33 +2133,33 @@ void PlayerEntity::pollFlightControls(double delta_t) {
           // backgrounds. No gui switching events will be triggered while still
           // paused.
           switch (saved_gui_screen) {
-            case OOGUIScreenID::kStatus:
+            case oo::GUIScreenID::kStatus:
               setGuiToStatusScreen();
               break;
-            case OOGUIScreenID::kLongRangeChart:
+            case oo::GUIScreenID::kLongRangeChart:
               setGuiToLongRangeChartScreen();
               break;
-            case OOGUIScreenID::kShortRangeChart:
+            case oo::GUIScreenID::kShortRangeChart:
               setGuiToShortRangeChartScreen();
               break;
-            case OOGUIScreenID::kManifest:
+            case oo::GUIScreenID::kManifest:
               setGuiToManifestScreen();
               break;
-            case OOGUIScreenID::kMarket:
+            case oo::GUIScreenID::kMarket:
               setGuiToMarketScreen();
               break;
-            case OOGUIScreenID::kMarketInfo:
+            case oo::GUIScreenID::kMarketInfo:
               setGuiToMarketInfoScreen();
               break;
-            case OOGUIScreenID::kSystemData:
+            case oo::GUIScreenID::kSystemData:
               // Do not reset planet rotation if we are already in the system
               // info screen!
-              if (gui_screen != OOGUIScreenID::kSystemData)
+              if (gui_screen != oo::GUIScreenID::kSystemData)
                 setGuiToSystemDataScreen();
               break;
             default:
-              gui_screen =
-                  saved_gui_screen;  // make sure we're back to the right screen
+              // make sure we're back to the right screen
+              gui_screen = saved_gui_screen;
               break;
           }
           if (gameView != nullptr) gameView->allowStringInput(false);
@@ -2153,7 +2169,7 @@ void PlayerEntity::pollFlightControls(double delta_t) {
           currentWeaponFacing = saved_weapon_facing;
           // make sure the light comes from the right direction after resuming
           // from pause!
-          if (saved_gui_screen == OOGUIScreenID::kSystemData) {
+          if (saved_gui_screen == oo::GUIScreenID::kSystemData) {
             if (UNIVERSE != nullptr)
               UNIVERSE->setMainLightPosition(_sysInfoLight);
           }
@@ -2162,7 +2178,8 @@ void PlayerEntity::pollFlightControls(double delta_t) {
             UNIVERSE->gameController()->setGamePaused(false);
         } else {
           saved_view_direction =
-              (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{});
+              (UNIVERSE != nullptr ? UNIVERSE->getViewDirection()
+                                   : oo::ViewID{});
           saved_script_time = script_time;
           saved_gui_screen = gui_screen;
           saved_weapon_facing = currentWeaponFacing;
@@ -2176,7 +2193,7 @@ void PlayerEntity::pollFlightControls(double delta_t) {
   } catch (...) {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
-    OO_LOG(kOOLogException,
+    OO_LOG(oo::kLogException,
            "***** Exception in pollFlightControls [{}]: {} : {}",
            exceptionContext, exception->name(), exception->reason());
   }
@@ -2186,7 +2203,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
   bool moving = false;
   bool dragging = false;
   double cursor_speed =
@@ -2198,20 +2215,19 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
   GUI_ROW_INIT(gui);
 
   // deal with string inputs as necessary
-  if (gui_screen == OOGUIScreenID::kLongRangeChart) {
+  if (gui_screen == oo::GUIScreenID::kLongRangeChart) {
     if (gameView != nullptr) gameView->setStringInput(StringInput::kAlpha);
-  } else if (gui_screen == OOGUIScreenID::kSave) {
+  } else if (gui_screen == oo::GUIScreenID::kSave) {
     if (gameView != nullptr) gameView->setStringInput(StringInput::kLoadSave);
-  } else if (gui_screen == OOGUIScreenID::kMission && _missionTextEntry) {
+  } else if (gui_screen == oo::GUIScreenID::kMission && _missionTextEntry) {
     if (gameView != nullptr) gameView->setStringInput(StringInput::kAll);
-  } else if (gui_screen == OOGUIScreenID::kKeyboardEntry) {
+  } else if (gui_screen == oo::GUIScreenID::kKeyboardEntry) {
     if (gameView != nullptr) gameView->setStringInput(StringInput::kAll);
   }
 #if 0
 	// at the moment this function is never called for OOGUIScreenID::kOXZManager
 	// but putting this here in case we do later
-	else if (gui_screen == OOGUIScreenID::kOXZManager && ::OOOXZManager::sharedManager()->isAcceptingTextInput())
-	{
+	else if (gui_screen == oo::GUIScreenID::kOXZManager && ::oo::OXZManager::sharedManager()->isAcceptingTextInput()) {
 		if (gameView != nullptr) gameView->setStringInput(StringInput::kAll);
 	}
 #endif
@@ -2225,9 +2241,9 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
   }
 
   switch (gui_screen) {
-    case OOGUIScreenID::kLongRangeChart:
+    case oo::GUIScreenID::kLongRangeChart:
 
-      if (status() != OOEntityStatus::kWitchspaceCountdown) {
+      if (status() != oo::EntityStatus::kWitchspaceCountdown) {
         if (oo::str::length((gameView != nullptr ? gameView->getTypedString()
                                                  : std::optional<std::string>())
                                 .value_or("")) > 0) {
@@ -2251,9 +2267,8 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             clearPlanetSearchString();
           }
         } else {
-          if ((gameView != nullptr ? gameView->isDown(gvDeleteKey)
-                                   : false))  // did we just delete the string ?
-          {
+          if ((gameView != nullptr ? gameView->isDown(gvDeleteKey) : false)) {
+            // did we just delete the string ?
             found_system_id = -1;
             if (UNIVERSE != nullptr)
               UNIVERSE->findSystemCoordinatesWithPrefix("");
@@ -2271,20 +2286,21 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
                                                  : std::optional<std::string>())
                                 .value_or(""));
       }
+      [[fallthrough]];
 
-    case OOGUIScreenID::kShortRangeChart:
+    case oo::GUIScreenID::kShortRangeChart:
 
       if (checkKeyPress(n_key_chart_highlight)) {
         if (!queryPressed) {
-          OOLongRangeChartMode mode = getLongRangeChartMode();
-          if (mode != OOLongRangeChartMode::kTechLevel) {
-            setLongRangeChartMode(
-                static_cast<OOLongRangeChartMode>(oo::ToUnderlying(mode) + 1));
+          oo::LongRangeChartMode mode = getLongRangeChartMode();
+          if (mode != oo::LongRangeChartMode::kTechLevel) {
+            setLongRangeChartMode(static_cast<oo::LongRangeChartMode>(
+                oo::ToUnderlying(mode) + 1));
           } else {
-            setLongRangeChartMode(OOLongRangeChartMode::kSunColor);
+            setLongRangeChartMode(oo::LongRangeChartMode::kSunColor);
           }
           doScriptEvent(OOJSID("chartHighlightModeChanged"),
-                        {oo::PList(OOStringFromLongRangeChartMode(
+                        {oo::PList(oo::StringFromLongRangeChartMode(
                             getLongRangeChartMode()))});
         }
         queryPressed = true;
@@ -2302,37 +2318,37 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
         chartInfoPressed = false;
       }
 
-      if (status() != OOEntityStatus::kWitchspaceCountdown) {
+      if (status() != oo::EntityStatus::kWitchspaceCountdown) {
         if (hasEquipmentItemProviding("EQ_ADVANCED_NAVIGATIONAL_ARRAY")) {
           if (checkKeyPress(n_key_advanced_nav_array_next) ||
               checkKeyPress(n_key_advanced_nav_array_previous)) {
             if (!pling_pressed) {
               if (checkKeyPress(n_key_advanced_nav_array_previous)) {
                 switch (ANA_mode) {
-                  case OORouteType::kNone:
-                    ANA_mode = OORouteType::kTime;
+                  case oo::RouteType::kNone:
+                    ANA_mode = oo::RouteType::kTime;
                     break;
-                  case OORouteType::kTime:
-                    ANA_mode = OORouteType::kJumps;
+                  case oo::RouteType::kTime:
+                    ANA_mode = oo::RouteType::kJumps;
                     break;
                   default:
-                    ANA_mode = OORouteType::kNone;
+                    ANA_mode = oo::RouteType::kNone;
                     break;
                 }
               } else {
                 switch (ANA_mode) {
-                  case OORouteType::kNone:
-                    ANA_mode = OORouteType::kJumps;
+                  case oo::RouteType::kNone:
+                    ANA_mode = oo::RouteType::kJumps;
                     break;
-                  case OORouteType::kJumps:
-                    ANA_mode = OORouteType::kTime;
+                  case oo::RouteType::kJumps:
+                    ANA_mode = oo::RouteType::kTime;
                     break;
                   default:
-                    ANA_mode = OORouteType::kNone;
+                    ANA_mode = oo::RouteType::kNone;
                     break;
                 }
               }
-              if (ANA_mode == OORouteType::kNone || !infoSystemOnRoute()) {
+              if (ANA_mode == oo::RouteType::kNone || !infoSystemOnRoute()) {
                 setInfoSystemID(target_system_id, false);
               }
             }
@@ -2341,16 +2357,16 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             pling_pressed = false;
           }
         } else {
-          ANA_mode = OORouteType::kNone;
+          ANA_mode = oo::RouteType::kNone;
         }
 
         if ((gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                  : false)) {
           if (gameView != nullptr) gameView->clearMouse();
           mouse_left_down = false;
-          noteGUIWillChangeTo(OOGUIScreenID::kSystemData);
+          noteGUIWillChangeTo(oo::GUIScreenID::kSystemData);
           showingLongRangeChart =
-              (gui_screen == OOGUIScreenID::kLongRangeChart);
+              (gui_screen == oo::GUIScreenID::kLongRangeChart);
           setGuiToSystemDataScreen();
           break;
         }
@@ -2367,10 +2383,14 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             NSPoint centre = adjusted_chart_centre();
             centre_at_mouse_click = chart_centre_coordinates;
             mouse_click_position = maus;
-            chart_focus_coordinates.x = OOClamp_0_max_f(
-                centre.x + (maus.x * MAIN_GUI_PIXEL_WIDTH) / hscale, 256.0);
-            chart_focus_coordinates.y = OOClamp_0_max_f(
-                centre.y + (maus.y * MAIN_GUI_PIXEL_HEIGHT + vadjust) / vscale,
+            chart_focus_coordinates.x = oo::Clamp_0_max_f(
+                static_cast<float>(centre.x +
+                                   (maus.x * MAIN_GUI_PIXEL_WIDTH) / hscale),
+                256.0);
+            chart_focus_coordinates.y = oo::Clamp_0_max_f(
+                static_cast<float>(centre.y +
+                                   (maus.y * MAIN_GUI_PIXEL_HEIGHT + vadjust) /
+                                       vscale),
                 256.0);
             target_chart_focus = chart_focus_coordinates;
           }
@@ -2378,18 +2398,20 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
                   2 ||
               fabs(maus.y - mouse_click_position.y) * MAIN_GUI_PIXEL_HEIGHT >
                   2) {
-            chart_centre_coordinates.x = OOClamp_0_max_f(
-                centre_at_mouse_click.x - (maus.x - mouse_click_position.x) *
-                                              MAIN_GUI_PIXEL_WIDTH / hscale,
+            chart_centre_coordinates.x = oo::Clamp_0_max_f(
+                static_cast<float>(centre_at_mouse_click.x -
+                                   (maus.x - mouse_click_position.x) *
+                                       MAIN_GUI_PIXEL_WIDTH / hscale),
                 256.0);
-            chart_centre_coordinates.y = OOClamp_0_max_f(
-                centre_at_mouse_click.y - (maus.y - mouse_click_position.y) *
-                                              MAIN_GUI_PIXEL_HEIGHT / vscale,
+            chart_centre_coordinates.y = oo::Clamp_0_max_f(
+                static_cast<float>(centre_at_mouse_click.y -
+                                   (maus.y - mouse_click_position.y) *
+                                       MAIN_GUI_PIXEL_HEIGHT / vscale),
                 256.0);
             target_chart_centre = chart_centre_coordinates;
             dragging = true;
           }
-          if (gui_screen == OOGUIScreenID::kLongRangeChart)
+          if (gui_screen == oo::GUIScreenID::kLongRangeChart)
             if (gameView != nullptr) gameView->resetTypedString();
           mouse_left_down = true;
         } else if (mouse_left_down == true) {
@@ -2430,7 +2452,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             (gameView != nullptr
                  ? gameView->mouseWheelState()
                  : MouseWheelStatus::kNeutral) == MouseWheelStatus::kDown) {
-          target_chart_zoom *= CHART_ZOOM_SPEED_FACTOR;
+          target_chart_zoom *= static_cast<oo::Scalar>(CHART_ZOOM_SPEED_FACTOR);
           if (target_chart_zoom > CHART_MAX_ZOOM)
             target_chart_zoom = CHART_MAX_ZOOM;
           saved_chart_zoom = target_chart_zoom;
@@ -2439,11 +2461,11 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             (gameView != nullptr
                  ? gameView->mouseWheelState()
                  : MouseWheelStatus::kNeutral) == MouseWheelStatus::kUp) {
-          if (gui_screen == OOGUIScreenID::kLongRangeChart) {
+          if (gui_screen == oo::GUIScreenID::kLongRangeChart) {
             target_chart_zoom = CHART_MAX_ZOOM;
             setGuiToShortRangeChartScreen();
           }
-          target_chart_zoom /= CHART_ZOOM_SPEED_FACTOR;
+          target_chart_zoom /= static_cast<oo::Scalar>(CHART_ZOOM_SPEED_FACTOR);
           if (target_chart_zoom < 1.0) target_chart_zoom = 1.0;
           saved_chart_zoom = target_chart_zoom;
           // target_chart_centre = cursor_coordinates;
@@ -2478,8 +2500,9 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             moving = true;
             target_chart_focus = cursor_coordinates;
           }
-        } else
+        } else {
           pressedArrow = pressedArrow == 1 ? 0 : pressedArrow;
+        }
 
         if (checkNavKeyPress(n_key_gui_arrow_right)) {
           if ((nextSystem || nextSystemOnRoute) && pressedArrow != 2) {
@@ -2504,8 +2527,9 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             moving = true;
             target_chart_focus = cursor_coordinates;
           }
-        } else
+        } else {
           pressedArrow = pressedArrow == 2 ? 0 : pressedArrow;
+        }
 
         if (checkNavKeyPress(n_key_gui_arrow_down)) {
           if (nextSystem && pressedArrow != 3) {
@@ -2518,8 +2542,9 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             moving = true;
           }
           target_chart_focus = cursor_coordinates;
-        } else
+        } else {
           pressedArrow = pressedArrow == 3 ? 0 : pressedArrow;
+        }
 
         if (checkNavKeyPress(n_key_gui_arrow_up)) {
           if (nextSystem && pressedArrow != 4) {
@@ -2532,8 +2557,9 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             moving = true;
           }
           target_chart_focus = cursor_coordinates;
-        } else
+        } else {
           pressedArrow = pressedArrow == 4 ? 0 : pressedArrow;
+        }
         if ((cursor_moving) && (!moving)) {
           if (found_system_id == -1) {
             target_system_id =
@@ -2590,7 +2616,8 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             (3.0 * chart_centre_coordinates.x + target_chart_centre.x) / 4.0;
         chart_centre_coordinates.y =
             (3.0 * chart_centre_coordinates.y + target_chart_centre.y) / 4.0;
-        chart_zoom = (3.0 * chart_zoom + target_chart_zoom) / 4.0;
+        chart_zoom = static_cast<oo::Scalar>(
+            (3.0 * chart_zoom + target_chart_zoom) / 4.0);
         chart_focus_coordinates.x =
             (3.0 * chart_focus_coordinates.x + target_chart_focus.x) / 4.0;
         chart_focus_coordinates.y =
@@ -2601,7 +2628,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       }
       break;
 
-    case OOGUIScreenID::kSystemData:
+    case oo::GUIScreenID::kSystemData:
       if (checkKeyPress(n_key_system_next_system)) {
         if (!next_planet_info_pressed) {
           nextInfoSystem();
@@ -2637,7 +2664,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       break;
 
       // DJS: Farm off load/save screen options to LoadSave.m
-    case OOGUIScreenID::kLoad: {
+    case oo::GUIScreenID::kLoad: {
       const std::optional<std::string> commanderFile = commanderSelector();
       if (commanderFile) {
         // also release the demo ship here (see showShipyardModel and
@@ -2649,34 +2676,35 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       break;
     }
 
-    case OOGUIScreenID::kSave:
+    case oo::GUIScreenID::kSave:
       pollGuiScreenControlsWithFKeyAlias(false);
       /* Only F1 works for launch on this screen, not '1' or
        * whatever it has been bound to */
       if (checkKeyPress(n_key_launch_ship, true)) handleUndockControl();
-      if (gui_screen == OOGUIScreenID::kSave) {
+      if (gui_screen == oo::GUIScreenID::kSave) {
         saveCommanderInputHandler();
-      } else
+      } else {
         pollControls = true;
+      }
       break;
 
-    case OOGUIScreenID::kSaveOverwrite:
+    case oo::GUIScreenID::kSaveOverwrite:
       overwriteCommanderInputHandler();
       break;
 
-    case OOGUIScreenID::kStickMapper:
+    case oo::GUIScreenID::kStickMapper:
       handleStickMapperScreenKeys();
       break;
 
-    case OOGUIScreenID::kStickProfile:
+    case oo::GUIScreenID::kStickProfile:
       stickProfileInputHandler(gui, gameView);
       break;
 
-    case OOGUIScreenID::kGameOptions:
+    case oo::GUIScreenID::kGameOptions:
       handleGameOptionsScreenKeys();
       break;
 
-    case OOGUIScreenID::kKeyboard:
+    case oo::GUIScreenID::kKeyboard:
       handleKeyMapperScreenKeys();
       // if ([gameView isDown:' '])
       //{
@@ -2684,38 +2712,37 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       // }
       break;
 
-    case OOGUIScreenID::kKeyboardConfirmClear:
+    case oo::GUIScreenID::kKeyboardConfirmClear:
       handleKeyMapperConfirmClearKeys(gui, gameView);
       break;
 
-    case OOGUIScreenID::kKeyboardConfig:
+    case oo::GUIScreenID::kKeyboardConfig:
       handleKeyConfigKeys(gui, gameView);
       break;
 
-    case OOGUIScreenID::kKeyboardEntry:
+    case oo::GUIScreenID::kKeyboardEntry:
       handleKeyConfigEntryKeys(gui, gameView);
       break;
 
-    case OOGUIScreenID::kKeyboardLayout:
+    case oo::GUIScreenID::kKeyboardLayout:
       handleKeyboardLayoutKeys();
       break;
 
-    case OOGUIScreenID::kShipLibrary:
-      if ((gameView != nullptr ? gameView->isDown(' ') : false))  //  '<space>'
-      {
+    case oo::GUIScreenID::kShipLibrary:
+      if ((gameView != nullptr ? gameView->isDown(' ') : false)) {
+        //  '<space>'
         // viewed in game, return to interfaces as that's where it's accessed
         // from
         setGuiToInterfacesScreen(0);
       }
-      if (checkKeyPress(n_key_gui_arrow_up) ||
-          joyButtonState[BUTTON_GUIUP])  //  '<--'
-      {
+      if (checkKeyPress(n_key_gui_arrow_up) || joyButtonState[BUTTON_GUIUP]) {
+        //  '<--'
         if (!upDownKeyPressed)
           if (UNIVERSE != nullptr) UNIVERSE->selectIntro2Previous();
       }
       if (checkKeyPress(n_key_gui_arrow_down) ||
-          joyButtonState[BUTTON_GUIDOWN])  //  '-->'
-      {
+          joyButtonState[BUTTON_GUIDOWN]) {
+        //  '-->'
         if (!upDownKeyPressed)
           if (UNIVERSE != nullptr) UNIVERSE->selectIntro2Next();
       }
@@ -2725,14 +2752,14 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
                            joyButtonState[BUTTON_GUIDOWN]));
 
       if (checkKeyPress(n_key_gui_arrow_left) ||
-          joyButtonState[BUTTON_GUILEFT])  //  '<--'
-      {
+          joyButtonState[BUTTON_GUILEFT]) {
+        //  '<--'
         if (!leftRightKeyPressed)
           if (UNIVERSE != nullptr) UNIVERSE->selectIntro2PreviousCategory();
       }
       if (checkKeyPress(n_key_gui_arrow_right) ||
-          joyButtonState[BUTTON_GUIRIGHT])  //  '-->'
-      {
+          joyButtonState[BUTTON_GUIRIGHT]) {
+        //  '-->'
         if (!leftRightKeyPressed)
           if (UNIVERSE != nullptr) UNIVERSE->selectIntro2NextCategory();
       }
@@ -2742,9 +2769,9 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
                               joyButtonState[BUTTON_GUIRIGHT]));
 
       break;
-    case OOGUIScreenID::kOptions:
+    case oo::GUIScreenID::kOptions:
       handleGUIUpDownArrowKeys();
-      OOGUIRow guiSelectedRow;
+      oo::GUIRow guiSelectedRow;
       guiSelectedRow = gui->getSelectedRow();
       bool selectKeyPress;
       selectKeyPress =
@@ -2753,9 +2780,9 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
                                 : false) ||
            joyButtonState[BUTTON_GUISELECT]);
 
-      if (selectKeyPress)  // 'enter'
-      {
-        if ((guiSelectedRow == OOGUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE)) &&
+      if (selectKeyPress) {
+        // 'enter'
+        if ((guiSelectedRow == oo::GUIOptionsRow(GUI_ROW_OPTIONS_QUICKSAVE)) &&
             (!disc_operation_in_progress)) {
           try {
             disc_operation_in_progress = true;
@@ -2764,13 +2791,13 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             const auto exception = oo::CurrentOOException();
             if (!exception)
               throw;  // not an OOException: it goes on up, as before
-            OO_LOG(kOOLogException,
+            OO_LOG(oo::kLogException,
                    "\n\n***** Handling exception: {} : {} *****\n\n",
                    exception->name(), exception->reason());
             if (std::string_view(exception->name()) ==
-                "GameNotSavedException")  // try saving game instead
-            {
-              OO_LOG(kOOLogException, "{}",
+                "GameNotSavedException") {
+              // try saving game instead
+              OO_LOG(oo::kLogException, "{}",
                      "\n\n***** Trying a normal save instead *****\n\n");
               if ((controller != nullptr ? controller->inFullScreenMode()
                                          : false)) {
@@ -2785,12 +2812,12 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             }
           }
         }
-        if ((guiSelectedRow == OOGUIOptionsRow(GUI_ROW_OPTIONS_SAVE)) &&
+        if ((guiSelectedRow == oo::GUIOptionsRow(GUI_ROW_OPTIONS_SAVE)) &&
             (!disc_operation_in_progress)) {
           disc_operation_in_progress = true;
           savePlayer();
         }
-        if ((guiSelectedRow == OOGUIOptionsRow(GUI_ROW_OPTIONS_LOAD)) &&
+        if ((guiSelectedRow == oo::GUIOptionsRow(GUI_ROW_OPTIONS_LOAD)) &&
             (!disc_operation_in_progress)) {
           disc_operation_in_progress = true;
           if (!loadPlayer()) {
@@ -2799,7 +2826,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
           }
         }
 
-        if ((guiSelectedRow == OOGUIOptionsRow(GUI_ROW_OPTIONS_BEGIN_NEW)) &&
+        if ((guiSelectedRow == oo::GUIOptionsRow(GUI_ROW_OPTIONS_BEGIN_NEW)) &&
             (!disc_operation_in_progress)) {
           disc_operation_in_progress = true;
           if (UNIVERSE != nullptr)
@@ -2818,7 +2845,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       // quit only appears in GNUstep as users aren't
       // used to Cmd-Q equivs. Same goes for window
       // vs fullscreen.
-      if ((guiSelectedRow == OOGUIOptionsRow(GUI_ROW_OPTIONS_QUIT)) &&
+      if ((guiSelectedRow == oo::GUIOptionsRow(GUI_ROW_OPTIONS_QUIT)) &&
           selectKeyPress) {
         if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
           UNIVERSE->gameController()->exitAppWithContext(
@@ -2826,7 +2853,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       }
 #endif
 
-      if ((guiSelectedRow == OOGUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS)) &&
+      if ((guiSelectedRow == oo::GUIOptionsRow(GUI_ROW_OPTIONS_GAMEOPTIONS)) &&
           selectKeyPress) {
         if (gameView != nullptr) gameView->clearKeys();
         setGuiToGameOptionsScreen();
@@ -2834,12 +2861,11 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
 
       break;
 
-    case OOGUIScreenID::kEquipShip:
+    case oo::GUIScreenID::kEquipShip:
       if (handleGUIUpDownArrowKeys()) {
-        std::optional<std::string> itemText =
-            gui->selectedRowText();  // nil compares unequal, as -isEqual: on
-                                     // nil
-        OOWeaponType weaponType = nullptr;
+        // nil compares unequal, as -isEqual: on nil
+        std::optional<std::string> itemText = gui->selectedRowText();
+        oo::WeaponType weaponType = nullptr;
 
         if (itemText == FORWARD_FACING_STRING) weaponType = forward_weapon_type;
         if (itemText == AFT_FACING_STRING) weaponType = aft_weapon_type;
@@ -2848,21 +2874,21 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
           weaponType = starboard_weapon_type;
 
         if (weaponType != nullptr) {
-          bool sameAs = OOWeaponTypeFromEquipmentIdentifierSloppy(
+          bool sameAs = oo::WeaponTypeFromEquipmentIdentifierSloppy(
                             gui->selectedRowKey().value_or("")) == weaponType;
           // override showInformation _completely_ with itemText
           if ((weaponType != nullptr
                    ? weaponType->identifier()
-                   : std::optional<std::string>()) == "EQ_WEAPON_NONE")
+                   : std::optional<std::string>()) == "EQ_WEAPON_NONE") {
             itemText = OO_DESC("no-weapon-enter-to-install");
-          else {
+          } else {
             const std::string weaponName =
-                (OOEquipmentType::equipmentTypeWithIdentifier(
-                     OOEquipmentIdentifierFromWeaponType(weaponType)
+                (oo::EquipmentType::equipmentTypeWithIdentifier(
+                     oo::EquipmentIdentifierFromWeaponType(weaponType)
                          .value_or(""))
                              .get() != nullptr
-                     ? OOEquipmentType::equipmentTypeWithIdentifier(
-                           OOEquipmentIdentifierFromWeaponType(weaponType)
+                     ? oo::EquipmentType::equipmentTypeWithIdentifier(
+                           oo::EquipmentIdentifierFromWeaponType(weaponType)
                                .value_or(""))
                            .get()
                            ->name()
@@ -2877,8 +2903,9 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
           }
 
           showInformationForSelectedUpgradeWithFormatString(itemText);
-        } else
+        } else {
           showInformationForSelectedUpgrade();
+        }
       }
 
       if (checkKeyPress(n_key_gui_arrow_left) ||
@@ -2940,7 +2967,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       }
       break;
 
-    case OOGUIScreenID::kInterfaces:
+    case oo::GUIScreenID::kInterfaces:
       if (handleGUIUpDownArrowKeys()) {
         showInformationForSelectedInterface();
       }
@@ -2987,8 +3014,8 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       if (checkKeyPress(n_key_gui_select) ||
           (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                : false) ||
-          joyButtonState[BUTTON_GUISELECT])  // 'enter'
-      {
+          joyButtonState[BUTTON_GUISELECT]) {
+        // 'enter'
         if ((gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                  : false)) {
           selectPressed = false;
@@ -3003,11 +3030,11 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       }
       break;
 
-    case OOGUIScreenID::kMarketInfo:
+    case oo::GUIScreenID::kMarketInfo:
       pollMarketScreenControls();
       break;
 
-    case OOGUIScreenID::kMarket:
+    case oo::GUIScreenID::kMarket:
       pollMarketScreenControls();
 
       if (checkKeyPress(n_key_market_filter_cycle) ||
@@ -3015,19 +3042,21 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
         if (!queryPressed) {
           queryPressed = true;
           if (checkKeyPress(n_key_market_filter_cycle)) {
-            if (oo::ToUnderlying(marketFilterMode) + 1u >=
-                kOOMarketFilterModeCount) {
-              marketFilterMode = OOMarketFilterMode::kOff;
+            if (static_cast<unsigned int>(oo::ToUnderlying(marketFilterMode)) +
+                    1u >=
+                oo::kMarketFilterModeCount) {
+              marketFilterMode = oo::MarketFilterMode::kOff;
             } else {
-              marketFilterMode = static_cast<OOMarketFilterMode>(
+              marketFilterMode = static_cast<oo::MarketFilterMode>(
                   oo::ToUnderlying(marketFilterMode) + 1);
             }
           } else {
-            if (oo::ToUnderlying(marketSorterMode) + 1u >=
-                kOOMarketSorterModeCount) {
-              marketSorterMode = OOMarketSorterMode::kOff;
+            if (static_cast<unsigned int>(oo::ToUnderlying(marketSorterMode)) +
+                    1u >=
+                oo::kMarketSorterModeCount) {
+              marketSorterMode = oo::MarketSorterMode::kOff;
             } else {
-              marketSorterMode = static_cast<OOMarketSorterMode>(
+              marketSorterMode = static_cast<oo::MarketSorterMode>(
                   oo::ToUnderlying(marketSorterMode) + 1);
             }
           }
@@ -3040,27 +3069,27 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
 
       break;
 
-    case OOGUIScreenID::kReport:
-      if ((gameView != nullptr ? gameView->isDown(32) : false))  // spacebar
-      {
+    case oo::GUIScreenID::kReport:
+      if ((gameView != nullptr ? gameView->isDown(32) : false)) {
+        // spacebar
         if (!spacePressed) {
           bool reportEnded = dockingReport.empty();
           playDismissedReportScreen();
           if (reportEnded) {
             setGuiToStatusScreen();
-            doScriptEvent(
-                OOJSID("reportScreenEnded"));  // last report given. Screen is
-                                               // now free for missionscreens.
+            // last report given. Screen is now free for missionscreens.
+            doScriptEvent(OOJSID("reportScreenEnded"));
             doWorldEventUntilMissionScreen(OOJSID("missionScreenOpportunity"));
           } else {
             setGuiToDockingReportScreen();
           }
         }
         spacePressed = true;
-      } else
+      } else {
         spacePressed = false;
+      }
       break;
-    case OOGUIScreenID::kStatus:
+    case oo::GUIScreenID::kStatus:
       handleGUIUpDownArrowKeys();
       if (checkKeyPress(n_key_gui_arrow_left) ||
           checkKeyPress(n_key_gui_page_up) || joyButtonState[BUTTON_GUILEFT] ||
@@ -3088,9 +3117,11 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
                   ? STATUS_EQUIPMENT_MAX_ROWS +
                         STATUS_EQUIPMENT_BIGGUI_EXTRA_ROWS
                   : STATUS_EQUIPMENT_MAX_ROWS;
-          if ((gui->keyForRow(STATUS_EQUIPMENT_FIRST_ROW + maxRows) ==
+          if ((gui->keyForRow(static_cast<oo::GUIRow>(
+                   STATUS_EQUIPMENT_FIRST_ROW + maxRows)) ==
                std::string(GUI_KEY_OK))) {
-            gui->setSelectedRow(STATUS_EQUIPMENT_FIRST_ROW + maxRows);
+            gui->setSelectedRow(
+                static_cast<oo::GUIRow>(STATUS_EQUIPMENT_FIRST_ROW + maxRows));
             playMenuPageNext();
             gui->setStatusPage(+1);
             setGuiToStatusScreen();
@@ -3127,7 +3158,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
       }
 
       break;
-    case OOGUIScreenID::kManifest:
+    case oo::GUIScreenID::kManifest:
       handleGUIUpDownArrowKeys();
       if (checkKeyPress(n_key_gui_arrow_left) ||
           checkKeyPress(n_key_gui_page_up) || joyButtonState[BUTTON_GUILEFT] ||
@@ -3148,7 +3179,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
           checkKeyPress(n_key_gui_page_down) ||
           joyButtonState[BUTTON_GUIRIGHT] ||
           joyButtonState[BUTTON_GUIPAGEDOWN]) {
-        OOGUIRow nextRow = MANIFEST_SCREEN_ROW_NEXT;
+        oo::GUIRow nextRow = MANIFEST_SCREEN_ROW_NEXT;
         if (getHud() != nullptr &&
             (getHud()->isHidden() || getHud()->getAllowBigGui())) {
           nextRow += 7;
@@ -3194,7 +3225,7 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
 
       break;
 
-    case OOGUIScreenID::kShipyard:
+    case oo::GUIScreenID::kShipyard:
       if (handleGUIUpDownArrowKeys()) {
         showShipyardInfoForSelection();
       }
@@ -3240,33 +3271,30 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
            joyButtonState[BUTTON_GUIPAGEUP],
            joyButtonState[BUTTON_GUIPAGEDOWN]});
 
-      if (checkKeyPress(n_key_gui_select) ||
-          joyButtonState[BUTTON_GUISELECT])  // 'enter' NOT double-click
-      {
+      if (checkKeyPress(n_key_gui_select) || joyButtonState[BUTTON_GUISELECT]) {
+        // 'enter' NOT double-click
         if (!selectPressed) {
           // try to buy the ship!
+          // nil compares as ""
           const std::optional<std::string> key =
-              gui->keyForRow(gui->getSelectedRow());  // nil compares as ""
-          OOCreditsQuantity shipprice = 0;
+              gui->keyForRow(gui->getSelectedRow());
+          oo::CreditsQuantity shipprice = 0;
           if (!oo::str::hasPrefix(key.value_or(""), "More:")) {
             shipprice = priceForShipKey(key.value_or(""));
           }
 
           if (buySelectedShip()) {
-            if (!oo::str::hasPrefix(
-                    key.value_or(""),
-                    "More:"))  // don't do anything if we clicked/selected a
-                               // "More:" line
-            {
+            if (!oo::str::hasPrefix(key.value_or(""), "More:")) {
+              // don't do anything if we clicked/selected a
+              // "More:" line
               if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
               setGuiToStatusScreen();
               playBuyShip();
-              doScriptEvent(
-                  OOJSID("playerBoughtNewShip"),
-                  {oo::EntityObjectNode(this),
-                   oo::PList::unsignedInteger(
-                       shipprice)});  // some equipment.oxp might want to know
-                                      // everything has changed.
+              doScriptEvent(OOJSID("playerBoughtNewShip"),
+                            {oo::EntityObjectNode(this),
+                             // some equipment.oxp might want to know everything
+                             // has changed.
+                             oo::PList::unsignedInteger(shipprice)});
             }
           } else {
             playCantBuyShip();
@@ -3320,9 +3348,8 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
           (definition != nullptr) ? definition->registerKeys() : oo::PList();
       const oo::PList::Dict* keydefsDict = keydefs.getIf<oo::PList::Dict>();
       if (keydefsDict == nullptr) continue;
-      for (const auto& [key, keydef] :
-           *keydefsDict)  // byte order (was -allKeys order)
-      {
+      for (const auto& [key, keydef] : *keydefsDict) {
+        // byte order (was -allKeys order)
         if (checkKeyPress(keydef)) {
           if (!extra_gui_key_pressed) {
             // do callback
@@ -3340,8 +3367,9 @@ void PlayerEntity::pollGuiArrowKeyControls(double delta_t) {
             }
           }
           extra_gui_key_pressed = true;
-        } else
+        } else {
           extra_gui_key_pressed = false;
+        }
       }
     }
   }
@@ -3390,9 +3418,9 @@ void PlayerEntity::pollMarketScreenControls() {
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
-  if (gui_screen == OOGUIScreenID::kMarket) {
+  if (gui_screen == oo::GUIScreenID::kMarket) {
     handleGUIUpDownArrowKeys();
     marketSelectedCommodity = gui->selectedRowKey();
 
@@ -3403,7 +3431,7 @@ void PlayerEntity::pollMarketScreenControls() {
     if (page_up || page_down) {
       if ((!pageUpDownKeyPressed) ||
           (script_time > timeLastKeyPress + KEY_REPEAT_INTERVAL)) {
-        ::OOCommodityMarket* localMarket = this->localMarket();
+        ::oo::CommodityMarket* localMarket = this->localMarket();
         const std::vector<std::string> goods = applyMarketSorter(
             applyMarketFilter(localMarket->goods(), localMarket), localMarket);
         if (goods.size() > 0) {
@@ -3448,7 +3476,8 @@ void PlayerEntity::pollMarketScreenControls() {
           marketSelectedCommodity =
               (goodsIndex >= 0 &&
                goodsIndex < static_cast<std::ptrdiff_t>(goods.size()))
-                  ? std::optional<std::string>(goods[goodsIndex])
+                  ? std::optional<std::string>(
+                        goods[static_cast<std::size_t>(goodsIndex)])
                   : std::nullopt;
           setGuiToMarketScreen();
         }
@@ -3467,7 +3496,7 @@ void PlayerEntity::pollMarketScreenControls() {
     if (arrow_up || arrow_down) {
       if ((!upDownKeyPressed) ||
           (script_time > timeLastKeyPress + KEY_REPEAT_INTERVAL)) {
-        ::OOCommodityMarket* localMarket = this->localMarket();
+        ::oo::CommodityMarket* localMarket = this->localMarket();
         const std::vector<std::string> goods = applyMarketSorter(
             applyMarketFilter(localMarket->goods(), localMarket), localMarket);
         if (goods.size() > 0) {
@@ -3490,7 +3519,8 @@ void PlayerEntity::pollMarketScreenControls() {
           marketSelectedCommodity =
               (goodsIndex >= 0 &&
                goodsIndex < static_cast<std::ptrdiff_t>(goods.size()))
-                  ? std::optional<std::string>(goods[goodsIndex])
+                  ? std::optional<std::string>(
+                        goods[static_cast<std::size_t>(goodsIndex)])
                   : std::nullopt;
           setGuiToMarketInfoScreen();
         }
@@ -3512,15 +3542,15 @@ void PlayerEntity::pollMarketScreenControls() {
        (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick) : false) ||
        joyButtonState[BUTTON_GUISELECT])) {
     if (checkNavKeyPress(n_key_gui_arrow_right) ||
-        joyButtonState[BUTTON_GUIRIGHT])  // -->
-    {
+        joyButtonState[BUTTON_GUIRIGHT]) {
+      // -->
       if (!wait_for_key_up) {
         if (isdocked &&
             tryBuyingCommodity(
                 marketSelectedCommodity.value_or(std::string()),
                 (gameView != nullptr ? gameView->isShiftDown() : false))) {
           playBuyCommodity();
-          if (gui_screen == OOGUIScreenID::kMarket) {
+          if (gui_screen == oo::GUIScreenID::kMarket) {
             setGuiToMarketScreen();
           } else {
             setGuiToMarketInfoScreen();
@@ -3540,15 +3570,15 @@ void PlayerEntity::pollMarketScreenControls() {
       }
     }
     if (checkNavKeyPress(n_key_gui_arrow_left) ||
-        joyButtonState[BUTTON_GUILEFT])  // <--
-    {
+        joyButtonState[BUTTON_GUILEFT]) {
+      // <--
       if (!wait_for_key_up) {
         if (isdocked &&
             trySellingCommodity(
                 marketSelectedCommodity.value_or(std::string()),
                 (gameView != nullptr ? gameView->isShiftDown() : false))) {
           playSellCommodity();
-          if (gui_screen == OOGUIScreenID::kMarket) {
+          if (gui_screen == oo::GUIScreenID::kMarket) {
             setGuiToMarketScreen();
           } else {
             setGuiToMarketInfoScreen();
@@ -3567,12 +3597,11 @@ void PlayerEntity::pollMarketScreenControls() {
         wait_for_key_up = true;
       }
     }
-    if ((gui_screen == OOGUIScreenID::kMarket &&
+    if ((gui_screen == oo::GUIScreenID::kMarket &&
          (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                               : false)) ||
-        (checkKeyPress(n_key_gui_select) ||
-         joyButtonState[BUTTON_GUISELECT]))  // 'enter'
-    {
+        (checkKeyPress(n_key_gui_select) || joyButtonState[BUTTON_GUISELECT])) {
+      // 'enter'
       if ((gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                : false)) {
         wait_for_key_up = false;
@@ -3580,7 +3609,7 @@ void PlayerEntity::pollMarketScreenControls() {
       }
       if (!wait_for_key_up) {
         const std::optional<std::string> item = marketSelectedCommodity;
-        OOCargoQuantity yours =
+        oo::CargoQuantity yours =
             (shipCommodityData != nullptr
                  ? shipCommodityData->quantityForGood(item.value_or(""))
                  : 0);
@@ -3592,32 +3621,27 @@ void PlayerEntity::pollMarketScreenControls() {
           setGuiToMarketScreen();
         } else if (isdocked &&
                    (gameView != nullptr ? gameView->isShiftDown() : false) &&
-                   tryBuyingCommodity(
-                       item.value_or(""),
-                       true))  // buy as much as possible (with Shift)
-        {
+                   tryBuyingCommodity(item.value_or(""), true)) {
+          // buy as much as possible (with Shift)
           playBuyCommodity();
-          if (gui_screen == OOGUIScreenID::kMarket) {
+          if (gui_screen == oo::GUIScreenID::kMarket) {
             setGuiToMarketScreen();
           } else {
             setGuiToMarketInfoScreen();
           }
         } else if (isdocked && (yours > 0) &&
-                   trySellingCommodity(item.value_or(""),
-                                       true))  // sell all you can
-        {
+                   trySellingCommodity(item.value_or(""), true)) {
+          // sell all you can
           playSellCommodity();
-          if (gui_screen == OOGUIScreenID::kMarket) {
+          if (gui_screen == oo::GUIScreenID::kMarket) {
             setGuiToMarketScreen();
           } else {
             setGuiToMarketInfoScreen();
           }
-        } else if (isdocked &&
-                   tryBuyingCommodity(item.value_or(""),
-                                      true))  // buy as much as possible
-        {
+        } else if (isdocked && tryBuyingCommodity(item.value_or(""), true)) {
+          // buy as much as possible
           playBuyCommodity();
-          if (gui_screen == OOGUIScreenID::kMarket) {
+          if (gui_screen == oo::GUIScreenID::kMarket) {
             setGuiToMarketScreen();
           } else {
             setGuiToMarketInfoScreen();
@@ -3639,10 +3663,10 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   GUI_ROW_INIT(gui);
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   handleGUIUpDownArrowKeys();
-  OOGUIRow guiSelectedRow = gui->getSelectedRow();
+  oo::GUIRow guiSelectedRow = gui->getSelectedRow();
   bool selectKeyPress =
       (checkKeyPress(n_key_gui_select) ||
        (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick) : false) ||
@@ -3652,27 +3676,30 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
   }
 
   if ((guiSelectedRow ==
-       OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_STICKMAPPER)) &&
+       oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_STICKMAPPER)) &&
       selectKeyPress) {
     selFunctionIdx = 0;
-    resetStickFunctions();  // reset the list of stick functions, so changes in
-                            // oxp equipment are reflected
-    OOJoystickManager::sharedStickHandler()->clearStickStates();
+    // reset the list of stick functions, so changes in oxp equipment are
+    // reflected
+    resetStickFunctions();
+    oo::JoystickManager::sharedStickHandler()->clearStickStates();
     setGuiToStickMapperScreen(0, true);
   }
-  if ((guiSelectedRow == OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_KEYMAPPER)) &&
+  if ((guiSelectedRow ==
+       oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_KEYMAPPER)) &&
       selectKeyPress) {
     selFunctionIdx = 0;
-    resetKeyFunctions();  // reset the list of key functions, so changes in oxp
-                          // equipment are reflected
-    OOJoystickManager::sharedStickHandler()->clearStickStates();
+    // reset the list of key functions, so changes in oxp equipment are
+    // reflected
+    resetKeyFunctions();
+    oo::JoystickManager::sharedStickHandler()->clearStickStates();
     setGuiToKeyMapperScreen(0, true);
   }
 
 #if OOLITE_WINDOWS
   if ((gameView != nullptr ? gameView->hdrOutput() : false)) {
     if ((guiSelectedRow ==
-         OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRMAXBRIGHTNESS)) &&
+         oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRMAXBRIGHTNESS)) &&
         ((checkKeyPress(n_key_gui_arrow_right) ||
           joyButtonState[BUTTON_GUIRIGHT]) ||
          (checkKeyPress(n_key_gui_arrow_left) ||
@@ -3721,11 +3748,11 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
         // if user has manually modified the hdr_maxBrightness_array in
         // descriptions.plist
         if (brightnessValue < MIN_HDR_MAXBRIGHTNESS)
-          brightnessValue =
-              direction == -1 ? MAX_HDR_MAXBRIGHTNESS : MIN_HDR_MAXBRIGHTNESS;
+          brightnessValue = static_cast<int>(
+              direction == -1 ? MAX_HDR_MAXBRIGHTNESS : MIN_HDR_MAXBRIGHTNESS);
         if (brightnessValue > MAX_HDR_MAXBRIGHTNESS)
-          brightnessValue =
-              direction == 1 ? MIN_HDR_MAXBRIGHTNESS : MAX_HDR_MAXBRIGHTNESS;
+          brightnessValue = static_cast<int>(
+              direction == 1 ? MIN_HDR_MAXBRIGHTNESS : MAX_HDR_MAXBRIGHTNESS);
 
         if (gameView != nullptr)
           gameView->setHDRMaxBrightness(static_cast<float>(brightnessValue));
@@ -3733,20 +3760,22 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
             OOExpandKey("gameoptions-hdr-maxbrightness", brightnessValue)
                 .value_or(std::string());
 
-        gui->setText(maxBrightnessString,
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRMAXBRIGHTNESS),
-                     OOGUIAlignment::kCenter);
+        gui->setText(
+            maxBrightnessString,
+            oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRMAXBRIGHTNESS),
+            oo::GUIAlignment::kCenter);
 
         hdrMaxBrightnessControlPressed = true;
       }
-    } else
+    } else {
       hdrMaxBrightnessControlPressed = false;
+    }
   }
 #endif
 
 #if OO_RESOLUTION_OPTION
   if (!switching_resolution &&
-      guiSelectedRow == OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY) &&
+      guiSelectedRow == oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY) &&
       (checkKeyPress(n_key_gui_arrow_right) ||
        checkKeyPress(n_key_gui_arrow_left) || joyButtonState[BUTTON_GUIRIGHT] ||
        joyButtonState[BUTTON_GUILEFT])) {
@@ -3757,7 +3786,9 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
                         ? 1
                         : -1;
     std::ptrdiff_t displayModeIndex =
-        (controller != nullptr ? controller->indexOfCurrentDisplayMode() : 0);
+        (controller != nullptr ? static_cast<std::ptrdiff_t>(
+                                     controller->indexOfCurrentDisplayMode())
+                               : 0);
     const oo::PList modes =
         (controller != nullptr ? controller->getDisplayModes() : oo::PList());
 
@@ -3776,20 +3807,24 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
     const oo::PList* modeEntry =
         modes.at(static_cast<std::size_t>(displayModeIndex));
     const oo::PList mode = (modeEntry != nullptr) ? *modeEntry : oo::PList();
-    int modeWidth = mode.get<int>(std::string(kOODisplayWidth));
-    int modeHeight = mode.get<int>(std::string(kOODisplayHeight));
-    int modeRefresh = mode.get<int>(std::string(kOODisplayRefreshRate));
+    int modeWidth = mode.get<int>(oo::kDisplayWidth);
+    int modeHeight = mode.get<int>(oo::kDisplayHeight);
+    int modeRefresh = mode.get<int>(oo::kDisplayRefreshRate);
     if (controller != nullptr)
-      controller->setDisplayWidth(modeWidth, modeHeight, modeRefresh);
+      controller->setDisplayWidth(static_cast<unsigned int>(modeWidth),
+                                  static_cast<unsigned int>(modeHeight),
+                                  static_cast<unsigned int>(modeRefresh));
 
     const std::string displayModeString =
-        screenModeStringForWidth(modeWidth, modeHeight, modeRefresh)
+        screenModeStringForWidth(static_cast<unsigned int>(modeWidth),
+                                 static_cast<unsigned int>(modeHeight),
+                                 static_cast<float>(modeRefresh))
             .value_or("");
 
     playChangedOption();
     gui->setText(displayModeString,
-                 OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY),
-                 OOGUIAlignment::kCenter);
+                 oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAY),
+                 oo::GUIAlignment::kCenter);
     switching_resolution = true;
 
 #if OOLITE_SDL
@@ -3797,8 +3832,8 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
      sets the actual screen resolution (controller just stores
      it). This probably ought to change. */
     if (gameView != nullptr)
-      gameView->setScreenSize(
-          displayModeIndex);  // changes fullscreen mode immediately
+      // changes fullscreen mode immediately
+      gameView->setScreenSize(static_cast<int>(displayModeIndex));
 #endif
   }
   if (switching_resolution && !checkKeyPress(n_key_gui_arrow_right) &&
@@ -3810,7 +3845,7 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
 
 #if OOLITE_SPEECH_SYNTH
 
-  if ((guiSelectedRow == OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH)) &&
+  if ((guiSelectedRow == oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH)) &&
       ((checkKeyPress(n_key_gui_arrow_right) ||
         joyButtonState[BUTTON_GUIRIGHT]) ||
        (checkKeyPress(n_key_gui_arrow_left) ||
@@ -3818,36 +3853,36 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
     if (!speech_settings_pressed) {
       if ((checkKeyPress(n_key_gui_arrow_right) ||
            joyButtonState[BUTTON_GUIRIGHT]) &&
-          isSpeechOn < OOSpeechSettings::kAll) {
+          isSpeechOn < oo::SpeechSettings::kAll) {
         isSpeechOn =
-            static_cast<OOSpeechSettings>(oo::ToUnderlying(isSpeechOn) + 1);
+            static_cast<oo::SpeechSettings>(oo::ToUnderlying(isSpeechOn) + 1);
         playChangedOption();
         speech_settings_pressed = true;
       } else if ((checkKeyPress(n_key_gui_arrow_left) ||
                   joyButtonState[BUTTON_GUILEFT]) &&
-                 isSpeechOn > OOSpeechSettings::kOff) {
+                 isSpeechOn > oo::SpeechSettings::kOff) {
         speech_settings_pressed = true;
         isSpeechOn =
-            static_cast<OOSpeechSettings>(oo::ToUnderlying(isSpeechOn) - 1);
+            static_cast<oo::SpeechSettings>(oo::ToUnderlying(isSpeechOn) - 1);
         playChangedOption();
       }
       if (speech_settings_pressed) {
         std::optional<std::string> message;  // nullopt = no change (was nil)
         switch (isSpeechOn) {
-          case OOSpeechSettings::kOff:
+          case oo::SpeechSettings::kOff:
             message = OO_DESC("gameoptions-spoken-messages-no");
             break;
-          case OOSpeechSettings::kComms:
+          case oo::SpeechSettings::kComms:
             message = OO_DESC("gameoptions-spoken-messages-comms");
             break;
-          case OOSpeechSettings::kAll:
+          case oo::SpeechSettings::kAll:
             message = OO_DESC("gameoptions-spoken-messages-yes");
             break;
         }
-        gui->setText(message, OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH),
-                     OOGUIAlignment::kCenter);
+        gui->setText(message, oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH),
+                     oo::GUIAlignment::kCenter);
 
-        if (isSpeechOn == OOSpeechSettings::kAll) {
+        if (isSpeechOn == oo::SpeechSettings::kAll) {
           if (UNIVERSE != nullptr) UNIVERSE->stopSpeaking();
           if (message.has_value()) {
             if (UNIVERSE != nullptr) UNIVERSE->startSpeakingString(*message);
@@ -3860,7 +3895,7 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
   }
 #if OOLITE_ESPEAK
   if (guiSelectedRow ==
-      OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_LANGUAGE)) {
+      oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_LANGUAGE)) {
     if (checkKeyPress(n_key_gui_arrow_right) ||
         checkKeyPress(n_key_gui_arrow_left) ||
         joyButtonState[BUTTON_GUIRIGHT] || joyButtonState[BUTTON_GUILEFT]) {
@@ -3880,9 +3915,9 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
         const std::string message = ExpandKeyWithArguments(
             "gameoptions-voice-name", {{"voiceName", oo::PList(voiceName)}});
         gui->setText(message,
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_LANGUAGE),
-                     OOGUIAlignment::kCenter);
-        if (isSpeechOn == OOSpeechSettings::kAll) {
+                     oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_LANGUAGE),
+                     oo::GUIAlignment::kCenter);
+        if (isSpeechOn == oo::SpeechSettings::kAll) {
           if (UNIVERSE != nullptr) UNIVERSE->stopSpeaking();
           if (const std::optional<std::string> spokenVoiceName =
                   (UNIVERSE != nullptr ? UNIVERSE->voiceName(voice_no)
@@ -3894,12 +3929,13 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
         timeLastKeyPress = script_time;
       }
       speechVoiceSelectKeyPressed = true;
-    } else
+    } else {
       speechVoiceSelectKeyPressed = false;
+    }
   }
 
   if (guiSelectedRow ==
-      OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_GENDER)) {
+      oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_GENDER)) {
     if (checkKeyPress(n_key_gui_arrow_right) ||
         checkKeyPress(n_key_gui_arrow_left) ||
         joyButtonState[BUTTON_GUIRIGHT] || joyButtonState[BUTTON_GUILEFT]) {
@@ -3913,9 +3949,9 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
           const std::string message = OO_DESC(
               voice_gender_m ? "gameoptions-voice-M" : "gameoptions-voice-F");
           gui->setText(message,
-                       OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_GENDER),
-                       OOGUIAlignment::kCenter);
-          if (isSpeechOn == OOSpeechSettings::kAll) {
+                       oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SPEECH_GENDER),
+                       oo::GUIAlignment::kCenter);
+          if (isSpeechOn == oo::SpeechSettings::kAll) {
             if (UNIVERSE != nullptr) UNIVERSE->stopSpeaking();
             if (const std::optional<std::string> spokenVoiceName =
                     (UNIVERSE != nullptr ? UNIVERSE->voiceName(voice_no)
@@ -3927,20 +3963,21 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
         }
       }
       speechGenderSelectKeyPressed = true;
-    } else
+    } else {
       speechGenderSelectKeyPressed = false;
+    }
   }
 #endif
 #endif
 
-  if ((guiSelectedRow == OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_MUSIC)) &&
+  if ((guiSelectedRow == oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_MUSIC)) &&
       ((checkKeyPress(n_key_gui_arrow_right) ||
         joyButtonState[BUTTON_GUIRIGHT]) ||
        (checkKeyPress(n_key_gui_arrow_left) ||
         joyButtonState[BUTTON_GUILEFT]))) {
     if (!musicModeKeyPressed) {
-      ::OOMusicController* musicController =
-          ::OOMusicController::sharedController();
+      ::oo::MusicController* musicController =
+          ::oo::MusicController::sharedController();
       int initialMode = oo::ToUnderlying(musicController->mode());
       int mode = initialMode;
 
@@ -3950,7 +3987,7 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
       if (checkKeyPress(n_key_gui_arrow_left) || joyButtonState[BUTTON_GUILEFT])
         mode--;
 
-      musicController->setMode(static_cast<OOMusicMode>(MAX(mode, 0)));
+      musicController->setMode(static_cast<oo::MusicMode>(std::max(mode, 0)));
 
       if (static_cast<int>(musicController->mode()) != initialMode) {
         playChangedOption();
@@ -3958,21 +3995,22 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
             (UNIVERSE != nullptr
                  ? UNIVERSE->descriptionForArrayKey(
                        "music-mode",
-                       oo::ToUnderlying(
-                           OOMusicController::sharedController()->mode()))
+                       static_cast<unsigned int>(oo::ToUnderlying(
+                           oo::MusicController::sharedController()->mode())))
                  : std::optional<std::string>())
                 .value_or("");
         const std::string message = ExpandKeyWithArguments(
             "gameoptions-music-mode", {{"musicMode", oo::PList(musicMode)}});
-        gui->setText(message, OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_MUSIC),
-                     OOGUIAlignment::kCenter);
+        gui->setText(message, oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_MUSIC),
+                     oo::GUIAlignment::kCenter);
       }
     }
     musicModeKeyPressed = true;
-  } else
+  } else {
     musicModeKeyPressed = false;
+  }
 
-  if ((guiSelectedRow == OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE)) &&
+  if ((guiSelectedRow == oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE)) &&
       ((checkKeyPress(n_key_gui_arrow_right) ||
         joyButtonState[BUTTON_GUIRIGHT]) ||
        (checkKeyPress(n_key_gui_arrow_left) ||
@@ -3988,17 +4026,17 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
       // if just enabled, we want to autosave immediately
       if (UNIVERSE != nullptr) UNIVERSE->setAutoSaveNow(true);
       gui->setText(OO_DESC("gameoptions-autosave-yes"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE),
+                   oo::GUIAlignment::kCenter);
     } else {
       if (UNIVERSE != nullptr) UNIVERSE->setAutoSaveNow(false);
       gui->setText(OO_DESC("gameoptions-autosave-no"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_AUTOSAVE),
+                   oo::GUIAlignment::kCenter);
     }
   }
 
-  if ((guiSelectedRow == OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME)) &&
+  if ((guiSelectedRow == oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME)) &&
       ((checkKeyPress(n_key_gui_arrow_right) ||
         joyButtonState[BUTTON_GUIRIGHT]) ||
        (checkKeyPress(n_key_gui_arrow_left) ||
@@ -4009,16 +4047,14 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
                           joyButtonState[BUTTON_GUIRIGHT];
       bool leftKeyDown =
           checkKeyPress(n_key_gui_arrow_left) || joyButtonState[BUTTON_GUILEFT];
-      double volume = 100.0 * ::OOSound::masterVolume();
-      int vol = (volume / 5.0 + 0.5);
+      double volume = 100.0 * ::oo::Sound::masterVolume();
+      int vol = (static_cast<int>(volume / 5.0 + 0.5));
       if (rightKeyDown) vol++;
       if (leftKeyDown) vol--;
-      vol = static_cast<int>(OOClampInteger(vol, 0, 20));
-      ::OOSound::setMasterVolume(0.05 * vol);
+      vol = std::clamp(vol, 0, 20);
+      ::oo::Sound::setMasterVolume(static_cast<float>(0.05 * vol));
       playChangedOption();
-#if OOLITE_ESPEAK
-      espeak_SetParameter(espeakVOLUME, vol * 5, 0);
-#endif
+      oo::SpeechSynthesizer::shared().setVolume(vol * 5);
       if (vol > 0) {
         const std::string soundVolumeWordDesc =
             OO_DESC("gameoptions-sound-volume");
@@ -4028,19 +4064,21 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
         v0_string = v0_string.substr(0, static_cast<std::size_t>(20 - vol));
         gui->setText(
             std::format("{}{}{} ", soundVolumeWordDesc, v1_string, v0_string),
-            OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
-            OOGUIAlignment::kCenter);
-      } else
+            oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
+            oo::GUIAlignment::kCenter);
+      } else {
         gui->setText(OO_DESC("gameoptions-sound-volume-mute"),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
-                     OOGUIAlignment::kCenter);
+                     oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_VOLUME),
+                     oo::GUIAlignment::kCenter);
+      }
       timeLastKeyPress = script_time;
     }
     volumeControlPressed = true;
-  } else
+  } else {
     volumeControlPressed = false;
+  }
 
-  if ((guiSelectedRow == OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV)) &&
+  if ((guiSelectedRow == oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV)) &&
       ((checkKeyPress(n_key_gui_arrow_right) ||
         joyButtonState[BUTTON_GUIRIGHT]) ||
        (checkKeyPress(n_key_gui_arrow_left) ||
@@ -4070,19 +4108,20 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
       gui->setText(
           std::format("{}{}{} ({}{}) ", fovWordDesc, v1_string, v0_string,
                       static_cast<int>(fov), "\xC2\xB0" /*the degrees symbol*/),
-          OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV),
-          OOGUIAlignment::kCenter);
+          oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_FOV),
+          oo::GUIAlignment::kCenter);
       oo::Defaults::standard().setFloat(
           "fov-value", (gameView != nullptr ? gameView->fov(false) : 0.0f));
       timeLastKeyPress = script_time;
     }
     fovControlPressed = true;
-  } else
+  } else {
     fovControlPressed = false;
+  }
 
   // color blind mode
   if ((guiSelectedRow ==
-       OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE)) &&
+       oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE)) &&
       ((checkKeyPress(n_key_gui_arrow_right) ||
         joyButtonState[BUTTON_GUIRIGHT]) ||
        (checkKeyPress(n_key_gui_arrow_left) ||
@@ -4117,16 +4156,17 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
           "gameoptions-colorblind-mode",
           {{"colorblindModeDesc", oo::PList(colorblindModeDesc)}});
       gui->setText(colorblindModeMsg,
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_COLORBLINDMODE),
+                   oo::GUIAlignment::kCenter);
     }
     colorblindModeControlPressed = true;
-  } else
+  } else {
     colorblindModeControlPressed = false;
+  }
 
   if (!(gameView != nullptr ? gameView->hdrOutput() : false)) {
     if ((guiSelectedRow ==
-         OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS)) &&
+         oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS)) &&
         ((checkKeyPress(n_key_gui_arrow_right) ||
           joyButtonState[BUTTON_GUIRIGHT]) ||
          (checkKeyPress(n_key_gui_arrow_left) ||
@@ -4139,19 +4179,21 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
         UNIVERSE->setWireframeGraphics(checkKeyPress(n_key_gui_arrow_right) ||
                                        joyButtonState[BUTTON_GUIRIGHT]);
       if ((UNIVERSE != nullptr ? UNIVERSE->getWireframeGraphics() : false))
-        gui->setText(OO_DESC("gameoptions-wireframe-graphics-yes"),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS),
-                     OOGUIAlignment::kCenter);
+        gui->setText(
+            OO_DESC("gameoptions-wireframe-graphics-yes"),
+            oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS),
+            oo::GUIAlignment::kCenter);
       else
-        gui->setText(OO_DESC("gameoptions-wireframe-graphics-no"),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS),
-                     OOGUIAlignment::kCenter);
+        gui->setText(
+            OO_DESC("gameoptions-wireframe-graphics-no"),
+            oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_WIREFRAMEGRAPHICS),
+            oo::GUIAlignment::kCenter);
     }
   }
 #if OOLITE_WINDOWS
   else {
     if ((guiSelectedRow ==
-         OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRPAPERWHITE)) &&
+         oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRPAPERWHITE)) &&
         ((checkKeyPress(n_key_gui_arrow_right) ||
           joyButtonState[BUTTON_GUIRIGHT]) ||
          (checkKeyPress(n_key_gui_arrow_left) ||
@@ -4185,17 +4227,18 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
             v0_string.substr(0, static_cast<std::size_t>(20 - paperWhiteNorm));
         gui->setText(std::format("{}{}{} ({}) ", paperWhiteWordDesc, v1_string,
                                  v0_string, static_cast<int>(paperWhite)),
-                     OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRPAPERWHITE),
-                     OOGUIAlignment::kCenter);
+                     oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_HDRPAPERWHITE),
+                     oo::GUIAlignment::kCenter);
       }
       hdrPaperWhiteControlPressed = true;
-    } else
+    } else {
       hdrPaperWhiteControlPressed = false;
+    }
   }
 #endif
 
   if (guiSelectedRow ==
-          OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS) &&
+          oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS) &&
       (checkKeyPress(n_key_gui_arrow_right) ||
        checkKeyPress(n_key_gui_arrow_left) || joyButtonState[BUTTON_GUIRIGHT] ||
        joyButtonState[BUTTON_GUILEFT])) {
@@ -4226,19 +4269,19 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
       */
       if ((((UNIVERSE != nullptr
                  ? UNIVERSE->getDetailLevel()
-                 : OOGraphicsDetail{}) == OOGraphicsDetail::kMinimum) &&
+                 : oo::GraphicsDetail{}) == oo::GraphicsDetail::kMinimum) &&
            (direction == -1)) ||
           (((UNIVERSE != nullptr
                  ? UNIVERSE->getDetailLevel()
-                 : OOGraphicsDetail{}) == kOOGraphicsDetailMaximum) &&
+                 : oo::GraphicsDetail{}) == oo::kGraphicsDetailMaximum) &&
            (direction == 1)))
         direction = 0;
 
-      OOGraphicsDetail detailLevel = static_cast<OOGraphicsDetail>(
+      oo::GraphicsDetail detailLevel = static_cast<oo::GraphicsDetail>(
           oo::ToUnderlying(UNIVERSE->getDetailLevel()) + direction);
       if (UNIVERSE != nullptr) UNIVERSE->setDetailLevel(detailLevel);
       detailLevel = (UNIVERSE != nullptr ? UNIVERSE->getDetailLevel()
-                                         : OOGraphicsDetail{});
+                                         : oo::GraphicsDetail{});
 
       const std::string shaderEffectsOptionsString =
           OOExpand("gameoptions-detaillevel-[detailLevel]",
@@ -4246,10 +4289,10 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
               .value_or(std::string());
       gui->setText(
           ExpandKeyWithArguments(shaderEffectsOptionsString.c_str(), {}),
-          OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS),
-          OOGUIAlignment::kCenter);
+          oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS),
+          oo::GUIAlignment::kCenter);
       gui->setKey(std::string(GUI_KEY_OK),
-                  OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS));
+                  oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS));
 
       timeLastKeyPress = script_time;
 
@@ -4257,15 +4300,16 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
       // (e.g. colorblind mode status), so refresh the page
       setGuiToGameOptionsScreen();
       gui->setSelectedRow(
-          OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS));
+          oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_SHADEREFFECTS));
     }
     shaderSelectKeyPressed = true;
-  } else
+  } else {
     shaderSelectKeyPressed = false;
+  }
 
 #if OOLITE_SDL
   if ((guiSelectedRow ==
-       OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAYSTYLE)) &&
+       oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DISPLAYSTYLE)) &&
       selectKeyPress) {
     if (gameView != nullptr) gameView->toggleScreenMode();
     // redraw GUI
@@ -4274,7 +4318,7 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
 #endif
 
   if ((guiSelectedRow ==
-       OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE)) &&
+       oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE)) &&
       ((checkKeyPress(n_key_gui_arrow_right) ||
         joyButtonState[BUTTON_GUIRIGHT]) ||
        (checkKeyPress(n_key_gui_arrow_left) ||
@@ -4291,15 +4335,15 @@ void PlayerEntity::handleGameOptionsScreenKeys() {
     if ((UNIVERSE != nullptr ? UNIVERSE->dockingClearanceProtocolActive()
                              : false))
       gui->setText(OO_DESC("gameoptions-docking-clearance-yes"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE),
+                   oo::GUIAlignment::kCenter);
     else
       gui->setText(OO_DESC("gameoptions-docking-clearance-no"),
-                   OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE),
-                   OOGUIAlignment::kCenter);
+                   oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_DOCKINGCLEARANCE),
+                   oo::GUIAlignment::kCenter);
   }
 
-  if ((guiSelectedRow == OOGUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_BACK)) &&
+  if ((guiSelectedRow == oo::GUIGameOptionsRow(GUI_ROW_GAMEOPTIONS_BACK)) &&
       selectKeyPress) {
     if (gameView != nullptr) gameView->clearKeys();
     setGuiToLoadSaveScreen();
@@ -4311,7 +4355,7 @@ void PlayerEntity::handleKeyMapperScreenKeys() {
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   keyMapperInputHandler(gui, gameView);
   leftRightKeyPressed =
@@ -4340,7 +4384,7 @@ void PlayerEntity::handleKeyMapperScreenKeys() {
       from_function = oo::str::intValue(keyComponents[1]);
       if (from_function < 0) from_function = 0;
 
-      setGuiToKeyMapperScreen(from_function, true);
+      setGuiToKeyMapperScreen(static_cast<unsigned int>(from_function), true);
       if (UNIVERSE->getGui()->getSelectedRow() < GUI_ROW_KC_FUNCSTART) {
         UNIVERSE->getGui()->setSelectedRow(GUI_ROW_KC_FUNCSTART);
       }
@@ -4350,7 +4394,7 @@ void PlayerEntity::handleKeyMapperScreenKeys() {
       }
     }
   }
-  OOJoystickManager::sharedStickHandler()->clearStickStates();
+  oo::JoystickManager::sharedStickHandler()->clearStickStates();
 }
 
 void PlayerEntity::handleKeyboardLayoutKeys() {
@@ -4358,7 +4402,7 @@ void PlayerEntity::handleKeyboardLayoutKeys() {
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   handleKeyboardLayoutEntryKeys(gui, gameView);
   leftRightKeyPressed =
@@ -4385,7 +4429,8 @@ void PlayerEntity::handleKeyboardLayoutKeys() {
       from_function = oo::str::intValue(keyComponents[1]);
       if (from_function < 0) from_function = 0;
 
-      setGuiToKeyboardLayoutScreen(from_function, true);
+      setGuiToKeyboardLayoutScreen(static_cast<unsigned int>(from_function),
+                                   true);
       if (UNIVERSE->getGui()->getSelectedRow() < GUI_ROW_KC_FUNCSTART) {
         UNIVERSE->getGui()->setSelectedRow(GUI_ROW_KC_FUNCSTART);
       }
@@ -4395,7 +4440,7 @@ void PlayerEntity::handleKeyboardLayoutKeys() {
       }
     }
   }
-  OOJoystickManager::sharedStickHandler()->clearStickStates();
+  oo::JoystickManager::sharedStickHandler()->clearStickStates();
 }
 
 void PlayerEntity::handleStickMapperScreenKeys() {
@@ -4403,7 +4448,7 @@ void PlayerEntity::handleStickMapperScreenKeys() {
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   stickMapperInputHandler(gui, gameView);
   leftRightKeyPressed =
@@ -4432,7 +4477,7 @@ void PlayerEntity::handleStickMapperScreenKeys() {
       from_function = oo::str::intValue(keyComponents[1]);
       if (from_function < 0) from_function = 0;
 
-      setGuiToStickMapperScreen(from_function, true);
+      setGuiToStickMapperScreen(static_cast<unsigned int>(from_function), true);
       if (UNIVERSE->getGui()->getSelectedRow() < GUI_ROW_FUNCSTART) {
         UNIVERSE->getGui()->setSelectedRow(GUI_ROW_FUNCSTART);
       }
@@ -4442,7 +4487,7 @@ void PlayerEntity::handleStickMapperScreenKeys() {
       }
     }
   }
-  OOJoystickManager::sharedStickHandler()->clearStickStates();
+  oo::JoystickManager::sharedStickHandler()->clearStickStates();
   if ((gameView != nullptr ? gameView->isDown(' ') : false))
     setGuiToGameOptionsScreen();
 }
@@ -4461,16 +4506,16 @@ void PlayerEntity::pollCustomViewControls() {
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   if (checkKeyPress(n_key_custom_view) || joyButtonState[BUTTON_EXTVIEWCYCLE]) {
     if (!customView_pressed && !_customViews.empty() &&
-        gui_screen != OOGUIScreenID::kLongRangeChart &&
+        gui_screen != oo::GUIScreenID::kLongRangeChart &&
         (gameView != nullptr ? gameView->getAllowingStringInput()
                              : StringInput{}) == StringInput::kNo) {
-      if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{}) ==
-          OOViewID::kCustom)  // already in custom view mode
-      {
+      if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{}) ==
+          oo::ViewID::kCustom) {
+        // already in custom view mode
         // rotate the custom views
         _customViewIndex = (_customViewIndex + 1) % _customViews.size();
       }
@@ -4482,83 +4527,96 @@ void PlayerEntity::pollCustomViewControls() {
           (customView.isDict() ? customView : oo::PList()),
           true);  // null unless a Dict
 
-      switchToThisView(OOViewID::kCustom,
-                       false);  // weapon facing must not change,
-                                // we just want an external view
+      switchToThisView(
+          oo::ViewID::kCustom,
+          // weapon facing must not change, we just want an external view
+          false);
     }
     customView_pressed = true;
-  } else
+  } else {
     customView_pressed = false;
-  double this_time =
-      oo::date::monotonicSeconds();  // intervals only (last_time)
-  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{}) >
-          OOViewID::kStarboard &&
+  }
+  // intervals only (last_time)
+  double this_time = oo::date::monotonicSeconds();
+  if ((UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{}) >
+          oo::ViewID::kStarboard &&
       (gameView != nullptr ? gameView->isCapsLockOn() : false)) {
     bool ctrl_down = (gameView != nullptr ? gameView->isCtrlDown() : false);
     float customViewZoomSpeed =
         ctrl_down ? CUSTOM_VIEW_ZOOM_SPEED * CUSTOM_VIEW_SPEED_REDUCTION_FACTOR
                   : CUSTOM_VIEW_ZOOM_SPEED;
     float customViewRotateSpeed =
-        ctrl_down
-            ? CUSTOM_VIEW_ROTATE_SPEED * CUSTOM_VIEW_SPEED_REDUCTION_FACTOR
-            : CUSTOM_VIEW_ROTATE_SPEED;
+        ctrl_down ? static_cast<float>(CUSTOM_VIEW_ROTATE_SPEED *
+                                       CUSTOM_VIEW_SPEED_REDUCTION_FACTOR)
+                  : CUSTOM_VIEW_ROTATE_SPEED;
 
     if (!caps_on) caps_on = true;
 
-    OOTimeDelta delta_t = this_time - last_time;
+    oo::TimeDelta delta_t = this_time - last_time;
     if ((checkKeyPressIgnoreCtrl(n_key_custom_view_zoom_out, true) &&
          !checkKeyPressIgnoreCtrl(n_key_custom_view_zoom_in, true)) ||
         (gameView != nullptr
              ? gameView->mouseWheelState()
              : MouseWheelStatus::kNeutral) == MouseWheelStatus::kDown) {
-      customViewZoomOut(pow(customViewZoomSpeed, delta_t));
+      customViewZoomOut(
+          static_cast<oo::Scalar>(pow(customViewZoomSpeed, delta_t)));
     }
     if ((checkKeyPressIgnoreCtrl(n_key_custom_view_zoom_in, true) &&
          !checkKeyPressIgnoreCtrl(n_key_custom_view_zoom_out, true)) ||
         (gameView != nullptr
              ? gameView->mouseWheelState()
              : MouseWheelStatus::kNeutral) == MouseWheelStatus::kUp) {
-      customViewZoomIn(pow(customViewZoomSpeed, delta_t));
+      customViewZoomIn(
+          static_cast<oo::Scalar>(pow(customViewZoomSpeed, delta_t)));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_roll_left, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_roll_right, true)) {
-      customViewRollLeft(customViewRotateSpeed * delta_t);
+      customViewRollLeft(
+          static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_pan_left, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_pan_right, true)) {
-      customViewPanLeft(customViewRotateSpeed * delta_t);
+      customViewPanLeft(
+          static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_roll_right, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_roll_left, true)) {
-      customViewRollRight(customViewRotateSpeed * delta_t);
+      customViewRollRight(
+          static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_pan_right, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_pan_left, true)) {
-      customViewPanRight(customViewRotateSpeed * delta_t);
+      customViewPanRight(
+          static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_rotate_up, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_rotate_down, true)) {
-      customViewRotateUp(customViewRotateSpeed * delta_t);
+      customViewRotateUp(
+          static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_pan_down, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_pan_up, true)) {
-      customViewPanDown(customViewRotateSpeed * delta_t);
+      customViewPanDown(
+          static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_rotate_down, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_rotate_up, true)) {
-      customViewRotateDown(customViewRotateSpeed * delta_t);
+      customViewRotateDown(
+          static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_pan_up, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_pan_down, true)) {
-      customViewPanUp(customViewRotateSpeed * delta_t);
+      customViewPanUp(static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_rotate_left, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_rotate_right, true)) {
-      customViewRotateLeft(customViewRotateSpeed * delta_t);
+      customViewRotateLeft(
+          static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if (checkKeyPressIgnoreCtrl(n_key_custom_view_rotate_right, true) &&
         !checkKeyPressIgnoreCtrl(n_key_custom_view_rotate_left, true)) {
-      customViewRotateRight(customViewRotateSpeed * delta_t);
+      customViewRotateRight(
+          static_cast<oo::Scalar>(customViewRotateSpeed * delta_t));
     }
     if ((gameView != nullptr ? gameView->isDown(gvMouseLeftButton) : false)) {
       if (!mouse_clicked ||
@@ -4583,11 +4641,13 @@ void PlayerEntity::pollCustomViewControls() {
       NSPoint mouse_position =
           (gameView != nullptr ? gameView->getVirtualJoystickPosition()
                                : NSPoint{});
-      Vector axis =
-          vector_add(vector_multiply_scalar(
-                         up, mouse_position.x - mouse_clicked_position.x),
-                     vector_multiply_scalar(
-                         right, mouse_position.y - mouse_clicked_position.y));
+      Vector axis = vector_add(
+          vector_multiply_scalar(
+              up, static_cast<oo::Scalar>(mouse_position.x -
+                                          mouse_clicked_position.x)),
+          vector_multiply_scalar(
+              right, static_cast<oo::Scalar>(mouse_position.y -
+                                             mouse_clicked_position.y)));
       float angle = magnitude(axis);
       axis = vector_normal(axis);
       Quaternion newViewQuaternion = viewQuaternion;
@@ -4607,7 +4667,7 @@ void PlayerEntity::pollCustomViewControls() {
                       viewOffset))));
       } else {
         quaternion_rotate_about_axis(&newViewQuaternion, axis, -angle);
-        OOScalar m = magnitude(vector_subtract(viewOffset, rotationCenter));
+        oo::Scalar m = magnitude(vector_subtract(viewOffset, rotationCenter));
         if (PLAYER != nullptr)
           PLAYER->setCustomViewQuaternion(newViewQuaternion);
         Vector offset = vector_flip((PLAYER != nullptr
@@ -4637,7 +4697,7 @@ void PlayerEntity::pollViewControls() {
 
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
-  OOJoystickManager* stickHandler = OOJoystickManager::sharedStickHandler();
+  oo::JoystickManager* stickHandler = oo::JoystickManager::sharedStickHandler();
 
   NSPoint virtualView = NSZeroPoint;
   double view_threshold = 0.5;
@@ -4658,23 +4718,23 @@ void PlayerEntity::pollViewControls() {
   if ((checkKeyPress(n_key_view_forward)) ||
       (virtualView.y < -view_threshold) || joyButtonState[BUTTON_VIEWFORWARD] ||
       (((checkKeyPress(n_key_hyperspace) &&
-         gui_screen != OOGUIScreenID::kLongRangeChart) ||
+         gui_screen != oo::GUIScreenID::kLongRangeChart) ||
         joyButtonState[BUTTON_HYPERDRIVE]) &&
        (UNIVERSE != nullptr ? UNIVERSE->getDisplayGUI() : false))) {
-    switchToThisView(OOViewID::kForward);
+    switchToThisView(oo::ViewID::kForward);
   }
   if ((checkKeyPress(n_key_view_aft)) || (virtualView.y > view_threshold) ||
       joyButtonState[BUTTON_VIEWAFT]) {
-    switchToThisView(OOViewID::kAft);
+    switchToThisView(oo::ViewID::kAft);
   }
   if ((checkKeyPress(n_key_view_port)) || (virtualView.x < -view_threshold) ||
       joyButtonState[BUTTON_VIEWPORT]) {
-    switchToThisView(OOViewID::kPort);
+    switchToThisView(oo::ViewID::kPort);
   }
   if ((checkKeyPress(n_key_view_starboard)) ||
       (virtualView.x > view_threshold) ||
       joyButtonState[BUTTON_VIEWSTARBOARD]) {
-    switchToThisView(OOViewID::kStarboard);
+    switchToThisView(oo::ViewID::kStarboard);
   }
 
   pollCustomViewControls();
@@ -4683,45 +4743,44 @@ void PlayerEntity::pollViewControls() {
   if ((checkKeyPress(n_key_scanner_zoom) &&
        ((gameView != nullptr ? gameView->getAllowingStringInput()
                              : StringInput{}) == StringInput::kNo)) ||
-      joyButtonState[BUTTON_SCANNERZOOM])  // look for the 'z' key
-  {
-    if (!scanner_zoom_rate) {
-      if (((hud != nullptr) ? hud->scannerZoom() : 0.0f) <
-          5.0)  // a nil HUD answered 0
-      {
+      joyButtonState[BUTTON_SCANNERZOOM]) {
+    // look for the 'z' key
+    if (!static_cast<bool>(scanner_zoom_rate)) {
+      if (((hud != nullptr) ? hud->scannerZoom() : 0.0f) < 5.0) {
+        // a nil HUD answered 0
         if ((((hud != nullptr) ? hud->scannerZoom() : 0.0f) > 1.0) ||
             (!zoom_pressed))
           scanner_zoom_rate = SCANNER_ZOOM_RATE_UP;
       } else {
-        if (!zoom_pressed)  // must release and re-press zoom to zoom back
-                            // down..
-          scanner_zoom_rate = SCANNER_ZOOM_RATE_DOWN;
+        // must release and re-press zoom to zoom back down..
+        if (!zoom_pressed) scanner_zoom_rate = SCANNER_ZOOM_RATE_DOWN;
       }
     }
     zoom_pressed = true;
-  } else
+  } else {
     zoom_pressed = false;
+  }
 
   // Unzoom scanner 'Z'
   if ((checkKeyPress(n_key_scanner_unzoom) &&
        ((gameView != nullptr ? gameView->getAllowingStringInput()
                              : StringInput{}) == StringInput::kNo)) ||
-      joyButtonState[BUTTON_SCANNERUNZOOM])  // look for the 'Z' key
-  {
-    if ((!scanner_zoom_rate) && (hud != nullptr && hud->scannerZoom() > 1.0))
+      joyButtonState[BUTTON_SCANNERUNZOOM]) {
+    // look for the 'Z' key
+    if ((!static_cast<bool>(scanner_zoom_rate)) &&
+        (hud != nullptr && hud->scannerZoom() > 1.0))
       scanner_zoom_rate = SCANNER_ZOOM_RATE_DOWN;
   }
 
-  if (EXPECT(getHud() != nullptr &&
-             getHud()->isCompassActive()))  // only switch compass modes if
-                                            // there is a compass
-  {
+  if (getHud() != nullptr && getHud()->isCompassActive()) [[likely]] {
+    // only switch compass modes if
+    // there is a compass
     // Compass mode '|'
     if (checkKeyPress(n_key_prev_compass_mode) ||
-        joyButtonState[BUTTON_COMPASSMODE_PREV])  // look for the '|' key
-    {
+        joyButtonState[BUTTON_COMPASSMODE_PREV]) {
+      // look for the '|' key
       if ((!prev_compass_mode_pressed) &&
-          (compassMode != OOCompassMode::kBasic))
+          (compassMode != oo::CompassMode::kBasic))
         setPrevCompassMode();
       prev_compass_mode_pressed = true;
     } else {
@@ -4729,10 +4788,10 @@ void PlayerEntity::pollViewControls() {
     }
     // Compass mode '\'
     if (checkKeyPress(n_key_next_compass_mode) ||
-        joyButtonState[BUTTON_COMPASSMODE])  // look for the '\' key
-    {
+        joyButtonState[BUTTON_COMPASSMODE]) {
+      // look for the '\' key
       if ((!next_compass_mode_pressed) &&
-          (compassMode != OOCompassMode::kBasic))
+          (compassMode != oo::CompassMode::kBasic))
         setNextCompassMode();
       next_compass_mode_pressed = true;
     } else {
@@ -4790,7 +4849,7 @@ void PlayerEntity::pollViewControls() {
 void PlayerEntity::pollFlightArrowKeyControls(double delta_t) {
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
-  OOJoystickManager* stickHandler = OOJoystickManager::sharedStickHandler();
+  oo::JoystickManager* stickHandler = oo::JoystickManager::sharedStickHandler();
   std::size_t numSticks = stickHandler->joystickCount();
   NSPoint virtualStick = NSZeroPoint;
   double reqYaw = 0.0;
@@ -4839,8 +4898,8 @@ void PlayerEntity::pollFlightArrowKeyControls(double delta_t) {
   double pitch_dampner = PITCH_DAMPING_FACTOR * delta_t;
   double yaw_dampner = YAW_DAMPING_FACTOR * delta_t;
   bool capsLockCustomView =
-      (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{}) ==
-          OOViewID::kCustom &&
+      (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{}) ==
+          oo::ViewID::kCustom &&
       (gameView != nullptr ? gameView->isCapsLockOn() : false);
 
   bool isCtrlDown = (gameView != nullptr ? gameView->isCtrlDown() : false);
@@ -4878,7 +4937,7 @@ void PlayerEntity::pollFlightArrowKeyControls(double delta_t) {
   }
   if (((mouse_control_on && !mouse_x_axis_map_to_yaw) || numSticks) &&
       !keyboardRollOverride && !capsLockCustomView) {
-    stick_roll = max_flight_roll * virtualStick.x;
+    stick_roll = static_cast<GLfloat>(max_flight_roll * virtualStick.x);
     if (flightRoll < stick_roll) {
       increase_flight_roll(delta_t * roll_delta);
       if (flightRoll > stick_roll) flightRoll = stick_roll;
@@ -4930,7 +4989,7 @@ void PlayerEntity::pollFlightArrowKeyControls(double delta_t) {
   }
   if ((mouse_control_on || (numSticks && !keyboardPitchOverride)) &&
       !capsLockCustomView) {
-    stick_pitch = max_flight_pitch * virtualStick.y;
+    stick_pitch = static_cast<GLfloat>(max_flight_pitch * virtualStick.y);
     if (flightPitch < stick_pitch) {
       increase_flight_pitch(delta_t * pitch_delta);
       if (flightPitch > stick_pitch) flightPitch = stick_pitch;
@@ -4982,7 +5041,7 @@ void PlayerEntity::pollFlightArrowKeyControls(double delta_t) {
       !keyboardYawOverride && !capsLockCustomView) {
     // I think yaw is handled backwards in the code,
     // which is why the negative sign is here.
-    stick_yaw = max_flight_yaw * (-reqYaw);
+    stick_yaw = static_cast<GLfloat>(max_flight_yaw * (-reqYaw));
     if (flightYaw < stick_yaw) {
       increase_flight_yaw(delta_t * yaw_delta);
       if (flightYaw > stick_yaw) flightYaw = stick_yaw;
@@ -5014,24 +5073,24 @@ void PlayerEntity::pollGuiScreenControls() {
 }
 
 void PlayerEntity::pollGuiScreenControlsWithFKeyAlias(bool fKeyAlias) {
-  if (!pollControls &&
-      fKeyAlias)  // Still OK to run, if we don't use number keys.
-    return;
+  // Still OK to run, if we don't use number keys.
+  if (!pollControls && fKeyAlias) return;
 
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
-  bool docked_okay = (status() == OOEntityStatus::kDocked);
+  bool docked_okay = (status() == oo::EntityStatus::kDocked);
 
   //  text displays
   if (checkKeyPress(n_key_gui_screen_status, !fKeyAlias)) {
     if (!switching_status_screens) {
       switching_status_screens = true;
-      if (gui_screen == OOGUIScreenID::kStatus) {
-        noteGUIWillChangeTo(OOGUIScreenID::kManifest);
+      if (gui_screen == oo::GUIScreenID::kStatus) {
+        noteGUIWillChangeTo(oo::GUIScreenID::kManifest);
         setGuiToManifestScreen();
-      } else
+      } else {
         setGuiToStatusScreen();
+      }
       checkScript();
     }
   } else {
@@ -5044,18 +5103,18 @@ void PlayerEntity::pollGuiScreenControlsWithFKeyAlias(bool fKeyAlias) {
     if (!switching_chart_screens) {
       switching_chart_screens = true;
       // handles http://aegidian.org/bb/viewtopic.php?p=233189#p233189
-      if (EXPECT_NOT(status() == OOEntityStatus::kWitchspaceCountdown &&
-                     gui_screen == OOGUIScreenID::kShortRangeChart)) {
+      if (status() == oo::EntityStatus::kWitchspaceCountdown &&
+          gui_screen == oo::GUIScreenID::kShortRangeChart) [[unlikely]] {
         // don't switch to LRC if countdown in progress
         switching_chart_screens = false;
-      } else if (gui_screen == OOGUIScreenID::kShortRangeChart ||
-                 (gui_screen == OOGUIScreenID::kSystemData &&
+      } else if (gui_screen == oo::GUIScreenID::kShortRangeChart ||
+                 (gui_screen == oo::GUIScreenID::kSystemData &&
                   showingLongRangeChart)) {
         if (target_chart_zoom != CHART_MAX_ZOOM) {
           saved_chart_zoom = target_chart_zoom;
         }
         target_chart_zoom = CHART_MAX_ZOOM;
-        noteGUIWillChangeTo(OOGUIScreenID::kLongRangeChart);
+        noteGUIWillChangeTo(oo::GUIScreenID::kLongRangeChart);
         setGuiToLongRangeChartScreen();
       } else {
         if (target_chart_zoom == CHART_MAX_ZOOM) {
@@ -5063,7 +5122,7 @@ void PlayerEntity::pollGuiScreenControlsWithFKeyAlias(bool fKeyAlias) {
         }
         // target_chart_centre = cursor_coordinates = [[UNIVERSE systemManager]
         // getCoordinatesForSystem:target_system_id inGalaxy:galaxy_number];
-        noteGUIWillChangeTo(OOGUIScreenID::kShortRangeChart);
+        noteGUIWillChangeTo(oo::GUIScreenID::kShortRangeChart);
         setGuiToShortRangeChartScreen();
       }
     }
@@ -5072,30 +5131,30 @@ void PlayerEntity::pollGuiScreenControlsWithFKeyAlias(bool fKeyAlias) {
   }
 
   if (checkKeyPress(n_key_gui_system_data, !fKeyAlias)) {
-    if (gui_screen != OOGUIScreenID::kSystemData) {
-      showingLongRangeChart = (gui_screen == OOGUIScreenID::kLongRangeChart);
-      noteGUIWillChangeTo(OOGUIScreenID::kSystemData);
+    if (gui_screen != oo::GUIScreenID::kSystemData) {
+      showingLongRangeChart = (gui_screen == oo::GUIScreenID::kLongRangeChart);
+      noteGUIWillChangeTo(oo::GUIScreenID::kSystemData);
       setGuiToSystemDataScreen();
     }
   }
 
   if (checkKeyPress(n_key_gui_market, !fKeyAlias)) {
-    if (gui_screen != OOGUIScreenID::kMarket) {
+    if (gui_screen != oo::GUIScreenID::kMarket) {
       if (gameView != nullptr) gameView->clearKeys();
       gui->setNoSelectedRow();
-      noteGUIWillChangeTo(OOGUIScreenID::kMarket);
+      noteGUIWillChangeTo(oo::GUIScreenID::kMarket);
       setGuiToMarketScreen();
     } else {
       if (gameView != nullptr) gameView->clearKeys();
       gui->setNoSelectedRow();
-      noteGUIWillChangeTo(OOGUIScreenID::kMarketInfo);
+      noteGUIWillChangeTo(oo::GUIScreenID::kMarketInfo);
       setGuiToMarketInfoScreen();
     }
   }
 
   if (docked_okay) {
     if ((checkKeyPress(n_key_gui_screen_options, !fKeyAlias)) &&
-        (gui_screen != OOGUIScreenID::kOptions)) {
+        (gui_screen != oo::GUIScreenID::kOptions)) {
       if (gameView != nullptr) gameView->clearKeys();
       setGuiToLoadSaveScreen();
     }
@@ -5103,20 +5162,20 @@ void PlayerEntity::pollGuiScreenControlsWithFKeyAlias(bool fKeyAlias) {
     if (checkKeyPress(n_key_gui_screen_equipship, !fKeyAlias)) {
       if (!switching_equipship_screens) {
         if (dockedStation() == nullptr) setDockedAtMainStation();
-        OOGUIScreenID oldScreen = gui_screen;
+        oo::GUIScreenID oldScreen = gui_screen;
 
-        if ((gui_screen == OOGUIScreenID::kEquipShip) &&
+        if ((gui_screen == oo::GUIScreenID::kEquipShip) &&
             (dockedStation() != nullptr ? dockedStation()->hasShipyard()
                                         : false)) {
           if (gameView != nullptr) gameView->clearKeys();
-          noteGUIWillChangeTo(OOGUIScreenID::kShipyard);
+          noteGUIWillChangeTo(oo::GUIScreenID::kShipyard);
           gui->setNoSelectedRow();
           setGuiToShipyardScreen(0);
           gui->setSelectedRow(GUI_ROW_SHIPYARD_START);
           showShipyardInfoForSelection();
         } else {
           if (gameView != nullptr) gameView->clearKeys();
-          noteGUIWillChangeTo(OOGUIScreenID::kEquipShip);
+          noteGUIWillChangeTo(oo::GUIScreenID::kEquipShip);
           gui->setNoSelectedRow();
           setGuiToEquipShipScreen(0);
           gui->setSelectedRow(GUI_ROW_EQUIPMENT_START);
@@ -5145,16 +5204,16 @@ void PlayerEntity::pollGuiScreenControlsWithFKeyAlias(bool fKeyAlias) {
 void PlayerEntity::pollGameOverControls(double /*delta_t*/) {
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
-  if ((gameView != nullptr ? gameView->isDown(32)
-                           : false))  // look for the spacebar
-  {
+  if ((gameView != nullptr ? gameView->isDown(32) : false)) {
+    // look for the spacebar
     if (!spacePressed) {
       if (UNIVERSE != nullptr) UNIVERSE->displayMessage("", 1.0);
       shot_time = INITIAL_SHOT_TIME;  // forces immediate restart
     }
     spacePressed = true;
-  } else
+  } else {
     spacePressed = false;
+  }
 }
 
 static bool toggling_music;
@@ -5163,15 +5222,15 @@ static bool autopilot_pause;
 
 void PlayerEntity::pollAutopilotControls(double delta_t) {
   // don't do anything if we're configuring the keyboard
-  if (gui_screen == OOGUIScreenID::kKeyboardEntry ||
-      gui_screen == OOGUIScreenID::kKeyboardConfig ||
-      gui_screen == OOGUIScreenID::kKeyboardLayout ||
-      gui_screen == OOGUIScreenID::kKeyboard ||
-      gui_screen == OOGUIScreenID::kKeyboardConfirmClear)
+  if (gui_screen == oo::GUIScreenID::kKeyboardEntry ||
+      gui_screen == oo::GUIScreenID::kKeyboardConfig ||
+      gui_screen == oo::GUIScreenID::kKeyboardLayout ||
+      gui_screen == oo::GUIScreenID::kKeyboard ||
+      gui_screen == oo::GUIScreenID::kKeyboardConfirmClear)
     return;
 
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   // controls polled while the autopilot is active
   if (!(UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr
@@ -5187,9 +5246,8 @@ void PlayerEntity::pollAutopilotControls(double delta_t) {
       pollGuiArrowKeyControls(delta_t);
 
     if (checkKeyPress(n_key_autopilot) || joyButtonState[BUTTON_DOCKCPU] ||
-        checkKeyPress(n_key_autodock) ||
-        joyButtonState[BUTTON_DOCKCPUFAST])  // look for the 'c' and 'C' key
-    {
+        checkKeyPress(n_key_autodock) || joyButtonState[BUTTON_DOCKCPUFAST]) {
+      // look for the 'c' and 'C' key
       if (hasDockingComputer() && !autopilot_key_pressed &&
           !fast_autopilot_key_pressed) {
         disengageAutopilot();
@@ -5206,10 +5264,10 @@ void PlayerEntity::pollAutopilotControls(double delta_t) {
     }
 
     if ((checkKeyPress(n_key_docking_music) ||
-         joyButtonState[BUTTON_DOCKINGMUSIC]))  // look for the 's' key
-    {
+         joyButtonState[BUTTON_DOCKINGMUSIC])) {
+      // look for the 's' key
       if (!toggling_music) {
-        OOMusicController::sharedController()->toggleDockingMusic();
+        oo::MusicController::sharedController()->toggleDockingMusic();
       }
       toggling_music = true;
     } else {
@@ -5217,16 +5275,16 @@ void PlayerEntity::pollAutopilotControls(double delta_t) {
     }
     // look for the pause game, 'p' key
     if ((checkKeyPress(n_key_pausebutton) || joyButtonState[BUTTON_PAUSE]) &&
-        gui_screen != OOGUIScreenID::kShortRangeChart &&
-        gui_screen != OOGUIScreenID::kMission &&
-        gui_screen != OOGUIScreenID::kKeyboardEntry) {
+        gui_screen != oo::GUIScreenID::kShortRangeChart &&
+        gui_screen != oo::GUIScreenID::kMission &&
+        gui_screen != oo::GUIScreenID::kKeyboardEntry) {
       if (!autopilot_pause) {
-        playing_music = OOMusicController::sharedController()->isPlaying();
+        playing_music = oo::MusicController::sharedController()->isPlaying();
         if (playing_music)
-          OOMusicController::sharedController()->toggleDockingMusic();
+          oo::MusicController::sharedController()->toggleDockingMusic();
         // normal flight controls can handle the rest.
-        pause_pressed = false;  // pause button flag must be NO for
-                                // pollflightControls to react!
+        // pause button flag must be NO for pollflightControls to react!
+        pause_pressed = false;
         pollFlightControls(delta_t);
       }
       autopilot_pause = true;
@@ -5238,7 +5296,7 @@ void PlayerEntity::pollAutopilotControls(double delta_t) {
     if (checkKeyPress(n_key_pausebutton) || joyButtonState[BUTTON_PAUSE]) {
       if (!autopilot_pause) {
         if (playing_music)
-          OOMusicController::sharedController()->toggleDockingMusic();
+          oo::MusicController::sharedController()->toggleDockingMusic();
       }
       autopilot_pause = true;
     } else {
@@ -5255,19 +5313,19 @@ void PlayerEntity::pollDockedControls(double delta_t) {
   ::GameController* gameController =
       (UNIVERSE != nullptr ? UNIVERSE->gameController() : nullptr);
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
   const char* exceptionContext = "setup";
 
   try {
     // Pause game, 'p' key
     exceptionContext = "pause key";
     if ((checkKeyPress(n_key_pausebutton) || joyButtonState[BUTTON_PAUSE]) &&
-        (gui_screen != OOGUIScreenID::kLongRangeChart &&
-         gui_screen != OOGUIScreenID::kReport &&
-         gui_screen != OOGUIScreenID::kSave &&
-         gui_screen != OOGUIScreenID::kKeyboardEntry)) {
+        (gui_screen != oo::GUIScreenID::kLongRangeChart &&
+         gui_screen != oo::GUIScreenID::kReport &&
+         gui_screen != oo::GUIScreenID::kSave &&
+         gui_screen != oo::GUIScreenID::kKeyboardEntry)) {
       bool isMissionScreenWithTextEntry =
-          gui_screen == OOGUIScreenID::kMission && _missionTextEntry;
+          gui_screen == oo::GUIScreenID::kMission && _missionTextEntry;
       if (!pause_pressed) {
         if ((gameController != nullptr ? gameController->isGamePaused()
                                        : false)) {
@@ -5301,9 +5359,9 @@ void PlayerEntity::pollDockedControls(double delta_t) {
     if (pollControls) {
       exceptionContext = "undock";
       if (checkKeyPress(n_key_launch_ship)) {
-        if (EXPECT((gui_screen != OOGUIScreenID::kMission ||
-                    _missionAllowInterrupt) &&
-                   gui_screen != OOGUIScreenID::kKeyboardEntry)) {
+        if ((gui_screen != oo::GUIScreenID::kMission ||
+             _missionAllowInterrupt) &&
+            gui_screen != oo::GUIScreenID::kKeyboardEntry) [[likely]] {
           handleUndockControl();
         }
       }
@@ -5312,11 +5370,11 @@ void PlayerEntity::pollDockedControls(double delta_t) {
     //  text displays
     // mission screens
     exceptionContext = "GUI keys";
-    if (gui_screen == OOGUIScreenID::kMission ||
-        gui_screen == OOGUIScreenID::kKeyboardEntry) {
+    if (gui_screen == oo::GUIScreenID::kMission ||
+        gui_screen == oo::GUIScreenID::kKeyboardEntry) {
       pollDemoControls(delta_t);  // don't switch away from mission screens
     } else {
-      if (gui_screen != OOGUIScreenID::kReport)
+      if (gui_screen != oo::GUIScreenID::kReport)
         pollGuiScreenControls();  // don't switch away from report screens
     }
 
@@ -5324,7 +5382,7 @@ void PlayerEntity::pollDockedControls(double delta_t) {
   } catch (...) {
     const auto exception = oo::CurrentOOException();
     if (!exception) throw;  // not an OOException: it goes on up, as before
-    OO_LOG(kOOLogException,
+    OO_LOG(oo::kLogException,
            "***** Exception in pollDockedControls [{}]: {} : {}",
            exceptionContext, exception->name(), exception->reason());
   }
@@ -5357,12 +5415,12 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   std::size_t end_row = 21;
-  ::OOOXZManager* oxzmanager = ::OOOXZManager::sharedManager();
+  ::oo::OXZManager* oxzmanager = ::oo::OXZManager::sharedManager();
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   switch (gui_screen) {
-    case OOGUIScreenID::kIntro1:
+    case oo::GUIScreenID::kIntro1:
       handleGUIUpDownArrowKeys();
 
       int row_zero;
@@ -5429,14 +5487,14 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
                                : false)) {
         if (gameView != nullptr) gameView->clearMouse();
       }
-      OOJoystickManager::sharedStickHandler()->clearStickStates();
+      oo::JoystickManager::sharedStickHandler()->clearStickStates();
       break;
 
-    case OOGUIScreenID::kGameOptions:
+    case oo::GUIScreenID::kGameOptions:
       handleGameOptionsScreenKeys();
       break;
 
-    case OOGUIScreenID::kKeyboard:
+    case oo::GUIScreenID::kKeyboard:
       // if ([gameView isDown:' '])	//  '<space>'
       //{
       //	[self setGuiToIntroFirstGo:YES];
@@ -5444,45 +5502,44 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
       handleKeyMapperScreenKeys();
       break;
 
-    case OOGUIScreenID::kKeyboardConfirmClear:
+    case oo::GUIScreenID::kKeyboardConfirmClear:
       handleKeyMapperConfirmClearKeys(gui, gameView);
       break;
 
-    case OOGUIScreenID::kKeyboardConfig:
+    case oo::GUIScreenID::kKeyboardConfig:
       handleKeyConfigKeys(gui, gameView);
       break;
 
-    case OOGUIScreenID::kKeyboardEntry:
+    case oo::GUIScreenID::kKeyboardEntry:
       handleKeyConfigEntryKeys(gui, gameView);
       break;
 
-    case OOGUIScreenID::kKeyboardLayout:
+    case oo::GUIScreenID::kKeyboardLayout:
       handleKeyboardLayoutKeys();
       break;
 
-    case OOGUIScreenID::kStickMapper:
+    case oo::GUIScreenID::kStickMapper:
       handleStickMapperScreenKeys();
       break;
 
-    case OOGUIScreenID::kStickProfile:
+    case oo::GUIScreenID::kStickProfile:
       stickProfileInputHandler(gui, gameView);
       break;
 
-    case OOGUIScreenID::kShipLibrary:
-      if ((gameView != nullptr ? gameView->isDown(' ') : false))  //  '<space>'
-      {
+    case oo::GUIScreenID::kShipLibrary:
+      if ((gameView != nullptr ? gameView->isDown(' ') : false)) {
+        //  '<space>'
         // viewed from start screen, return to it
         setGuiToIntroFirstGo(true);
       }
-      if (checkKeyPress(n_key_gui_arrow_up) ||
-          joyButtonState[BUTTON_GUIUP])  //  '<--'
-      {
+      if (checkKeyPress(n_key_gui_arrow_up) || joyButtonState[BUTTON_GUIUP]) {
+        //  '<--'
         if (!upDownKeyPressed)
           if (UNIVERSE != nullptr) UNIVERSE->selectIntro2Previous();
       }
       if (checkKeyPress(n_key_gui_arrow_down) ||
-          joyButtonState[BUTTON_GUIDOWN])  //  '-->'
-      {
+          joyButtonState[BUTTON_GUIDOWN]) {
+        //  '-->'
         if (!upDownKeyPressed)
           if (UNIVERSE != nullptr) UNIVERSE->selectIntro2Next();
       }
@@ -5492,14 +5549,14 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
                            joyButtonState[BUTTON_GUIDOWN]));
 
       if (checkKeyPress(n_key_gui_arrow_left) ||
-          joyButtonState[BUTTON_GUILEFT])  //  '<--'
-      {
+          joyButtonState[BUTTON_GUILEFT]) {
+        //  '<--'
         if (!leftRightKeyPressed)
           if (UNIVERSE != nullptr) UNIVERSE->selectIntro2PreviousCategory();
       }
       if (checkKeyPress(n_key_gui_arrow_right) ||
-          joyButtonState[BUTTON_GUIRIGHT])  //  '-->'
-      {
+          joyButtonState[BUTTON_GUIRIGHT]) {
+        //  '-->'
         if (!leftRightKeyPressed)
           if (UNIVERSE != nullptr) UNIVERSE->selectIntro2NextCategory();
       }
@@ -5510,7 +5567,7 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
 
       break;
 
-    case OOGUIScreenID::kNewGame:
+    case oo::GUIScreenID::kNewGame:
       if (handleGUIUpDownArrowKeys()) {
         showScenarioDetails();
       }
@@ -5526,7 +5583,6 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
               startScenario();
             }
           }
-
         } else if (checkKeyPress(n_key_gui_page_down) ||
                    joyButtonState[BUTTON_GUIPAGEDOWN]) {
           // find the Next >>> line, select it and press it
@@ -5550,8 +5606,8 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
         if (checkKeyPress(n_key_gui_select) ||
             (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                  : false) ||
-            joyButtonState[BUTTON_GUISELECT])  // enter
-        {
+            joyButtonState[BUTTON_GUISELECT]) {
+          // enter
           if (!startScenario()) {
             if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
             setGuiToIntroFirstGo(true);
@@ -5567,10 +5623,10 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
       }
       break;
 
-    case OOGUIScreenID::kOXZManager:
+    case oo::GUIScreenID::kOXZManager:
       // release locks on music on this screen
-      OOMusicController::sharedController()->stopThemeMusic();
-      if (EXPECT(!oxzmanager->isRestarting())) {
+      oo::MusicController::sharedController()->stopThemeMusic();
+      if (!oxzmanager->isRestarting()) [[likely]] {
         if (oxzmanager->isAcceptingGUIInput()) {
           if (oxzmanager->isAcceptingTextInput()) {
             if (gameView != nullptr)
@@ -5614,8 +5670,8 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
             if (checkKeyPress(n_key_gui_select) ||
                 (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                      : false) ||
-                joyButtonState[BUTTON_GUISELECT])  // enter
-            {
+                joyButtonState[BUTTON_GUISELECT]) {
+              // enter
               if (oxzmanager->isAcceptingTextInput()) {
                 oxzmanager->processTextInput(
                     (gameView != nullptr ? gameView->getTypedString()
@@ -5657,7 +5713,7 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
       }
       break;
 
-    case OOGUIScreenID::kMission:
+    case oo::GUIScreenID::kMission:
       if (getHud() != nullptr && getHud()->getAllowBigGui()) {
         end_row = 27;
       }
@@ -5666,13 +5722,13 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
         if (checkKeyPress(n_key_gui_select) ||
             (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                  : false) ||
-            joyButtonState[BUTTON_GUISELECT])  //  '<enter/return>' or double
-                                               //  click
-        {
+            joyButtonState[BUTTON_GUISELECT]) {
+          //  '<enter/return>' or double
+          //  click
           setMissionChoice((gameView != nullptr ? gameView->getTypedString()
                                                 : std::optional<std::string>()),
                            std::string("enter"));
-          OOMusicController::sharedController()->stopMissionMusic();
+          oo::MusicController::sharedController()->stopMissionMusic();
           playDismissedMissionScreen();
 
           handleMissionCallback();
@@ -5685,11 +5741,12 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
           selectPressed = false;
           pollMissionInterruptControls();
         }
-      } else if (gui->keyForRow(end_row) == "spacebar") {
-        if ((gameView != nullptr ? gameView->isDown(32) : false))  //  '<space>'
-        {
+      } else if (gui->keyForRow(static_cast<oo::GUIRow>(end_row)) ==
+                 "spacebar") {
+        if ((gameView != nullptr ? gameView->isDown(32) : false)) {
+          //  '<space>'
           if (!spacePressed) {
-            OOMusicController::sharedController()->stopMissionMusic();
+            oo::MusicController::sharedController()->stopMissionMusic();
             handleMissionCallback();
           }
           spacePressed = true;
@@ -5701,25 +5758,24 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
         handleGUIUpDownArrowKeys();
         std::string extraKey;  // "": none
         {
-          for (const auto& [key, keydef] :
-               extraMissionKeys)  // ORDER-SENSITIVE: byte order of the keys
-                                  // (was -allKeys hash order)
-          {
+          for (const auto& [key, keydef] : extraMissionKeys) {
+            // ORDER-SENSITIVE: byte order of the keys
+            // (was -allKeys hash order)
             if (checkKeyPress(keydef)) {
               if (!extra_key_pressed) {
                 extraKey = key;
               }
               extra_key_pressed = true;
-            } else
+            } else {
               extra_key_pressed = false;
+            }
           }
         }
         if (checkKeyPress(n_key_gui_select) ||
             (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                  : false) ||
-            joyButtonState[BUTTON_GUISELECT] ||
-            !extraKey.empty())  //  '<enter/return>' or double click
-        {
+            joyButtonState[BUTTON_GUISELECT] || !extraKey.empty()) {
+          //  '<enter/return>' or double click
           if ((gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                    : false)) {
             selectPressed = false;
@@ -5728,7 +5784,7 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
           if (!selectPressed) {
             if (extraKey.empty()) extraKey = "enter";
             setMissionChoice(gui->selectedRowKey(), extraKey);
-            OOMusicController::sharedController()->stopMissionMusic();
+            oo::MusicController::sharedController()->stopMissionMusic();
             playDismissedMissionScreen();
 
             handleMissionCallback();
@@ -5744,7 +5800,7 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
       break;
 
       // DJS: Farm off load/save screen options to LoadSave.m
-    case OOGUIScreenID::kLoad: {
+    case oo::GUIScreenID::kLoad: {
       const std::optional<std::string> commanderFile = commanderSelector();
       if (commanderFile) {
         // also release the demo ship here (see showShipyardModel and
@@ -5763,13 +5819,13 @@ void PlayerEntity::pollDemoControls(double /*delta_t*/) {
 
 void PlayerEntity::pollMissionInterruptControls() {
   if (_missionAllowInterrupt) {
-    if (gui_screen == OOGUIScreenID::kMission && _missionTextEntry) {
+    if (gui_screen == oo::GUIScreenID::kMission && _missionTextEntry) {
       pollGuiScreenControlsWithFKeyAlias(false);
     } else {
       pollGuiScreenControls();
     }
-    if (gui_screen != OOGUIScreenID::kMission) {
-      if (gui_screen != OOGUIScreenID::kSystemData) {
+    if (gui_screen != oo::GUIScreenID::kMission) {
+      if (gui_screen != oo::GUIScreenID::kSystemData) {
         if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
       }
       endMissionScreenAndNoteOpportunity();
@@ -5781,31 +5837,32 @@ void PlayerEntity::handleMissionCallback() {
   if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
   UNIVERSE->getGui()->clearBackground();
 
-  setGuiToMissionEndScreen();  // need this to find out if we call a new mission
-                               // screen inside callback.
+  // need this to find out if we call a new mission screen inside callback.
+  setGuiToMissionEndScreen();
 
-  if (status() != OOEntityStatus::kDocked) switchToThisView(OOViewID::kForward);
+  if (status() != oo::EntityStatus::kDocked)
+    switchToThisView(oo::ViewID::kForward);
 
   if (_missionWithCallback) {
     doMissionCallback();
   }
 
-  if (status() != OOEntityStatus::kDocked)  // did we launch inside callback? /
-                                            // are we in flight?
-  {
+  if (status() != oo::EntityStatus::kDocked) {
+    // did we launch inside callback? /
+    // are we in flight?
     // TODO: This is no longer doing anything because of an 'isDocked' check
     // inside the function. ***** Probably remove it for 1.76
-    doWorldEventUntilMissionScreen(
-        OOJSID("missionScreenEnded"));  // no opportunity events.
+    // no opportunity events.
+    doWorldEventUntilMissionScreen(OOJSID("missionScreenEnded"));
   } else {
-    if (gui_screen != OOGUIScreenID::kMission)  // did we call a new mission
-                                                // screen inside callback?
-    {
+    if (gui_screen != oo::GUIScreenID::kMission) {
+      // did we call a new mission
+      // screen inside callback?
       // note that this might not be the same end screen as last time...
-      setGuiToMissionEndScreen();  // if not, update status screen with callback
-                                   // changes, if any.
-      endMissionScreenAndNoteOpportunity();  // missionScreenEnded, plus
-                                             // opportunity events.
+      // if not, update status screen with callback changes, if any.
+      setGuiToMissionEndScreen();
+      // missionScreenEnded, plus opportunity events.
+      endMissionScreenAndNoteOpportunity();
     }
   }
 }
@@ -5814,24 +5871,24 @@ void PlayerEntity::setGuiToMissionEndScreen() {
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
   if (gameView != nullptr) gameView->clearKeys();
-  if (status() != OOEntityStatus::kDocked) {
+  if (status() != oo::EntityStatus::kDocked) {
     // this setting is only applied when not docked
     setGuiToStatusScreen();
     return;
   }
   switch (_missionExitScreen) {
-    case OOGUIScreenID::kManifest:
-      noteGUIWillChangeTo(OOGUIScreenID::kManifest);
+    case oo::GUIScreenID::kManifest:
+      noteGUIWillChangeTo(oo::GUIScreenID::kManifest);
       setGuiToManifestScreen();
       break;
-    case OOGUIScreenID::kEquipShip:
-      noteGUIWillChangeTo(OOGUIScreenID::kEquipShip);
+    case oo::GUIScreenID::kEquipShip:
+      noteGUIWillChangeTo(oo::GUIScreenID::kEquipShip);
       setGuiToEquipShipScreen(0);
       break;
-    case OOGUIScreenID::kShipyard:
+    case oo::GUIScreenID::kShipyard:
       if ((dockedStation() != nullptr ? dockedStation()->hasShipyard()
                                       : false)) {
-        noteGUIWillChangeTo(OOGUIScreenID::kShipyard);
+        noteGUIWillChangeTo(oo::GUIScreenID::kShipyard);
         setGuiToShipyardScreen(0);
         UNIVERSE->getGui()->setSelectedRow(GUI_ROW_SHIPYARD_START);
         showShipyardInfoForSelection();
@@ -5840,47 +5897,47 @@ void PlayerEntity::setGuiToMissionEndScreen() {
         setGuiToStatusScreen();
       }
       break;
-    case OOGUIScreenID::kLongRangeChart:
+    case oo::GUIScreenID::kLongRangeChart:
       setGuiToLongRangeChartScreen();
       break;
-    case OOGUIScreenID::kShortRangeChart:
+    case oo::GUIScreenID::kShortRangeChart:
       setGuiToShortRangeChartScreen();
       break;
-    case OOGUIScreenID::kSystemData:
-      noteGUIWillChangeTo(OOGUIScreenID::kSystemData);
+    case oo::GUIScreenID::kSystemData:
+      noteGUIWillChangeTo(oo::GUIScreenID::kSystemData);
       setGuiToSystemDataScreen();
       break;
-    case OOGUIScreenID::kMarket:
-      noteGUIWillChangeTo(OOGUIScreenID::kMarket);
+    case oo::GUIScreenID::kMarket:
+      noteGUIWillChangeTo(oo::GUIScreenID::kMarket);
       setGuiToMarketScreen();
       break;
-    case OOGUIScreenID::kMarketInfo:
-      noteGUIWillChangeTo(OOGUIScreenID::kMarketInfo);
+    case oo::GUIScreenID::kMarketInfo:
+      noteGUIWillChangeTo(oo::GUIScreenID::kMarketInfo);
       setGuiToMarketInfoScreen();
       break;
-    case OOGUIScreenID::kInterfaces:
+    case oo::GUIScreenID::kInterfaces:
       setGuiToInterfacesScreen(0);
       break;
-    case OOGUIScreenID::kStatus:
+    case oo::GUIScreenID::kStatus:
     default:  // invalid screen specifications
       setGuiToStatusScreen();
   }
 }
 
-void PlayerEntity::switchToThisView(OOViewID viewDirection) {
+void PlayerEntity::switchToThisView(oo::ViewID viewDirection) {
   switchToThisView(viewDirection, true);
 }
 
-void PlayerEntity::switchToThisView(OOViewID viewDirection,
+void PlayerEntity::switchToThisView(oo::ViewID viewDirection,
                                     bool processWeaponFacing) {
   switchToThisView(
       viewDirection,
-      (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : OOViewID{}),
+      (UNIVERSE != nullptr ? UNIVERSE->getViewDirection() : oo::ViewID{}),
       processWeaponFacing, false);
 }
 
-void PlayerEntity::switchToThisView(OOViewID viewDirection,
-                                    OOViewID oldViewDirection,
+void PlayerEntity::switchToThisView(oo::ViewID viewDirection,
+                                    oo::ViewID oldViewDirection,
                                     bool processWeaponFacing, bool justNotify) {
   if (!justNotify) {
     if ((UNIVERSE != nullptr ? UNIVERSE->getDisplayGUI() : false))
@@ -5888,40 +5945,40 @@ void PlayerEntity::switchToThisView(OOViewID viewDirection,
     if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(viewDirection);
   }
   if (processWeaponFacing) {
-    OOWeaponFacing facing = OOWeaponFacing::kNone;
+    oo::WeaponFacing facing = oo::WeaponFacing::kNone;
     switch (viewDirection) {
-      case OOViewID::kForward:
-        facing = OOWeaponFacing::kForward;
+      case oo::ViewID::kForward:
+        facing = oo::WeaponFacing::kForward;
         break;
 
-      case OOViewID::kAft:
-        facing = OOWeaponFacing::kAft;
+      case oo::ViewID::kAft:
+        facing = oo::WeaponFacing::kAft;
         break;
 
-      case OOViewID::kPort:
-        facing = OOWeaponFacing::kPort;
+      case oo::ViewID::kPort:
+        facing = oo::WeaponFacing::kPort;
         break;
 
-      case OOViewID::kStarboard:
-        facing = OOWeaponFacing::kStarboard;
+      case oo::ViewID::kStarboard:
+        facing = oo::WeaponFacing::kStarboard;
         break;
 
       default:
         break;
     }
 
-    if (facing != OOWeaponFacing::kNone) {
+    if (facing != oo::WeaponFacing::kNone) {
       currentWeaponFacing = facing;
       currentWeaponStats();
     } else {
-      OO_LOG_ERR(kOOLogParameterError,
+      OO_LOG_ERR(oo::kLogParameterError,
                  "{} called with processWeaponFacing=YES for non-main view {}.",
                  std::string_view(__FUNCTION__),
                  static_cast<unsigned>(viewDirection));
     }
   }
   if ((oldViewDirection != viewDirection ||
-       viewDirection == OOViewID::kCustom) &&
+       viewDirection == oo::ViewID::kCustom) &&
       !(UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr
             ? UNIVERSE->gameController()->isGamePaused()
             : false)) {
@@ -5935,22 +5992,26 @@ void PlayerEntity::switchToThisView(OOViewID viewDirection,
 
 // Called on c or Shift-C
 void PlayerEntity::handleAutopilotOn(bool fastDocking) {
-  // both declared before the first goto (C++ does not jump over their
-  // initialisation)
   std::optional<std::string> message;
   std::string stationName;
+  // Shows the message, if any, on every return.
+  auto showMessage = [&] {
+    if (message.has_value()) {
+      if (UNIVERSE != nullptr) UNIVERSE->addMessage(message, 4.5);
+    }
+  };
 
   // Check alert condition - on red alert, abort
   // -- but only for fast docking
-  if (fastDocking && (getAlertCondition() == OOAlertCondition::kRed)) {
+  if (fastDocking && (getAlertCondition() == oo::AlertCondition::kRed)) {
     playAutopilotCannotDockWithTarget();
     message = OOExpandKey("autopilot-red-alert");
-    goto abort;
+    return showMessage();
   }
 
   Entity* target;
-  target =
-      primaryTarget();  // If target isn't dockable, check for nearby stations
+  // If target isn't dockable, check for nearby stations
+  target = primaryTarget();
   if (!(target != nullptr && target->getIsStation())) {
     ::Universe* uni = UNIVERSE;
     Entity** entities = uni->sortedEntities;  // grab the public sorted list
@@ -5978,7 +6039,7 @@ void PlayerEntity::handleAutopilotOn(bool fastDocking) {
         playAutopilotCannotDockWithTarget();
         message = OOExpandKey("autopilot-multiple-targets");
       }
-      goto abort;
+      return showMessage();
     }
   }
 
@@ -5999,22 +6060,20 @@ void PlayerEntity::handleAutopilotOn(bool fastDocking) {
     message =
         ExpandKeyWithArguments("autopilot-station-does-not-allow-autodocking",
                                {{"stationName", oo::PList(stationName)}});
-  }
-  // Deny if station is hostile or player is a fugitive trying to dock at the
-  // main station.
-  else if ((legalStatusValue > 50 &&
-            ts == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr)) ||
-           (ts != nullptr ? ts->isHostileTo(this) : false)) {
+  } else if ((legalStatusValue > 50 &&
+              ts == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr)) ||
+             (ts != nullptr ? ts->isHostileTo(this) : false)) {
+    // Deny if station is hostile or player is a fugitive trying to dock at the
+    // main station.
     playAutopilotCannotDockWithTarget();
     message = ExpandKeyWithArguments(
         (ts == (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr))
             ? "autopilot-denied"
             : "autopilot-target-docking-instructions-denied",
         {{"stationName", oo::PList(stationName)}});
-  }
-  // If we're fast-docking, perform the docking logic
-  else if (fastDocking &&
-           (ts != nullptr ? ts->getAllowsFastDocking() : false)) {
+  } else if (fastDocking &&
+             (ts != nullptr ? ts->getAllowsFastDocking() : false)) {
+    // If we're fast-docking, perform the docking logic
     // check whether there are docks that do not accept docking - even one such
     // dock will result in rejection
     for (const auto& sub : (ts != nullptr ? ts->dockSubEntities()
@@ -6028,7 +6087,7 @@ void PlayerEntity::handleAutopilotOn(bool fastDocking) {
                 ? "autopilot-denied"
                 : "autopilot-target-docking-instructions-denied",
             {{"stationName", oo::PList(stationName)}});
-        goto abort;
+        return showMessage();
       }
     }
 
@@ -6038,24 +6097,24 @@ void PlayerEntity::handleAutopilotOn(bool fastDocking) {
       int fine_chance = ranrot_rand() & 0x03ff;  //	0..1023
       int government = 1 + (UNIVERSE != nullptr ? UNIVERSE->currentSystemData()
                                                 : oo::PList())
-                               .get<int>(std::string(KEY_GOVERNMENT));  // 1..8
+                               .get<int>(KEY_GOVERNMENT);  // 1..8
       if ((UNIVERSE != nullptr ? UNIVERSE->inInterstellarSpace() : false))
-        government =
-            2;  // equivalent to Feudal. I'm assuming any station in
-                // interstellar space is military. -- Ahruman 2008-05-29
+        // equivalent to Feudal. I'm assuming any station in interstellar space
+        // is military. -- Ahruman 2008-05-29
+        government = 2;
       fine_chance /= government;
       if (fine_chance < legalStatusValue) {
         markForFines();
       }
     }
 
-    setDockingClearanceStatus(OODockingClearanceStatus::kGranted);
+    setDockingClearanceStatus(oo::DockingClearanceStatus::kGranted);
 
     if (UNIVERSE != nullptr) UNIVERSE->forceWitchspaceEntries();
     ship_clock_adjust += 1200.0;  // 20 minutes penalty to enter dock
     ident_engaged = false;
     safeAllMissiles();
-    if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(OOViewID::kForward);
+    if (UNIVERSE != nullptr) UNIVERSE->setViewDirection(oo::ViewID::kForward);
     enterDock(ts);
   } else {
     // Standard docking - engage autopilot
@@ -6063,12 +6122,7 @@ void PlayerEntity::handleAutopilotOn(bool fastDocking) {
     message = OOExpandKey("autopilot-on");
   }
 
-abort:
-  // Clean-up code
-  if (message.has_value()) {
-    if (UNIVERSE != nullptr) UNIVERSE->addMessage(message, 4.5);
-  }
-  return;
+  showMessage();
 }
 
 void PlayerEntity::handleButtonIdent() {
@@ -6093,17 +6147,17 @@ void PlayerEntity::handleButtonTargetMissile() {
   }
 
   // Clear current target if we're already in Missile Targeting mode
-  if (missile_status != OOMissileStatus::kSafe) {
+  if (missile_status != oo::MissileStatus::kSafe) {
     noteLostTarget();
   }
 
   // Arm missile and check for missile lock
-  missile_status = OOMissileStatus::kArmed;
+  missile_status = oo::MissileStatus::kArmed;
   if ((oo::ToShip(missile_entity[activeMissile].get()) != nullptr
            ? oo::ToShip(missile_entity[activeMissile].get())->getIsMissile()
            : false)) {
     if (oo::EntityIsShip(primaryTarget())) {
-      missile_status = OOMissileStatus::kTargetLocked;
+      missile_status = oo::MissileStatus::kTargetLocked;
       if (oo::ToShip(missile_entity[activeMissile].get()) != nullptr)
         oo::ToShip(missile_entity[activeMissile].get())
             ->addTarget(primaryTarget());

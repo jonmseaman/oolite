@@ -19,6 +19,7 @@ Checks: >
   modernize-use-using,
   modernize-redundant-void-arg,
   readability-redundant-void-arg,
+  readability-redundant-inline-specifier,
   readability-make-member-function-const,
   cppcoreguidelines-no-malloc,
   cppcoreguidelines-use-enum-class,
@@ -26,6 +27,12 @@ Checks: >
   google-readability-casting,
   misc-include-cleaner
 WarningsAsErrors: >
+  modernize-use-nullptr,
+  modernize-redundant-void-arg,
+  modernize-use-override,
+  readability-redundant-void-arg,
+  modernize-use-using,
+  readability-redundant-inline-specifier,
   bugprone-*,
   performance-*,
   cppcoreguidelines-no-malloc,
@@ -35,7 +42,6 @@ WarningsAsErrors: >
   misc-include-cleaner,
   -bugprone-assignment-in-if-condition,
   -bugprone-branch-clone,
-  -bugprone-command-processor,
   -bugprone-derived-method-shadowing-base-method,
   -bugprone-easily-swappable-parameters,
   -bugprone-exception-escape,
@@ -52,27 +58,24 @@ WarningsAsErrors: >
   -bugprone-reserved-identifier,
   -bugprone-signed-bitwise,
   -bugprone-signed-char-misuse,
-  -bugprone-std-exception-baseclass,
   -bugprone-switch-missing-default-case,
   -bugprone-throwing-static-initialization,
   -bugprone-unchecked-optional-access,
   -bugprone-unchecked-string-to-number-conversion,
   -bugprone-unhandled-code-paths,
-  -bugprone-unhandled-self-assignment,
   -bugprone-unsafe-to-allow-exceptions,
-  -bugprone-unused-local-non-trivial-variable,
   -performance-enum-size,
   -performance-faster-string-find,
-  -performance-inefficient-vector-operation,
   -performance-no-automatic-move,
   -performance-no-int-to-ptr,
   -performance-prefer-single-char-overloads,
-  -performance-string-view-conversions,
   -performance-type-promotion-in-math-fn,
   -performance-unnecessary-copy-initialization,
   -performance-unnecessary-value-param,
   -performance-use-std-move
 CheckOptions:
+  # inline on a function that is already internal (static, an unnamed namespace) is reported too.
+  readability-redundant-inline-specifier.StrictMode: true
   # An unused #include is an error; a missing direct include is not reported (the
   # umbrella headers export what they gather, IWYU pragma: export). An include that only a
   # platform's #if code or a complete-type conversion needs says so with IWYU pragma: keep.
@@ -93,7 +96,5 @@ CheckOptions:
     ^::strrchr$,std::string_view::rfind,;^::strstr$,std::string_view::find,;
     ^::strtok$,oo::str::split,;^::sprintf$,std::format,;^::snprintf$,std::format,;
     ^::atoi$,std::from_chars,;^::atof$,std::from_chars,
-HeaderFilterRegex: '.*/src/(Core|SDL|oofnd)/.*'
-# Vendored code is not ours to tidy. Headers are excluded here; the .clang-tidy files inside
-# src/Core/MiniZip and src/SDL/EXRSnapshotSupport switch every check off for the sources there.
-ExcludeHeaderFilterRegex: '.*/(MiniZip|EXRSnapshotSupport)/.*|.*/stb_image_write\.h'
+# Everything under src/ is Oolite's own; third-party code is in third_party/, outside it.
+HeaderFilterRegex: '.*/src/.*'

@@ -26,78 +26,89 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
-#include "OOCharacter.h"  // the character pool is std::shared_ptr
-#include "OOColor.h"
-#include "OOCommodities.h"
-#include "OOCommodityMarket.h"  // the universe keeps its market (std::shared_ptr)
-#include "OOEntityWithDrawable.h"
-#include "OOFoundation.h"
-#include "OOHeadless.h"
+#include "Character.h"  // the character pool is std::shared_ptr
+#include "Color.h"
+#include "Commodities.h"
+#include "CommodityMarket.h"  // the universe keeps its market (std::shared_ptr)
+#include "EntityWithDrawable.h"
+#include "Foundation.h"
+#include "Headless.h"
+#include "Maths.h"
 #include "OOJSPropID.h"
-#include "OOMaths.h"
-#include "OOOpenGL.h"
-#include "OOShaderProgram.h"
-#include "OOSound.h"
-#include "OOStellarBody.h"
-#include "OOSystemDescriptionManager.h"
-#include "OOTypes.h"
+#include "OpenGL.h"
+#include "ShaderProgram.h"
+#include "Sound.h"
+#include "StellarBody.h"
+#include "SystemDescriptionManager.h"
+#include "Types.h"
 #include "UniverseVirtualMembers.h"  // the test seams
 #include "legacy_random.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
 
-class OOMaterial;
+namespace oo {
 
-#if OOLITE_ESPEAK
-#include <espeak-ng/speak_lib.h>
+class Material;
 
-#endif
+}  // namespace oo
 
 class Entity;
+
 namespace oo {
 class Exception;
 }  // namespace oo
 class GameController;
 class MyOpenGLView;
-class OOVisualEffectEntity;
+
+namespace oo {
+
+class VisualEffectEntity;
+
+}  // namespace oo
+
 class ShipEntity;
 class DockEntity;
 class StationEntity;
-class OOWaypointEntity;
+
+namespace oo {
+
+class WaypointEntity;
+
+}  // namespace oo
+
 class PlayerEntity;
 #include "OOScript.h"  // std::shared_ptr<OOScript> members and results
 class WormholeEntity;
-class OOSunEntity;
-class OOPlanetEntity;
+
+namespace oo {
+
+class SunEntity;
+class PlanetEntity;
+
+}  // namespace oo
+
 #include "GuiDisplayGen.h"  // the universe keeps its GUIs (std::shared_ptr)
 class CollisionRegion;
 
-typedef bool (*EntityFilterPredicate)(Entity* entity,
-                                      void* parameter);  // the C++ entity
+using EntityFilterPredicate = bool (*)(Entity* entity,
+                                       void* parameter);  // the C++ entity
 
 #ifndef OO_SCANCLASS_TYPE
 #define OO_SCANCLASS_TYPE
 #endif
 
-#define CROSSHAIR_SIZE 32.0
+inline constexpr double CROSSHAIR_SIZE = 32.0;
 
 inline constexpr int MARKET_NAME = 0;
 inline constexpr int MARKET_QUANTITY = 1;
@@ -128,23 +139,30 @@ inline constexpr int OO_POSTFX_GRAYSCALE = OO_POSTFX_CLOAK + 1;
 inline constexpr int OO_POSTFX_OLDMOVIE = OO_POSTFX_GRAYSCALE + 1;
 inline constexpr int OO_POSTFX_CRT = OO_POSTFX_OLDMOVIE + 1;
 inline constexpr int OO_POSTFX_CRTBADSIGNAL = OO_POSTFX_CRT + 1;
-inline constexpr int OO_POSTFX_ENDOFLIST =
-    OO_POSTFX_CRTBADSIGNAL + 1;  // keep this for last
+// keep this for last
+inline constexpr int OO_POSTFX_ENDOFLIST = OO_POSTFX_CRTBADSIGNAL + 1;
 
-#define SHADERS_MIN OOShaderSetting::kOff
+// The ship library's demo_stage: a ship flies in, is shown, and flies out; the
+// end of the fly-out moves on to the next ship of the class.
+inline constexpr int DEMO_FLY_IN = 101;
+inline constexpr int DEMO_SHOW_THING = DEMO_FLY_IN + 1;
+inline constexpr int DEMO_FLY_OUT = DEMO_SHOW_THING + 1;
 
-#define MAX_MESSAGES 5
+inline constexpr auto SHADERS_MIN = oo::ShaderSetting::kOff;
 
-#define PROXIMITY_WARN_DISTANCE 4  // Eric 2010-10-17: old value was 20.0
+inline constexpr int MAX_MESSAGES = 5;
+
+// Eric 2010-10-17: old value was 20.0
+inline constexpr int PROXIMITY_WARN_DISTANCE = 4;
 #define PROXIMITY_WARN_DISTANCE2 \
   (PROXIMITY_WARN_DISTANCE * PROXIMITY_WARN_DISTANCE)
-#define PROXIMITY_AVOID_DISTANCE_FACTOR 10.0
-#define SAFE_ADDITION_FACTOR2 \
-  800  // Eric 2010-10-17: used to be "2 * PROXIMITY_WARN_DISTANCE2"
+inline constexpr double PROXIMITY_AVOID_DISTANCE_FACTOR = 10.0;
+// Eric 2010-10-17: used to be "2 * PROXIMITY_WARN_DISTANCE2"
+#define SAFE_ADDITION_FACTOR2 800
 
-#define SUN_SKIM_RADIUS_FACTOR \
-  1.15470053838  // 2 sqrt(3) / 3. Why? I have no idea. -- Ahruman 2009-10-04
-#define SUN_SPARKS_RADIUS_FACTOR 2.0
+// 2 sqrt(3) / 3. Why? I have no idea. -- Ahruman 2009-10-04
+#define SUN_SKIM_RADIUS_FACTOR 1.15470053838
+inline constexpr double SUN_SPARKS_RADIUS_FACTOR = 2.0;
 
 inline constexpr std::string_view KEY_TECHLEVEL = "techlevel";
 inline constexpr std::string_view KEY_ECONOMY = "economy";
@@ -173,8 +191,9 @@ inline constexpr std::string_view KEY_EQUIPMENT_MISSILES = "missiles";
 inline constexpr std::string_view KEY_EQUIPMENT_FORWARD_WEAPON =
     "forward_weapon_type";
 inline constexpr std::string_view KEY_EQUIPMENT_AFT_WEAPON = "aft_weapon_type";
-#define KEY_EQUIPMENT_PORT_WEAPON "port_weapon_type"
-#define KEY_EQUIPMENT_STARBOARD_WEAPON "starboard_weapon_type"
+inline constexpr std::string_view kKeyEquipmentPortWeapon = "port_weapon_type";
+inline constexpr std::string_view kKeyEquipmentStarboardWeapon =
+    "starboard_weapon_type";
 inline constexpr std::string_view KEY_EQUIPMENT_EXTRAS = "extras";
 inline constexpr std::string_view KEY_WEAPON_FACINGS = "weapon_facings";
 inline constexpr std::string_view KEY_RENOVATION_MULTIPLIER =
@@ -186,28 +205,30 @@ inline constexpr std::string_view SHIPYARD_KEY_SHIP = "ship";
 inline constexpr std::string_view SHIPYARD_KEY_PRICE = "price";
 inline constexpr std::string_view SHIPYARD_KEY_PERSONALITY = "personality";
 // default passenger berth required space
-#define PASSENGER_BERTH_SPACE 5
+inline constexpr int PASSENGER_BERTH_SPACE = 5;
 
 inline constexpr std::string_view PLANETINFO_UNIVERSAL_KEY = "universal";
 inline constexpr std::string_view PLANETINFO_INTERSTELLAR_KEY =
     "interstellar space";
 
-#define OOLITE_EXCEPTION_LOOPING "OoliteLoopingException"
-#define OOLITE_EXCEPTION_DATA_NOT_FOUND "OoliteDataNotFoundException"
-#define OOLITE_EXCEPTION_FATAL "OoliteFatalException"
+inline constexpr char kOoliteExceptionLooping[] = "OoliteLoopingException";
+inline constexpr char kOoliteExceptionDataNotFound[] =
+    "OoliteDataNotFoundException";
+inline constexpr char kOoliteExceptionFatal[] = "OoliteFatalException";
 
 // the distance the sky backdrop is from the camera
 // though it appears at infinity
 #define BILLBOARD_DEPTH 75000.0
 
-#define TIME_ACCELERATION_FACTOR_MIN 0.0625f
-#define TIME_ACCELERATION_FACTOR_DEFAULT 1.0f
-#define TIME_ACCELERATION_FACTOR_MAX 16.0f
+inline constexpr float TIME_ACCELERATION_FACTOR_MIN = 0.0625f;
+inline constexpr float TIME_ACCELERATION_FACTOR_DEFAULT = 1.0f;
+inline constexpr float TIME_ACCELERATION_FACTOR_MAX = 16.0f;
 
 #define DEMO_LIGHT_POSITION 5000.0f, 25000.0f, -10000.0f
 
 #define MIN_DISTANCE_TO_BUOY 750.0f  // don't add ships within this distance
-#define MIN_DISTANCE_TO_BUOY2 (MIN_DISTANCE_TO_BUOY * MIN_DISTANCE_TO_BUOY)
+inline constexpr auto MIN_DISTANCE_TO_BUOY2 =
+    (MIN_DISTANCE_TO_BUOY * MIN_DISTANCE_TO_BUOY);
 
 // if this is changed, also change oolite-populator.js
 // once this number has been in a stable release, cannot easily be changed
@@ -232,7 +253,7 @@ inline constexpr std::string_view PLANETINFO_INTERSTELLAR_KEY =
 class Universe : public oo::Object {
  public:
   Universe();
-  ~Universe();
+  ~Universe() override;
 
   /*	The new universe, owned by the caller (the game controller; it is also
      gSharedUniverse). A second universe while one exists is destroyed (its
@@ -240,15 +261,17 @@ class Universe : public oo::Object {
   */
   static std::unique_ptr<Universe> newUniverse(
       ::MyOpenGLView* inGameView,
-      const OOHeadlessOptions& options = OOHeadlessOptions());
+      const oo::HeadlessOptions& options = oo::HeadlessOptions());
 
   // The set-up of a new universe. Default options: the windowed game's.
-  void initWithGameView(::MyOpenGLView* inGameView,
-                        const OOHeadlessOptions& options = OOHeadlessOptions());
+  void initWithGameView(
+      ::MyOpenGLView* inGameView,
+      const oo::HeadlessOptions& options = oo::HeadlessOptions());
 
   // The options the universe was made with: which add-ons it reads, whether
   // it populates, its seed.
-  const OOHeadlessOptions& headlessOptions() const { return _options; }
+  const oo::HeadlessOptions& headlessOptions() const { return _options; }
+
   // The teardown body, run by the destructor.
   void dealloc();
 
@@ -290,9 +313,9 @@ class Universe : public oo::Object {
 
   // Formerly @public.
   // use a sorted list for drawing and other activities
-  Entity* sortedEntities[UNIVERSE_MAX_ENTITIES + 1] =
-      {};  // One extra for padding; see -doRemoveEntity:. The C++ parts,
-           // borrowed: entities owns their objects.
+  // One extra for padding; see -doRemoveEntity:. The C++ parts, borrowed:
+  // entities owns their objects.
+  Entity* sortedEntities[UNIVERSE_MAX_ENTITIES + 1] = {};
   unsigned n_entities = 0;
 
   int cursor_row = 0;
@@ -309,9 +332,9 @@ class Universe : public oo::Object {
   GLfloat sun_diffuse[4] = {};
   GLfloat sun_specular[4] = {};
 
-  OOViewID viewDirection = {};
+  oo::ViewID viewDirection = {};
 
-  OOMatrix viewMatrix = {};
+  oo::Matrix viewMatrix = {};
 
   GLfloat airResistanceFactor = 0;
 
@@ -324,18 +347,17 @@ class Universe : public oo::Object {
 
   std::weak_ptr<Entity> _firstBeacon,  // the beacons' C++ parts
       _lastBeacon;
-  std::map<std::string, oo::EntityHold, std::less<>>
-      waypoints;  // by key: the waypoints (their objects held)
+  // by key: the waypoints (their objects held)
+  std::map<std::string, oo::EntityHold, std::less<>> waypoints;
 
   GLfloat skyClearColor[4] = {};
 
   std::optional<std::string> currentMessage;
-  OOTimeAbsolute messageRepeatTime = 0;
-  OOTimeAbsolute countdown_messageRepeatTime =
-      0;  // Getafix(4/Aug/2010) - Quickfix countdown messages colliding with
-          // weapon overheat messages.
-          //                       For proper handling of message dispatching,
-          //                       code refactoring is needed.
+  oo::TimeAbsolute messageRepeatTime = 0;
+  // Getafix(4/Aug/2010) - Quickfix countdown messages colliding with weapon
+  // overheat messages. For proper handling of message dispatching, code
+  // refactoring is needed.
+  oo::TimeAbsolute countdown_messageRepeatTime = 0;
   std::shared_ptr<GuiDisplayGen> gui;
   std::shared_ptr<GuiDisplayGen> message_gui;
   std::shared_ptr<GuiDisplayGen> comm_log_gui;
@@ -346,9 +368,9 @@ class Universe : public oo::Object {
   // The commodities, the system manager and the character pool setUpSettings()
   // and setUpInitialUniverse() replaced, kept until they replace them again:
   // they are not released until then.
-  std::shared_ptr<OOCommodities> replacedCommodities;
-  std::shared_ptr<OOSystemDescriptionManager> replacedSystemManager;
-  std::vector<std::shared_ptr<OOCharacter>> replacedCharacterPool;
+  std::shared_ptr<oo::Commodities> replacedCommodities;
+  std::shared_ptr<oo::SystemDescriptionManager> replacedSystemManager;
+  std::vector<std::shared_ptr<oo::Character>> replacedCharacterPool;
 
   bool displayGUI = false;
   bool wasDisplayGUI = false;
@@ -356,20 +378,21 @@ class Universe : public oo::Object {
   bool autoSaveNow = false;
   bool autoSave = false;
   bool wireframeGraphics = false;
-  OOGraphicsDetail detailLevel = {};
+  oo::GraphicsDetail detailLevel = {};
   // Above entry replaces these two
   //	bool					reducedDetail;
   //	OOShaderSetting			shaderEffectsLevel;
 
   bool displayFPS = false;
 
-  OOTimeAbsolute universal_time = 0;
-  OOTimeDelta time_delta = 0;
+  oo::TimeAbsolute universal_time = 0;
+  oo::TimeDelta time_delta = 0;
 
-  OOTimeAbsolute demo_stage_time = 0;
-  OOTimeAbsolute demo_start_time = 0;
+  oo::TimeAbsolute demo_stage_time = 0;
+  oo::TimeAbsolute demo_start_time = 0;
   GLfloat demo_start_z = 0;
   int demo_stage = 0;
+  bool demo_change_requested = false;  // a key press asked for the next ship
   std::size_t demo_ship_index = 0;
   std::size_t demo_ship_subindex = 0;
   oo::PList demo_ships;  // arrays (one per class) of demo ship dictionaries
@@ -378,46 +401,47 @@ class Universe : public oo::Object {
 
   bool dumpCollisionInfo = false;
 
-  std::shared_ptr<OOCommodities> commodities;
-  std::shared_ptr<OOCommodityMarket> commodityMarket;
+  std::shared_ptr<oo::Commodities> commodities;
+  std::shared_ptr<oo::CommodityMarket> commodityMarket;
 
-  oo::PList _descriptions;  // holds descriptive text for lots of stuff, loaded
-                            // at initialisation (a dict; null until loaded)
-  unsigned _descriptionsGeneration =
-      0;  // changes whenever _descriptions is assigned (the bridged
-          // -descriptions caches per generation)
-  oo::PList customSounds;  // holds descriptive audio for lots of stuff, loaded
-                           // at initialisation
-  oo::PList characters;    // holds descriptons of characters
-  oo::PList _scenarios;    // game start scenarios (an array)
+  // holds descriptive text for lots of stuff, loaded at initialisation (a dict;
+  // null until loaded)
+  oo::PList _descriptions;
+  // changes whenever _descriptions is assigned (the bridged -descriptions
+  // caches per generation)
+  unsigned _descriptionsGeneration = 0;
+  // holds descriptive audio for lots of stuff, loaded at initialisation
+  oo::PList customSounds;
+  oo::PList characters;      // holds descriptons of characters
+  oo::PList _scenarios;      // game start scenarios (an array)
   oo::PList globalSettings;  // miscellaneous global game settings
-  std::shared_ptr<OOSystemDescriptionManager>
-      systemManager;        // planetinfo data manager
-  oo::PList missiontext;    // holds descriptive text for missions, loaded at
-                            // initialisation
-  oo::PList equipmentData;  // holds data on available equipment, loaded at
-                            // initialisation (an array)
+  std::shared_ptr<oo::SystemDescriptionManager>
+      systemManager;  // planetinfo data manager
+  // holds descriptive text for missions, loaded at initialisation
+  oo::PList missiontext;
+  // holds data on available equipment, loaded at initialisation (an array)
+  oo::PList equipmentData;
   oo::PList equipmentDataOutfitting;
   //	std::set<std::string>	pirateVictimRoles;		// Roles listed
   // in pirateVictimRoles.plist.
-  oo::PList roleCategories;  // Categories for roles from role-categories.plist,
-                             // extending the old pirate-victim-roles.plist
-                             // (category -> array of roles)
-  oo::PList autoAIMap;       // Default AIs for roles from autoAImap.plist.
-  oo::PList screenBackgrounds;  // holds filenames for various screens
-                                // backgrounds, loaded at initialisation
+  // Categories for roles from role-categories.plist, extending the old
+  // pirate-victim-roles.plist (category -> array of roles)
+  oo::PList roleCategories;
+  oo::PList autoAIMap;  // Default AIs for roles from autoAImap.plist.
+  // holds filenames for various screens backgrounds, loaded at initialisation
+  oo::PList screenBackgrounds;
   oo::PList explosionSettings;  // explosion settings from explosions.plist
 
-  std::map<std::string, oo::EntityHold, std::less<>>
-      cargoPods;  // template cargo pods, by commodity key
+  // template cargo pods, by commodity key
+  std::map<std::string, oo::EntityHold, std::less<>> cargoPods;
 
-  OOGalaxyID galaxyID = 0;
-  OOSystemID systemID = 0;
-  OOSystemID targetSystemID = 0;
+  oo::GalaxyID galaxyID = 0;
+  oo::SystemID systemID = 0;
+  oo::SystemID targetSystemID = 0;
 
   std::optional<std::string>
-      system_names[256];  // hold pregenerated universe info (nullopt where the
-                          // name was nil)
+      // hold pregenerated universe info (nullopt where the name was nil)
+      system_names[256];
   bool system_found[256] = {};  // holds matches for input strings
 
   int breakPatternCounter = 0;
@@ -425,27 +449,28 @@ class Universe : public oo::Object {
   ::ShipEntity* demo_ship = nullptr;
 
   ::StationEntity* cachedStation = nullptr;
-  ::OOPlanetEntity* cachedPlanet = nullptr;
-  ::OOSunEntity* cachedSun = nullptr;
+  ::oo::PlanetEntity* cachedPlanet = nullptr;
+  ::oo::SunEntity* cachedSun = nullptr;
   std::vector<oo::EntityHold> allPlanets;  // the planets (their objects held)
   std::vector<oo::EntityHold>
-      allStations;  // the stations (their objects held), each once, in the
-                    // order added
+      // the stations (their objects held), each once, in the order added
+      allStations;
 
   float ambientLightLevel = 0;
 
   oo::PList
-      populatorSettings;  // key -> populator block (a mixed configuration: each
-                          // block's callbackObj is an Object node)
-  OOTimeDelta next_repopulation = 0;
+      // key -> populator block (a mixed configuration: each block's callbackObj
+      // is an Object node)
+      populatorSettings;
+  oo::TimeDelta next_repopulation = 0;
   std::optional<std::string> system_repopulator;
   bool deterministic_population = false;
 
-  std::optional<std::vector<OOSystemID>>
-      closeSystems;  // the current system's neighbours; nullopt until cached
+  // the current system's neighbours; nullopt until cached
+  std::optional<std::vector<oo::SystemID>> closeSystems;
 
   std::string useAddOns;
-  OOHeadlessOptions _options;  // as made; the windowed game's by default
+  oo::HeadlessOptions _options;  // as made; the windowed game's by default
 
   bool no_update = false;
 
@@ -457,7 +482,7 @@ class Universe : public oo::Object {
 
   std::vector<oo::EntityHold> activeWormholes;
 
-  std::vector<std::shared_ptr<OOCharacter>> characterPool;
+  std::vector<std::shared_ptr<oo::Character>> characterPool;
 
   std::shared_ptr<::CollisionRegion> universeRegion;
 
@@ -470,14 +495,10 @@ class Universe : public oo::Object {
   std::size_t drawCounter = 0;
 
 #if OOLITE_SPEECH_SYNTH
-#if OOLITE_ESPEAK
-  const espeak_VOICE** espeak_voices = nullptr;
-  unsigned int espeak_voice_count = 0;
-#endif
   oo::PList speechArray;  // [original, replacement(, espeak replacement)] pairs
 #endif
 
-  std::vector<std::shared_ptr<::OOMaterial>> _preloadingPlanetMaterials;
+  std::vector<std::shared_ptr<::oo::Material>> _preloadingPlanetMaterials;
   bool doProcedurallyTexturedPlanets = false;
 
   GLfloat frustum[6][4] = {};
@@ -503,9 +524,9 @@ class Universe : public oo::Object {
   GLuint targetDepthBufferID = 0;
   GLuint targetFramebufferID = 0;
   GLuint passthroughFramebufferID = 0;
-  std::shared_ptr<OOShaderProgram> textureProgram = {};
-  std::shared_ptr<OOShaderProgram> blurProgram = {};
-  std::shared_ptr<OOShaderProgram> finalProgram = {};
+  std::shared_ptr<oo::ShaderProgram> textureProgram = {};
+  std::shared_ptr<oo::ShaderProgram> blurProgram = {};
+  std::shared_ptr<oo::ShaderProgram> finalProgram = {};
   GLuint quadTextureVBO = 0, quadTextureVAO = 0, quadTextureEBO = 0;
   GLint defaultDrawFBO = 0;
   GLuint pingpongFBO[2] = {};
@@ -523,8 +544,8 @@ class Universe : public oo::Object {
   void setUpUniverseFromWitchspace();
   void setUpUniverseFromMisjump();
   void setUpWitchspace();
-  void setUpWitchspaceBetweenSystem(OOSystemID s1, OOSystemID s2);
-  ::OOPlanetEntity* setUpPlanet();
+  void setUpWitchspaceBetweenSystem(oo::SystemID s1, oo::SystemID s2);
+  ::oo::PlanetEntity* setUpPlanet();
 
   // SetUpSpace, populating normal space, the system populator.
   void setUpSpace();
@@ -534,8 +555,8 @@ class Universe : public oo::Object {
   // (UniverseVirtualMembers.h) setPopulatorSetting(): virtual, in
   // OO_UNIVERSE_VIRTUAL_MEMBERS (UniverseVirtualMembers.h)
   bool deterministicPopulation();
-  void populateSystemFromDictionariesWithSun(::OOSunEntity* sun,
-                                             ::OOPlanetEntity* planet);
+  void populateSystemFromDictionariesWithSun(::oo::SunEntity* sun,
+                                             ::oo::PlanetEntity* planet);
 
   // Locations by code, lighting, adding ships by role, coordinate
   // systems. locationByCode(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
@@ -608,6 +629,9 @@ class Universe : public oo::Object {
   void selectIntro2PreviousCategory();
   void selectIntro2NextCategory();
   void selectIntro2Next();
+  void stepDemoShip(int delta);
+  void animateDemoShip(oo::TimeDelta delta_t);
+  void startDemoFlyOut();
   // station(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
   ::StationEntity* stationWithRole(const std::string& role, HPVector position);
@@ -662,26 +686,26 @@ class Universe : public oo::Object {
   std::shared_ptr<::ShipEntity> newShipWithName(const std::string& shipKey);
   bool isStationShipDictionary(const oo::PList& dict);
   std::optional<std::string> defaultAIForRole(const std::string& role);
-  OOCargoQuantity maxCargoForShip(const std::string& desc);
+  oo::CargoQuantity maxCargoForShip(const std::string& desc);
 
   // Equipment prices, commodities and cargo pods, the game view and
   // controller, settings, entity lighting, the active view matrix.
-  OOCreditsQuantity getEquipmentPriceForKey(const std::string& eq_key);
-  ::OOCommodities* getCommodities();
+  oo::CreditsQuantity getEquipmentPriceForKey(const std::string& eq_key);
+  ::oo::Commodities* getCommodities();
   ::ShipEntity* reifyCargoPod(::ShipEntity* cargoObj);
   ::ShipEntity* cargoPodFromTemplate(::ShipEntity* cargoObj);
-  std::vector<oo::EntityHold> getContainersOfGoods(OOCargoQuantity how_many,
+  std::vector<oo::EntityHold> getContainersOfGoods(oo::CargoQuantity how_many,
                                                    bool scarce, bool legal);
   // getContainersOfCommodity(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
   void fillCargopodWithRandomCargo(::ShipEntity* cargopod);
   std::string getRandomCommodity();
-  OOCargoQuantity getRandomAmountOfCommodity(const std::string& co_type);
+  oo::CargoQuantity getRandomAmountOfCommodity(const std::string& co_type);
   oo::PList commodityDataForType(const std::string& type);
   std::optional<std::string> displayNameForCommodity(
       const std::string& co_type);
   std::optional<std::string> describeCommodity(const std::string& co_type,
-                                               OOCargoQuantity co_amount);
+                                               oo::CargoQuantity co_amount);
   void setGameView(::MyOpenGLView* view);
   // getGameView(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
@@ -689,9 +713,16 @@ class Universe : public oo::Object {
   oo::PList gameSettings();
   void useGUILightSource(bool GUILight);
   void lightForEntity(bool isLit);
-  void getActiveViewMatrix(OOMatrix* outMatrix, Vector* outForward,
-                           Vector* outUp);
-  OOMatrix activeViewMatrix();
+
+  // The active view's matrix, forward and up vectors.
+  struct ActiveView {
+    oo::Matrix matrix;
+    Vector forward;
+    Vector up;
+  };
+
+  ActiveView activeView();
+  oo::Matrix activeViewMatrix();
 
   // The view frustum.
   void defineFrustum();
@@ -703,13 +734,13 @@ class Universe : public oo::Object {
   void prepareToRenderIntoDefaultFramebuffer();
   int getFramesDoneThisUpdate();
   void resetFramesDoneThisUpdate();
-  OOMatrix getViewMatrix();
+  oo::Matrix getViewMatrix();
 
   // Messages and the watermark, entity look-up, the linked lists,
   // adding and removing entities, demo ships.
   void drawMessage();
   void drawWatermarkString(const std::string& watermarkString);
-  Entity* entityForUniversalID(OOUniversalID u_id);
+  Entity* entityForUniversalID(oo::UniversalID u_id);
   // addEntity(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h) removeEntity(): virtual, in
   // OO_UNIVERSE_VIRTUAL_MEMBERS (UniverseVirtualMembers.h)
@@ -728,9 +759,9 @@ class Universe : public oo::Object {
                                 const std::string& wreckRole, HPVector rpos,
                                 GLfloat scale, GLfloat lifetime);
   void addLaserHitEffectsAt(HPVector pos, ::ShipEntity* target, float damage,
-                            ::OOColor* color);
+                            ::oo::Color* color);
   ::ShipEntity* firstShipHitByLaserFromShip(::ShipEntity* srcEntity,
-                                            OOWeaponFacing direction,
+                                            oo::WeaponFacing direction,
                                             Vector offset, GLfloat* range_ptr);
 
   // Player targeting, entities in range, counting and finding ships
@@ -762,8 +793,8 @@ class Universe : public oo::Object {
                                          void* parameter, Entity* entity);
   Entity* nearestShipMatchingPredicate(EntityFilterPredicate predicate,
                                        void* parameter, Entity* entity);
-  OOTimeAbsolute getTime();
-  OOTimeDelta getTimeDelta();
+  oo::TimeAbsolute getTime();
+  oo::TimeDelta getTimeDelta();
   void findCollisionsAndShadows();
   std::string collisionDescription();
   void dumpCollisions();
@@ -772,7 +803,7 @@ class Universe : public oo::Object {
 
   // Setting the view direction, GUI view mode, custom sounds, screen
   // textures, messages and comms, delayed messages, repopulating.
-  void setViewDirection(OOViewID vd);
+  void setViewDirection(oo::ViewID vd);
   void enterGUIViewModeWithMouseInteraction(bool mouseInteraction);
   std::optional<std::string> soundNameForCustomSoundKey(
       const std::string& soundKey);
@@ -780,31 +811,31 @@ class Universe : public oo::Object {
   void setScreenTextureDescriptorForKey(const std::string& key,
                                         const oo::PList& desc);
   void clearPreviousMessage();
-  void setMessageGuiBackgroundColor(::OOColor* some_color);
+  void setMessageGuiBackgroundColor(::oo::Color* some_color);
   void displayMessage(const std::optional<std::string>& text,
-                      OOTimeDelta count);
+                      oo::TimeDelta count);
   void displayCountdownMessage(const std::optional<std::string>& text,
-                               OOTimeDelta count);
+                               oo::TimeDelta count);
   void addDelayedMessage(const std::optional<std::string>& text,
-                         OOTimeDelta count, double delay);
-  void addDelayedMessage(
-      const oo::PList& message);  // the deferred call's delivery
+                         oo::TimeDelta count, double delay);
+  // the deferred call's delivery
+  void addDelayedMessage(const oo::PList& message);
   // addMessage(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
   void speakWithSubstitutions(const std::optional<std::string>& text);
-  void addMessage(const std::optional<std::string>& text, OOTimeDelta count,
+  void addMessage(const std::optional<std::string>& text, oo::TimeDelta count,
                   bool forceDisplay);
   void addCommsMessage(const std::optional<std::string>& text,
-                       OOTimeDelta count);
+                       oo::TimeDelta count);
   void addCommsMessage(const std::optional<std::string>& text,
-                       OOTimeDelta count, bool showComms, bool logOnly);
-  void showCommsLog(OOTimeDelta how_long);
+                       oo::TimeDelta count, bool showComms, bool logOnly);
+  void showCommsLog(oo::TimeDelta how_long);
   void showGUIMessage(const std::optional<std::string>& text, bool scroll,
-                      ::OOColor* selectedColor, OOTimeDelta how_long);
+                      ::oo::Color* selectedColor, oo::TimeDelta how_long);
   void repopulateSystem();
 
   // Update:, time acceleration, ECM visual effects.
-  void update(OOTimeDelta inDeltaT);
+  void update(oo::TimeDelta inDeltaT);
   bool getECMVisualFXEnabled();
   void setECMVisualFXEnabled(bool isEnabled);
   double getTimeAccelerationFactor();
@@ -812,13 +843,13 @@ class Universe : public oo::Object {
 
   // FilterSortedLists, setGalaxyTo:.
   void filterSortedLists();
-  void setGalaxyTo(OOGalaxyID g);
+  void setGalaxyTo(oo::GalaxyID g);
 
   // Galaxy and system changes, descriptions, scenarios, characters,
   // mission text, system data and names, finding systems.
-  void setGalaxyTo(OOGalaxyID g, bool forced);
-  void setSystemTo(OOSystemID s);
-  OOSystemID currentSystemID();
+  void setGalaxyTo(oo::GalaxyID g, bool forced);
+  void setSystemTo(oo::SystemID s);
+  oo::SystemID currentSystemID();
   // descriptions(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
   unsigned descriptionsGeneration();
@@ -836,11 +867,11 @@ class Universe : public oo::Object {
   bool descriptionBooleanForKey(const std::string& key);
   // getSystemManager(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
-  std::optional<std::string> keyForPlanetOverridesForSystem(OOSystemID s,
-                                                            OOGalaxyID g);
+  std::optional<std::string> keyForPlanetOverridesForSystem(oo::SystemID s,
+                                                            oo::GalaxyID g);
   std::optional<std::string> keyForInterstellarOverridesForSystems(
-      OOSystemID s1, OOSystemID s2, OOGalaxyID g);
-  oo::PList generateSystemData(OOSystemID s);
+      oo::SystemID s1, oo::SystemID s2, oo::GalaxyID g);
+  oo::PList generateSystemData(oo::SystemID s);
   // generateSystemData(s, useCache): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h) currentSystemData(): virtual, in
   // OO_UNIVERSE_VIRTUAL_MEMBERS (UniverseVirtualMembers.h)
@@ -849,43 +880,44 @@ class Universe : public oo::Object {
   // OO_UNIVERSE_VIRTUAL_MEMBERS (UniverseVirtualMembers.h)
   // setSystemDataForGalaxy(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
-  oo::PList generateSystemDataForGalaxy(OOGalaxyID gnum, OOSystemID pnum);
-  std::vector<std::string> systemDataKeysForGalaxy(OOGalaxyID gnum,
-                                                   OOSystemID pnum);
-  oo::PList systemDataForGalaxy(OOGalaxyID gnum, OOSystemID pnum,
+  oo::PList generateSystemDataForGalaxy(oo::GalaxyID gnum, oo::SystemID pnum);
+  std::vector<std::string> systemDataKeysForGalaxy(oo::GalaxyID gnum,
+                                                   oo::SystemID pnum);
+  oo::PList systemDataForGalaxy(oo::GalaxyID gnum, oo::SystemID pnum,
                                 const std::string& key);
-  std::optional<std::string> getSystemName(OOSystemID sys);
+  std::optional<std::string> getSystemName(oo::SystemID sys);
   // getSystemName(sys, gnum): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
-  OOGovernmentID getSystemGovernment(OOSystemID sys);
-  std::optional<std::string> getSystemInhabitants(OOSystemID sys);
-  std::optional<std::string> getSystemInhabitants(OOSystemID sys, bool plural);
-  NSPoint coordinatesForSystem(OOSystemID s);
+  oo::GovernmentID getSystemGovernment(oo::SystemID sys);
+  std::optional<std::string> getSystemInhabitants(oo::SystemID sys);
+  std::optional<std::string> getSystemInhabitants(oo::SystemID sys,
+                                                  bool plural);
+  NSPoint coordinatesForSystem(oo::SystemID s);
   // findSystemFromName(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
-  OOSystemID findSystemAtCoords(NSPoint coords, OOGalaxyID g);
+  oo::SystemID findSystemAtCoords(NSPoint coords, oo::GalaxyID g);
 
   // Neighbouring systems, system-name look-up, routes (with
   // RouteElement), planet textures, global and equipment data, the commodity
   // market, time descriptions.
   oo::PList nearbyDestinationsWithinRange(double range);
-  OOSystemID findNeighbouringSystemToCoords(NSPoint coords, OOGalaxyID g);
-  OOSystemID findConnectedSystemAtCoords(NSPoint coords, OOGalaxyID g);
-  OOSystemID findSystemNumberAtCoords(NSPoint coords, OOGalaxyID g,
-                                      bool hidden);
+  oo::SystemID findNeighbouringSystemToCoords(NSPoint coords, oo::GalaxyID g);
+  oo::SystemID findConnectedSystemAtCoords(NSPoint coords, oo::GalaxyID g);
+  oo::SystemID findSystemNumberAtCoords(NSPoint coords, oo::GalaxyID g,
+                                        bool hidden);
   NSPoint findSystemCoordinatesWithPrefix(const std::string& p_fix);
   NSPoint findSystemCoordinatesWithPrefix(const std::string& p_fix,
                                           bool exactMatch);
   bool* systemsFound();
-  std::optional<std::string> systemNameIndex(OOSystemID index);
-  oo::PList routeFromSystem(OOSystemID start, OOSystemID goal,
-                            OORouteType optimizeBy);
-  std::vector<OOSystemID> neighboursToSystem(OOSystemID s);
-  void preloadPlanetTexturesForSystem(OOSystemID /*s*/);
+  std::optional<std::string> systemNameIndex(oo::SystemID index);
+  oo::PList routeFromSystem(oo::SystemID start, oo::SystemID goal,
+                            oo::RouteType optimizeBy);
+  std::vector<oo::SystemID> neighboursToSystem(oo::SystemID s);
+  void preloadPlanetTexturesForSystem(oo::SystemID /*s*/);
   oo::PList getGlobalSettings();
   oo::PList getEquipmentData();
   oo::PList getEquipmentDataOutfitting();
-  ::OOCommodityMarket* getCommodityMarket();
+  ::oo::CommodityMarket* getCommodityMarket();
   std::optional<std::string> timeDescription(double interval);
 
   // Short time descriptions, sun skimmers, station markets.
@@ -896,16 +928,16 @@ class Universe : public oo::Object {
   oo::PList getStationMarkets();
 
   // Ships for sale (shipsForSaleForSystem:withTL:atTime:).
-  oo::PList shipsForSaleForSystem(OOSystemID s, OOTechLevelID specialTL,
-                                  OOTimeAbsolute current_time);
+  oo::PList shipsForSaleForSystem(oo::SystemID s, oo::TechLevelID specialTL,
+                                  oo::TimeAbsolute current_time);
 
   // Trade-in value, brochure descriptions, witchspace exit and
   // sun-skim positions, beacons by code, script events to all ships, the GUIs,
   // FPS and autosave. tradeInValueForCommanderDictionary(): virtual, in
   // OO_UNIVERSE_VIRTUAL_MEMBERS (UniverseVirtualMembers.h)
   std::optional<std::string> brochureDescriptionWithDictionary(
-      const oo::PList& dict, const std::vector<std::string>& extras,
-      const std::vector<std::string>& options);
+      const oo::PList& dict, std::span<const std::string> extras,
+      std::span<const std::string> options);
   // getWitchspaceExitPosition(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
   Quaternion getWitchspaceExitRotation();
@@ -937,9 +969,9 @@ class Universe : public oo::Object {
   bool getWireframeGraphics();
   // reducedDetail(): virtual, in OO_UNIVERSE_VIRTUAL_MEMBERS
   // (UniverseVirtualMembers.h)
-  void setDetailLevelDirectly(OOGraphicsDetail value);
-  void setDetailLevel(OOGraphicsDetail value);
-  OOGraphicsDetail getDetailLevel();
+  void setDetailLevelDirectly(oo::GraphicsDetail value);
+  void setDetailLevel(oo::GraphicsDetail value);
+  oo::GraphicsDetail getDetailLevel();
   bool useShaders();
   void handleOoliteException(const oo::Exception* exception);
   GLfloat getAirResistanceFactor();
@@ -958,18 +990,15 @@ class Universe : public oo::Object {
   void setUpSettings();
   void setUpCargoPods();
   void verifyEntitySessionIDs();
-#if 1  // every platform's arm is a member; the Mac's is not built
+  // Speech, forwarded to oo::SpeechSynthesizer (SpeechSynthesizer.h).
   void startSpeakingString(const std::string& text);
   void stopSpeaking();
   bool isSpeaking();
-#endif
-#if OOLITE_ESPEAK
   std::optional<std::string> voiceName(unsigned int index);
   unsigned int voiceNumber(const std::string& name);
   unsigned int nextVoice(unsigned int index);
   unsigned int prevVoice(unsigned int index);
   unsigned int setVoice(unsigned int index, bool isMale);
-#endif
 
   // Reinitialising and the demo, the initial universe, random
   // positions, removing entities, preloading sounds, wormhole population, graph
@@ -1009,56 +1038,68 @@ class Universe : public oo::Object {
         The purpose of this is that it makes UNIVERSE essentially a read-only
         global with zero overhead.
 */
-OOINLINE Universe* OOGetUniverse(void) INLINE_CONST_FUNC;
-OOINLINE Universe* OOGetUniverse(void) {
-  extern Universe* gSharedUniverse;
-  return gSharedUniverse;
-}
-#define UNIVERSE OOGetUniverse()
+// The shared universe, defined in Universe.cpp; read through oo::GetUniverse().
+extern Universe* gSharedUniverse;
+
+namespace oo {
+
+inline Universe* GetUniverse() INLINE_CONST_FUNC;
+
+inline Universe* GetUniverse() { return ::gSharedUniverse; }
+
+}  // namespace oo
+
+#define UNIVERSE oo::GetUniverse()
 
 // Only for use with string literals, and only for looking up strings: the
 // description, or the key itself when there is none. OO_DESC() is deprecated in
 // favour of OOExpandKey() except in known performance-critical contexts.
-#define OO_DESC(key) (OOLookUpDescriptionPRIV(key ""))
+#define OO_DESC(key) (oo::LookUpDescriptionPRIV(key ""))
 #define OO_DESC_PLURAL(key, count) \
-  (OOLookUpPluralDescriptionPRIV(key "", count))
+  (oo::LookUpPluralDescriptionPRIV(key "", count))
 
 // Not for direct use.
 // The lookups behind OO_DESC() / OO_DESC_PLURAL(): the description, or the key
 // itself when there is none.
-std::string OOLookUpDescriptionPRIV(const std::string& key);
-std::string OOLookUpPluralDescriptionPRIV(const std::string& key,
-                                          std::ptrdiff_t count);
+namespace oo {
+
+std::string LookUpDescriptionPRIV(const std::string& key);
+std::string LookUpPluralDescriptionPRIV(const std::string& key,
+                                        std::ptrdiff_t count);
 
 /*	The bodies of the custom-sound categories of OOSound and OOSoundSource
    The sound for a customsounds.plist key (borrowed: the resource
    manager's cache keeps it; null for none), and playing it on a source (nothing
    for a null source, as a message to nil did).
 */
-::OOSound* OOSoundWithCustomSoundKey(const std::string& key);
-void OOSoundSourcePlayCustomSoundWithKey(::OOSoundSource* source,
-                                         const std::string& key);
+::oo::Sound* SoundWithCustomSoundKey(const std::string& key);
+void SoundSourcePlayCustomSoundWithKey(::oo::SoundSource* source,
+                                       const std::string& key);
 
 // C++ forms, defined in OOConstToString.cpp: nullopt where the
 // old Foundation forms gave nil.
-std::optional<std::string> OODisplayStringFromGovernmentID(
-    OOGovernmentID government);
-std::optional<std::string> OODisplayStringFromEconomyID(OOEconomyID economy);
+std::optional<std::string> DisplayStringFromGovernmentID(
+    GovernmentID government);
+std::optional<std::string> DisplayStringFromEconomyID(EconomyID economy);
 
 /*	The look-ups behind the description and custom-sound keys: a
    call to the universe when there is one, else what the message to nil
    answered. Inline, so a test that stands in for the universe with a class of
    its own defines only the members it answers.
 */
-inline std::optional<std::string> OOUniverseDescriptionForKey(
+inline std::optional<std::string> UniverseDescriptionForKey(
     const std::string& key) {
   return UNIVERSE != nullptr ? UNIVERSE->descriptionForKey(key) : std::nullopt;
 }
-inline const oo::PList* OOUniverseDescriptions() {
+
+inline const oo::PList* UniverseDescriptions() {
   return UNIVERSE != nullptr ? UNIVERSE->descriptions() : nullptr;
 }
-inline std::optional<std::string> OOUniverseSoundNameForCustomSoundKey(
+
+inline std::optional<std::string> UniverseSoundNameForCustomSoundKey(
     const std::string& key) {
   return UNIVERSE != nullptr ? UNIVERSE->soundNameForCustomSoundKey(key)
                              : std::nullopt;
 }
+
+}  // namespace oo

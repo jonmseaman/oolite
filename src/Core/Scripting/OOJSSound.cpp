@@ -24,12 +24,15 @@ MA 02110-1301, USA.
 
 #include "OOJSSound.h"
 
+#include <algorithm>
 #include <format>
+#include <memory>
+#include <string>
 
+#include "MusicController.h"
 #include "OOJSPrivateObject.h"
 #include "OOJSSoundSource.h"
 #include "OOJavaScriptEngine.h"
-#include "OOMusicController.h"
 #include "ResourceManager.h"
 #include "Universe.h"
 #include "oofnd/String.hpp"
@@ -42,19 +45,24 @@ MA 02110-1301, USA.
 
 static JSClassID sSoundClassID;
 
-static OOSound* GetNamedSound(const std::string& name);
+static oo::Sound* GetNamedSound(const std::string& name);
 
 static JSValue SoundGetProperty(OOJS_GETTER_ARGS);
 
 // OOJSSoundHolder (OOJSSound.h): the JS glue of a Sound object's slot.
-OOJSSoundHolder::OOJSSoundHolder(OOSound* inSound)
+OOJSSoundHolder::OOJSSoundHolder(oo::Sound* inSound)
     : _sound(oo::share(inSound)) {}
+
 OOJSSoundHolder::~OOJSSoundHolder() = default;
-OOSound* OOJSSoundHolder::sound() const { return _sound.get(); }
+
+oo::Sound* OOJSSoundHolder::sound() const { return _sound.get(); }
+
 JSValue OOJSSoundHolder::jsValueInContext(JSContext* context) {
   return OOJSSoundJSValueInContext(_sound.get(), context);
 }
+
 void OOJSSoundHolder::clearJSSelf(JSValueConst) {}  // no wrapper is kept
+
 std::optional<std::string> OOJSSoundHolder::jsDescription() {
   return OOJSSoundJSDescription(_sound.get());
 }
@@ -104,7 +112,7 @@ static const JSCFunctionListEntry sSoundStaticMethods[] = {
 // (OOJSPrivateObject.h): the sound, or null for Sound.prototype, which has
 // none.
 static bool JSSoundGetSound(JSContext* context, JSValueConst object,
-                            OOSound** outSound) {
+                            oo::Sound** outSound) {
   OOJSSoundHolder* holder = nullptr;
   if (!OOJSGetCxxPrivate(context, object, sSoundClassID, &holder)) return false;
   *outSound = (holder != nullptr) ? holder->sound() : nullptr;
@@ -129,17 +137,17 @@ void InitOOJSSound(JSContext* context, JSValueConst global) {
   OOJSRegisterObjectConverter(sSoundClassID, SoundConverter);
 }
 
-OOSound* SoundFromJSValue(JSContext* context, JSValueConst value) {
-  OOJS_PROFILE_ENTER
+oo::Sound* SoundFromJSValue(JSContext* context, JSValueConst value) {
+  OOJS_PROFILE_SCOPE();
 
-  OOSound* result = nullptr;
+  oo::Sound* result = nullptr;
 
   /*	The SpiderMonkey version returned before resuming the time limiter,
           leaving it paused; the pause is balanced here.
   */
   OOJSPauseTimeLimiter();
-  if ((PLAYER != nullptr ? PLAYER->status() : OOEntityStatus{}) !=
-          OOEntityStatus::kStartGame &&
+  if ((PLAYER != nullptr ? PLAYER->status() : oo::EntityStatus{}) !=
+          oo::EntityStatus::kStartGame &&
       JS_IsString(value)) {
     result = GetNamedSound(
         OOStringFromJSValue(context, value).value_or(std::string()));
@@ -154,8 +162,6 @@ OOSound* SoundFromJSValue(JSContext* context, JSValueConst value) {
   OOJSResumeTimeLimiter();
 
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 // *** Implementation stuff ***
@@ -163,9 +169,9 @@ OOSound* SoundFromJSValue(JSContext* context, JSValueConst value) {
 static JSValue SoundGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOSound* sound = nullptr;  // null for Sound.prototype
+  oo::Sound* sound = nullptr;  // null for Sound.prototype
 
-  if (EXPECT_NOT(!JSSoundGetSound(context, thisObj, &sound)))
+  if (!JSSoundGetSound(context, thisObj, &sound)) [[unlikely]]
     return OOJSNativeFailure(context);
 
   switch (static_cast<SoundProperty>(magic)) {
@@ -187,11 +193,11 @@ static JSValue SoundGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static OOSound* GetNamedSound(const std::string& name) {
-  OOSound* sound = nullptr;
+static oo::Sound* GetNamedSound(const std::string& name) {
+  oo::Sound* sound = nullptr;
 
   if (oo::str::hasPrefix(name, "[") && oo::str::hasSuffix(name, "]")) {
-    sound = OOSoundWithCustomSoundKey(name);
+    sound = oo::SoundWithCustomSoundKey(name);
   } else {
     sound = ResourceManager::ooSoundNamed(name, "Sounds");
   }
@@ -202,23 +208,25 @@ static OOSound* GetNamedSound(const std::string& name) {
 // *** Methods ***
 
 // toString() : String
-static JSValue SoundToString(OOJS_NATIVE_ARGS) {
+static JSValue SoundToString(JSContext* context, JSValueConst oojsThis,
+                             int /*argc*/, JSValueConst* /*oojsArgv*/) {
   return OOJSCxxObjectWrapperToString(context, OOJS_THIS, sSoundClassID);
 }
 
 // *** Static methods ***
 
 // load(name : String) : Sound
-static JSValue SoundStaticLoad(OOJS_NATIVE_ARGS) {
+static JSValue SoundStaticLoad(JSContext* context, JSValueConst /*oojsThis*/,
+                               int argc, JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> name;
-  OOSound* sound = nullptr;
+  oo::Sound* sound = nullptr;
 
   if (argc > 0) name = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!name.has_value()) {
-    OOJSReportBadArguments(context, "Sound", "load", MIN(argc, 1), OOJS_ARGV,
-                           std::nullopt, "string");
+    OOJSReportBadArguments(context, "Sound", "load", std::min(argc, 1),
+                           OOJS_ARGV, std::nullopt, "string");
     return OOJSNativeFailure(context);
   }
 
@@ -231,18 +239,23 @@ static JSValue SoundStaticLoad(OOJS_NATIVE_ARGS) {
   OOJS_NATIVE_EXIT
 }
 
-static JSValue SoundStaticMusicSoundSource(OOJS_NATIVE_ARGS) {
+static JSValue SoundStaticMusicSoundSource(JSContext* context,
+                                           JSValueConst /*oojsThis*/,
+                                           int /*argc*/,
+                                           JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
-  OOSoundSource* musicSource = nullptr;
+  oo::SoundSource* musicSource = nullptr;
   OOJS_BEGIN_FULL_NATIVE(context)
-  musicSource = OOMusicController::sharedController()->soundSource();
+  musicSource = oo::MusicController::sharedController()->soundSource();
   OOJS_END_FULL_NATIVE
   OOJS_RETURN(OOJSSoundSourceJSValueInContext(musicSource, context));
   OOJS_NATIVE_EXIT
 }
 
 // playMusic(name : String [, loop : Boolean] [, gain : float])
-static JSValue SoundStaticPlayMusic(OOJS_NATIVE_ARGS) {
+static JSValue SoundStaticPlayMusic(JSContext* context,
+                                    JSValueConst /*oojsThis*/, int argc,
+                                    JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> name;
@@ -251,7 +264,7 @@ static JSValue SoundStaticPlayMusic(OOJS_NATIVE_ARGS) {
 
   if (argc > 0) name = OOStringFromJSValue(context, OOJS_ARGV[0]);
   if (!name.has_value()) {
-    OOJSReportBadArguments(context, "Sound", "playMusic", MIN(argc, 1),
+    OOJSReportBadArguments(context, "Sound", "playMusic", std::min(argc, 1),
                            OOJS_ARGV, std::nullopt, "string");
     return OOJSNativeFailure(context);
   }
@@ -275,7 +288,7 @@ static JSValue SoundStaticPlayMusic(OOJS_NATIVE_ARGS) {
   }
 
   OOJS_BEGIN_FULL_NATIVE(context)
-  OOMusicController::sharedController()->playMusicNamed(
+  oo::MusicController::sharedController()->playMusicNamed(
       *name, loop, static_cast<float>(gain));
   OOJS_END_FULL_NATIVE
 
@@ -285,14 +298,16 @@ static JSValue SoundStaticPlayMusic(OOJS_NATIVE_ARGS) {
 }
 
 // Sound.stopMusic([name : String])
-static JSValue SoundStaticStopMusic(OOJS_NATIVE_ARGS) {
+static JSValue SoundStaticStopMusic(JSContext* context,
+                                    JSValueConst /*oojsThis*/, int argc,
+                                    JSValueConst* oojsArgv) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> name;
 
   if (argc > 0) {
     name = OOStringFromJSValue(context, OOJS_ARGV[0]);
-    if (EXPECT_NOT(!name.has_value())) {
+    if (!name.has_value()) [[unlikely]] {
       OOJSReportBadArguments(context, "Sound", "stopMusic", argc, OOJS_ARGV,
                              std::nullopt, "string or no argument");
       return OOJSNativeFailure(context);
@@ -300,9 +315,9 @@ static JSValue SoundStaticStopMusic(OOJS_NATIVE_ARGS) {
   }
 
   OOJS_BEGIN_FULL_NATIVE(context)
-  OOMusicController* controller = OOMusicController::sharedController();
+  oo::MusicController* controller = oo::MusicController::sharedController();
   if (!name.has_value() || name == controller->playingMusic()) {
-    OOMusicController::sharedController()->stop();
+    oo::MusicController::sharedController()->stop();
   }
   OOJS_END_FULL_NATIVE
 
@@ -312,10 +327,11 @@ static JSValue SoundStaticStopMusic(OOJS_NATIVE_ARGS) {
 }
 
 // The bodies of OOSound (OOJavaScriptExtentions). A null sound is JS null.
-JSValue OOJSSoundJSValueInContext(OOSound* sound, JSContext* context) {
+JSValue OOJSSoundJSValueInContext(oo::Sound* sound, JSContext* context) {
   if (sound == nullptr) return JS_NULL;
 
-  JSValue result = JS_NewObjectClass(context, static_cast<int>(sSoundClassID));
+  JSValue result = JS_NewObjectClass(
+      context, static_cast<JSClassID>(static_cast<int>(sSoundClassID)));
   if (JS_IsException(result)) {
     JS_FreeValue(context, JS_GetException(context));
     return JS_NULL;
@@ -330,7 +346,7 @@ JSValue OOJSSoundJSValueInContext(OOSound* sound, JSContext* context) {
   return result;
 }
 
-std::optional<std::string> OOJSSoundJSDescription(OOSound* sound) {
+std::optional<std::string> OOJSSoundJSDescription(oo::Sound* sound) {
   return std::format(
       "[Sound \"{}\"]",
       ((sound != nullptr) ? sound->name() : std::nullopt).value_or("(null)"));

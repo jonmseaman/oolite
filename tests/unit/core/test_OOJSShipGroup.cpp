@@ -18,9 +18,11 @@
 	clears it). Run: tests/run.sh unit
 */
 
-#include "OOShipGroup.h"
+#include <gtest/gtest.h>
+
+#include "ShipGroup.h"
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
 #include <cstddef>
@@ -56,15 +58,15 @@ public:
 class ShipEntity : public Entity
 {
 public:
-	::OOShipGroup *group();
-	void setGroup(::OOShipGroup *group);
+	::oo::ShipGroup *group();
+	void setGroup(::oo::ShipGroup *group);
 	void setOwner(Entity *who_owns_entity);
-	::OOShipGroup *escortGroup();
+	::oo::ShipGroup *escortGroup();
 	bool acceptAsEscort(::ShipEntity *other_ship);
 
 	std::string _name;
-	std::shared_ptr<OOShipGroup> _group;
-	std::shared_ptr<OOShipGroup> _escortGroup;
+	std::shared_ptr<oo::ShipGroup> _group;
+	std::shared_ptr<oo::ShipGroup> _escortGroup;
 	bool _acceptsEscorts = false;
 	int _accepted = 0;
 };
@@ -97,7 +99,6 @@ public:
 #include "OOJSShipGroup.h"
 #include "OOJSEngineCore.h"
 
-#include "oo_test.hpp"
 
 #include <cstdarg>
 #include <cstdint>
@@ -113,14 +114,14 @@ JSClassID sFakeShipClassID = 0;
 
 
 Entity::~Entity() = default;
-OOShipGroup *ShipEntity::group()  { return _group.get(); }
-void ShipEntity::setGroup(OOShipGroup *group)  { _group = oo::share(group); }
+oo::ShipGroup *ShipEntity::group()  { return _group.get(); }
+void ShipEntity::setGroup(oo::ShipGroup *group)  { _group = oo::share(group); }
 void ShipEntity::setOwner(Entity *who_owns_entity)  { (void)who_owns_entity; }
-OOShipGroup *ShipEntity::escortGroup()  { return _escortGroup.get(); }
+oo::ShipGroup *ShipEntity::escortGroup()  { return _escortGroup.get(); }
 
 bool ShipEntity::acceptAsEscort(::ShipEntity *other_ship)
 {
-	if (other_ship->_name == "boom")  OORaiseException(OOInvalidArgumentException, "escort %s", "boom");
+	if (other_ship->_name == "boom")  oo::RaiseException(oo::InvalidArgumentException, "escort %s", "boom");
 	if (!_acceptsEscorts)  return false;
 	_accepted++;
 	return true;
@@ -447,17 +448,17 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSShipGroup, registration)
 {
 	SetUpContext();
-	OO_CHECK_EQ(sConverters.size(), 1u);
+	EXPECT_EQ(sConverters.size(), 1u);
 	OO_CHECK_EVAL("typeof ShipGroup", "function");
 	OO_CHECK_EVAL("Object.keys(ShipGroup.prototype).join()", "count,leader,name,ships");
 	OO_CHECK_EVAL("ShipGroup()", "threw: ShipGroup() cannot be called as a function, it must be used as a constructor (as in new ShipGroup(...)).");
@@ -465,32 +466,32 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(category)
+TEST(OOJSShipGroup, category)
 {
 	SetUpContext();
 	// One JS object per group, made on first use; the engine's finalizer clears it.
-	std::shared_ptr<OOShipGroup> group = OOShipGroup::groupWithName(std::string("cat"));
+	std::shared_ptr<oo::ShipGroup> group = oo::ShipGroup::groupWithName(std::string("cat"));
 	JSValue first = group->jsValueInContext(sContext);
-	OO_CHECK(JS_IsObject(first));
+	EXPECT_TRUE(JS_IsObject(first));
 	JSValue again = group->jsValueInContext(sContext);
-	OO_CHECK(JS_VALUE_GET_PTR(again) == JS_VALUE_GET_PTR(first));
+	EXPECT_TRUE(JS_VALUE_GET_PTR(again) == JS_VALUE_GET_PTR(first));
 	JS_FreeValue(sContext, again);
-	OO_CHECK(OOJSCxxPrivateFromOpaque(JS_GetOpaque(first, JS_GetClassID(first))) == static_cast<oo::Object *>(group.get()));
+	EXPECT_TRUE(OOJSCxxPrivateFromOpaque(JS_GetOpaque(first, JS_GetClassID(first))) == static_cast<oo::Object *>(group.get()));
 	Define("catGroup", first);	// the global holds it from here on
 	OO_CHECK_EVAL("catGroup.name", "cat");
 	// Clearing with another object leaves it; clearing with its own makes the next one new.
 	group->clearJSSelf(JS_NULL);
 	again = group->jsValueInContext(sContext);
-	OO_CHECK(JS_VALUE_GET_PTR(again) == JS_VALUE_GET_PTR(first));
+	EXPECT_TRUE(JS_VALUE_GET_PTR(again) == JS_VALUE_GET_PTR(first));
 	JS_FreeValue(sContext, again);
 	group->clearJSSelf(first);
 	JSValue second = group->jsValueInContext(sContext);
-	OO_CHECK(JS_IsObject(second) && JS_VALUE_GET_PTR(second) != JS_VALUE_GET_PTR(first));
+	EXPECT_TRUE(JS_IsObject(second) && JS_VALUE_GET_PTR(second) != JS_VALUE_GET_PTR(first));
 	JS_FreeValue(sContext, second);
 }
 
 
-OO_TEST(constructor)
+TEST(OOJSShipGroup, constructor)
 {
 	SetUpContext();
 	NewShip("alpha");
@@ -505,7 +506,7 @@ OO_TEST(constructor)
 }
 
 
-OO_TEST(properties)
+TEST(OOJSShipGroup, properties)
 {
 	SetUpContext();
 	NewShip("beta");
@@ -523,7 +524,7 @@ OO_TEST(properties)
 }
 
 
-OO_TEST(membership)
+TEST(OOJSShipGroup, membership)
 {
 	SetUpContext();
 	NewShip("delta");
@@ -542,7 +543,7 @@ OO_TEST(membership)
 }
 
 
-OO_TEST(escorts)
+TEST(OOJSShipGroup, escorts)
 {
 	SetUpContext();
 	ShipEntity *leader = NewShip("leader");
@@ -550,7 +551,7 @@ OO_TEST(escorts)
 	ShipEntity *other = NewShip("otherLeader");
 	ShipEntity *taken = NewShip("taken");
 	// The leader's escort group with escorts already: the new ship must be accepted as an escort.
-	std::shared_ptr<OOShipGroup> escorts = OOShipGroup::groupWithName(std::string("escorts"), leader);
+	std::shared_ptr<oo::ShipGroup> escorts = oo::ShipGroup::groupWithName(std::string("escorts"), leader);
 	escorts->addShip(NewShip("first"));
 	leader->_escortGroup = escorts;
 	leader->_group = escorts;
@@ -559,40 +560,40 @@ OO_TEST(escorts)
 	OO_CHECK_EVAL("[escorts.addShip(escort), escorts.containsShip(escort)].join()", "false,false");
 	leader->_acceptsEscorts = true;
 	OO_CHECK_EVAL("[escorts.addShip(escort), escorts.containsShip(escort)].join()", "true,true");
-	OO_CHECK_EQ(leader->_accepted, 1);
+	EXPECT_EQ(leader->_accepted, 1);
 	// A ship that already escorts someone else is refused, with a warning.
-	std::shared_ptr<OOShipGroup> otherEscorts = OOShipGroup::groupWithName(std::string("other"), other);
+	std::shared_ptr<oo::ShipGroup> otherEscorts = oo::ShipGroup::groupWithName(std::string("other"), other);
 	otherEscorts->addShip(taken);
 	other->_escortGroup = otherEscorts;
 	taken->_group = otherEscorts;
 	sLastWarning.clear();
 	OO_CHECK_EVAL("escorts.addShip(taken)", "false");
-	OO_CHECK_EQ(sLastWarning, "ShipGroup.addShip: Ship " + TestEntityObjectDescription(TestObjectOf(taken), true) + " cannot be assigned to two escort groups, ignoring.");
-	OO_CHECK(TestEntityObjectDescription(TestObjectOf(taken), true).find("{taken}") != std::string::npos);
+	EXPECT_EQ(sLastWarning, "ShipGroup.addShip: Ship " + TestEntityObjectDescription(TestObjectOf(taken), true) + " cannot be assigned to two escort groups, ignoring.");
+	EXPECT_TRUE(TestEntityObjectDescription(TestObjectOf(taken), true).find("{taken}") != std::string::npos);
 	// A lone leader whose escort group is its own group gets a new group, and the ship joins that.
 	ShipEntity *lone = NewShip("lone");
-	std::shared_ptr<OOShipGroup> loneGroup = OOShipGroup::groupWithName(std::string("alone"), lone);
+	std::shared_ptr<oo::ShipGroup> loneGroup = oo::ShipGroup::groupWithName(std::string("alone"), lone);
 	lone->_escortGroup = loneGroup;
 	lone->_group = loneGroup;
 	Define("loneGroup", loneGroup->jsValueInContext(sContext));
 	OO_CHECK_EVAL("[loneGroup.addShip(escort), loneGroup.containsShip(escort)].join()", "true,false");
-	OO_CHECK(lone->_group != loneGroup && lone->_group->containsShip(escort));
-	OO_CHECK(lone->_group->name() == std::optional<std::string>("ship group"));
+	EXPECT_TRUE(lone->_group != loneGroup && lone->_group->containsShip(escort));
+	EXPECT_TRUE(lone->_group->name() == std::optional<std::string>("ship group"));
 	// A lone leader with a group of its own: it is asked to accept the escort.
 	ShipEntity *custom = NewShip("custom");
-	std::shared_ptr<OOShipGroup> customGroup = OOShipGroup::groupWithName(std::string("custom"), custom);
+	std::shared_ptr<oo::ShipGroup> customGroup = oo::ShipGroup::groupWithName(std::string("custom"), custom);
 	custom->_escortGroup = customGroup;
-	custom->_group = OOShipGroup::groupWithName(std::string("elsewhere"));
+	custom->_group = oo::ShipGroup::groupWithName(std::string("elsewhere"));
 	Define("customGroup", customGroup->jsValueInContext(sContext));
 	custom->_acceptsEscorts = false;
 	OO_CHECK_EVAL("customGroup.addShip(escort)", "false");
 	custom->_acceptsEscorts = true;
 	OO_CHECK_EVAL("customGroup.addShip(escort)", "true");
-	OO_CHECK_EQ(custom->_accepted, 1);
+	EXPECT_EQ(custom->_accepted, 1);
 }
 
 
-OO_TEST(otherObjects)
+TEST(OOJSShipGroup, otherObjects)
 {
 	SetUpContext();
 	NewShip("zeta");
@@ -604,21 +605,18 @@ OO_TEST(otherObjects)
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSShipGroup, nativeExceptions)
 {
 	SetUpContext();
 	ShipEntity *chief = NewShip("chief");
 	NewShip("boom");
-	std::shared_ptr<OOShipGroup> group = OOShipGroup::groupWithName(std::string("ex"), chief);
+	std::shared_ptr<oo::ShipGroup> group = oo::ShipGroup::groupWithName(std::string("ex"), chief);
 	group->addShip(NewShip("wingman"));
 	chief->_escortGroup = group;
 	chief->_group = group;
 	Define("exGroup", group->jsValueInContext(sContext));
 	OO_CHECK_EVAL("exGroup.addShip(boom)", "threw: Native exception: escort boom");
 	OO_CHECK_EVAL("exGroup.count", "2");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

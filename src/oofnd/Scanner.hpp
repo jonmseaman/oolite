@@ -212,8 +212,8 @@ constexpr bool inRanges(const UnitRange (&ranges)[N], char16_t c) noexcept {
 // by GNUstep's table, so U+0130 matches 'i' and U+212A KELVIN SIGN matches 'k'
 // (probed: no other non-ASCII unit matches an ASCII character). GNUstep folds
 // those two only for the first unit of the target.
-constexpr bool unitsMatchIgnoringCase(char16_t text, char16_t target,
-                                      bool first) noexcept {
+inline bool unitsMatchIgnoringCase(char16_t text, char16_t target,
+                                   bool first) noexcept {
   if (text == target) return true;
   if (!first && (text == 0x0130 || text == 0x212A)) return false;
   return toLower(text) == toLower(target);
@@ -228,18 +228,22 @@ class CharacterSet {
   static CharacterSet whitespace() noexcept {
     return CharacterSet(Kind::kWhitespace);
   }
+
   // +whitespaceAndNewlineCharacterSet: what NSScanner skips (String.hpp's
   // isWhitespaceOrNewline).
   static CharacterSet whitespaceAndNewline() noexcept {
     return CharacterSet(Kind::kWhitespaceAndNewline);
   }
+
   // +newlineCharacterSet: U+000A-U+000D and U+0085.
   static CharacterSet newline() noexcept {
     return CharacterSet(Kind::kNewline);
   }
+
   static CharacterSet decimalDigit() noexcept {
     return CharacterSet(Kind::kDecimalDigit);
   }
+
   static CharacterSet alphanumeric() noexcept {
     return CharacterSet(Kind::kAlphanumeric);
   }
@@ -376,6 +380,7 @@ class Scanner {
   // -scanLocation / -setScanLocation: in UTF-16 units. A location past the end
   // is clamped (GNUstep raised NSRangeException).
   std::size_t scanLocation() const noexcept { return location_; }
+
   void setScanLocation(std::size_t location) noexcept {
     location_ = std::min(location, units_.size());
   }
@@ -400,9 +405,9 @@ class Scanner {
     std::size_t loc = location_;
     if (!skip(loc)) return false;
     bool negative = false;
-    if (units_[loc] == u'+')
+    if (units_[loc] == u'+') {
       ++loc;
-    else if (units_[loc] == u'-') {
+    } else if (units_[loc] == u'-') {
       negative = true;
       ++loc;
     }
@@ -514,6 +519,7 @@ class Scanner {
                              std::string* into = nullptr) {
     return scanRun(set, true, true, into);
   }
+
   bool scanUpToCharactersFromSet(const CharacterSet& set,
                                  std::string* into = nullptr) {
     return scanRun(set, false, true, into);
@@ -525,6 +531,7 @@ class Scanner {
                                    std::string* into = nullptr) {
     return scanRun(set, true, false, into);
   }
+
   bool scanUpToCharactersFromSetNoSkip(const CharacterSet& set,
                                        std::string* into = nullptr) {
     return scanRun(set, false, false, into);

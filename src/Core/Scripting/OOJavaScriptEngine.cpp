@@ -25,9 +25,12 @@ MA 02110-1301, USA.
 
 #include <time.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -35,9 +38,9 @@ MA 02110-1301, USA.
 #include <utility>
 
 #include "EntityOOJavaScriptExtensions.h"
+#include "Foundation.h"  // OOLITE_DEBUG
+#include "Headless.h"
 #include "OOConstToJSString.h"
-#include "OOFoundation.h"  // OOLITE_DEBUG
-#include "OOHeadless.h"
 #include "OOJSClock.h"
 #include "OOJSDock.h"
 #include "OOJSEngineTimeManagement.h"
@@ -73,25 +76,25 @@ MA 02110-1301, USA.
 #include "OOJSWaypoint.h"
 #include "OOJSWorldScripts.h"
 #include "OOJSWormhole.h"
-#include "OOPlanetEntity.h"
+#include "PlanetEntity.h"
 #include "ResourceManager.h"
 #include "Universe.h"
 #include "oofnd/Defaults.hpp"
 #include "oofnd/Encoding.hpp"
+#include "oofnd/Exception.hpp"
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/Log.hpp"
 #include "oofnd/Notification.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/PListGet.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOAssert.h"
-#include "oofnd/objc/OOException.h"
+#include "oofnd/objc/Assert.h"
 #if OOLITE_WINDOWS
 #include <windows.h>  // IWYU pragma: keep (QueryPerformanceCounter)
 #endif
 
 #define OOJS_RUNTIME_SIZE_MiB 256
-#define OOJS_STACK_SIZE (1024 * 1024)
+constexpr auto OOJS_STACK_SIZE = (1024 * 1024);
 
 #if OO_DEBUG
 #define OOJS_TIME_LIMIT (0.2)  // seconds
@@ -99,8 +102,8 @@ MA 02110-1301, USA.
 #define OOJS_TIME_LIMIT (1)  // seconds
 #endif
 
-static OOJavaScriptEngine* sSharedEngine =
-    nullptr;  // the one +1 is never released
+// the one +1 is never released
+static OOJavaScriptEngine* sSharedEngine = nullptr;
 
 static unsigned sErrorHandlerStackSkip = 0;
 
@@ -129,8 +132,8 @@ OOJavaScriptEngine* OOJavaScriptEngine::sharedEngine() {
     // The one +1, never released. Recorded before init() runs, as -init
     // recorded self before it made the context, so a re-entrant sharedEngine()
     // answers the engine being set up.
-    static std::shared_ptr<OOJavaScriptEngine>* engineHolder =
-        nullptr;  // never deleted
+    // never deleted
+    static std::shared_ptr<OOJavaScriptEngine>* engineHolder = nullptr;
     engineHolder = new std::shared_ptr<OOJavaScriptEngine>(
         oo::makeShared<OOJavaScriptEngine>());
     OOJavaScriptEngine* engine = engineHolder->get();
@@ -246,8 +249,9 @@ void OOJavaScriptEngine::createMainThreadContext() {
   std::shared_ptr<OOJSValue> specialWrapper =
       OOJSValue::valueWithJSValue(special, _context);
   JS_FreeValue(_context, special);
+  // (nothing keeps it)
   OOScriptAutorelease(OOScript::jsScriptFromFileNamed(
-      "oolite-global-prefix.js",  // (nothing keeps it)
+      "oolite-global-prefix.js",
       oo::PList(oo::PList::Dict{
           {"special", OOJSValueObjectNode(specialWrapper.get())}})));
 
@@ -283,7 +287,7 @@ void OOJavaScriptEngine::destroyMainThreadContext() {
                   "{} JavaScript objects are still alive after the context was "
                   "destroyed; something is holding a JSValue it does not own, "
                   "or has not freed one it does.",
-                  static_cast<long long>(usage.obj_count));
+                  static_cast<std::int64_t>(usage.obj_count));
     } else {
       OO_LOG(
           "script.javaScript.reset.liveObjects", "{}",
@@ -359,7 +363,7 @@ std::size_t OOJavaScriptEngine::shutDown() {
            "***** JavaScript runtime shut down with {} objects still alive; "
            "something is holding a JSValue it does not own, or has not freed "
            "one it does.",
-           static_cast<long long>(usage.obj_count));
+           static_cast<std::int64_t>(usage.obj_count));
     _runtime = nullptr;
     return static_cast<std::size_t>(usage.obj_count);
   }
@@ -471,51 +475,52 @@ void OOJavaScriptEngine::sendMonitorLogMessage(
 */
 static void RemoveNonSpiderMonkeyGlobals(JSContext* context,
                                          JSValueConst global) {
-  static const char* const kSpiderMonkeyGlobals[] = {"undefined",
-                                                     "NaN",
-                                                     "Infinity",
-                                                     "eval",
-                                                     "isNaN",
-                                                     "isFinite",
-                                                     "parseFloat",
-                                                     "parseInt",
-                                                     "escape",
-                                                     "unescape",
-                                                     "decodeURI",
-                                                     "encodeURI",
-                                                     "decodeURIComponent",
-                                                     "encodeURIComponent",
-                                                     "Object",
-                                                     "Function",
-                                                     "Array",
-                                                     "Boolean",
-                                                     "Number",
-                                                     "String",
-                                                     "Date",
-                                                     "RegExp",
-                                                     "Math",
-                                                     "JSON",
-                                                     "Error",
-                                                     "InternalError",
-                                                     "EvalError",
-                                                     "RangeError",
-                                                     "ReferenceError",
-                                                     "SyntaxError",
-                                                     "TypeError",
-                                                     "URIError",
-                                                     "ArrayBuffer",
-                                                     "Int8Array",
-                                                     "Uint8Array",
-                                                     "Uint8ClampedArray",
-                                                     "Int16Array",
-                                                     "Uint16Array",
-                                                     "Int32Array",
-                                                     "Uint32Array",
-                                                     "Float32Array",
-                                                     "Float64Array",
-                                                     "Proxy"};
+  static constexpr auto kSpiderMonkeyGlobals =
+      std::to_array<std::string_view>({"undefined",
+                                       "NaN",
+                                       "Infinity",
+                                       "eval",
+                                       "isNaN",
+                                       "isFinite",
+                                       "parseFloat",
+                                       "parseInt",
+                                       "escape",
+                                       "unescape",
+                                       "decodeURI",
+                                       "encodeURI",
+                                       "decodeURIComponent",
+                                       "encodeURIComponent",
+                                       "Object",
+                                       "Function",
+                                       "Array",
+                                       "Boolean",
+                                       "Number",
+                                       "String",
+                                       "Date",
+                                       "RegExp",
+                                       "Math",
+                                       "JSON",
+                                       "Error",
+                                       "InternalError",
+                                       "EvalError",
+                                       "RangeError",
+                                       "ReferenceError",
+                                       "SyntaxError",
+                                       "TypeError",
+                                       "URIError",
+                                       "ArrayBuffer",
+                                       "Int8Array",
+                                       "Uint8Array",
+                                       "Uint8ClampedArray",
+                                       "Int16Array",
+                                       "Uint16Array",
+                                       "Int32Array",
+                                       "Uint32Array",
+                                       "Float32Array",
+                                       "Float64Array",
+                                       "Proxy"});
 
-  JSPropertyEnum* properties = NULL;
+  JSPropertyEnum* properties = nullptr;
   uint32_t count = 0;
   if (JS_GetOwnPropertyNames(context, &properties, &count, global,
                              JS_GPN_STRING_MASK) < 0) {
@@ -525,11 +530,10 @@ static void RemoveNonSpiderMonkeyGlobals(JSContext* context,
 
   for (uint32_t i = 0; i < count; i++) {
     const char* name = JS_AtomToCString(context, properties[i].atom);
-    bool keep = (name == NULL);
-    for (size_t j = 0; !keep && j < sizeof kSpiderMonkeyGlobals /
-                                        sizeof *kSpiderMonkeyGlobals;
-         j++) {
-      keep = (std::string_view(name) == kSpiderMonkeyGlobals[j]);
+    bool keep = (name == nullptr);
+    if (!keep) {
+      keep = std::ranges::find(kSpiderMonkeyGlobals, std::string_view(name)) !=
+             kSpiderMonkeyGlobals.end();
     }
     JS_FreeCString(context, name);
     if (!keep) JS_DeleteProperty(context, global, properties[i].atom, 0);
@@ -537,7 +541,7 @@ static void RemoveNonSpiderMonkeyGlobals(JSContext* context,
   JS_FreePropertyEnum(context, properties, count);
 }
 
-JSValueConst OOJSLegacyConstRewriter(void) { return sLegacyConstRewriter; }
+JSValueConst OOJSLegacyConstRewriter() { return sLegacyConstRewriter; }
 
 /*	Define the SpiderMonkey extensions OXPs rely on (toSource(),
    uneval()...) before any other script runs. The script is run as plain global
@@ -549,7 +553,7 @@ static void LoadCompatibilityScript(JSContext* context) {
   std::optional<std::string> source;
   // +stringWithContentsOfUnicodeFile: (it read through .oxz archives)
   if (path.has_value()) {
-    if (const std::optional<oo::Data> bytes = OODataFromOXZFile(*path))
+    if (const std::optional<oo::Data> bytes = oo::DataFromOXZFile(*path))
       source = oo::str::decodeUnicodeText(bytes->stringView());
   }
   if (!source.has_value()) {
@@ -568,7 +572,7 @@ static void LoadCompatibilityScript(JSContext* context) {
     sLegacyConstRewriter = JS_DupValue(context, result);
   JS_FreeValue(context, result);
 
-  /*	The bundled QuickJS-ng is patched (subprojects/packagefiles/quickjs-ng)
+  /*	The bundled QuickJS-ng is patched (third_party/packagefiles/quickjs-ng)
           for SpiderMonkey behaviour OXPs rely on. Warn if this one isn't, e.g.
           a system library.
   */
@@ -632,7 +636,7 @@ bool OOJSValueToInt32(JSContext* context, JSValueConst value,
 //===========================================================================
 
 // A headless game's Math.random and default limit (OOJSSetHeadlessScripting).
-static std::optional<OOSeededRandom> sSeededMathRandom;
+static std::optional<oo::SeededRandom> sSeededMathRandom;
 static std::uint64_t sSeededMathRandomDraws;
 static double sHeadlessTimeLimit;
 
@@ -649,7 +653,7 @@ static JSValue SeededMathRandom(JSContext* context, JSValueConst /*thisValue*/,
 }
 
 void OOJSSetHeadlessScripting(std::optional<std::uint32_t> mathRandomSeed,
-                              OOTimeDelta defaultTimeLimit) {
+                              oo::TimeDelta defaultTimeLimit) {
   if (mathRandomSeed.has_value()) {
     sSeededMathRandom.emplace(*mathRandomSeed);
   } else {
@@ -690,7 +694,7 @@ static double MonotonicTime() {
 #endif
 }
 
-void OOJSStartTimeLimiterWithTimeLimit(OOTimeDelta limit) {
+void OOJSStartTimeLimiterWithTimeLimit(oo::TimeDelta limit) {
   if (sLimiterStartDepth++ == 0) {
     if (limit <= 0.0) {
       limit = sHeadlessTimeLimit > 0.0 ? sHeadlessTimeLimit : OOJS_TIME_LIMIT;
@@ -724,13 +728,13 @@ void OOJSResumeTimeLimiter() {
 #ifndef NDEBUG
 void OOJSResetTimeLimiter() { sLimiterStart = MonotonicTime(); }
 
-OOTimeDelta OOJSGetTimeLimiterLimit() { return sLimiterTimeLimit; }
+oo::TimeDelta OOJSGetTimeLimiterLimit() { return sLimiterTimeLimit; }
 
-void OOJSSetTimeLimiterLimit(OOTimeDelta limit) { sLimiterTimeLimit = limit; }
+void OOJSSetTimeLimiterLimit(oo::TimeDelta limit) { sLimiterTimeLimit = limit; }
 #endif
 
 #if OOJS_PROFILE
-void OOJSExcludeTimeFromLimiter(OOTimeDelta time) {
+void OOJSExcludeTimeFromLimiter(oo::TimeDelta time) {
   /*	Equivalent of pausing/resuming time limiter, except that it guarantees
           excluded time will match profiler overhead if there are no other
           pauses happening.
@@ -743,8 +747,10 @@ void OOJSExcludeTimeFromLimiter(OOTimeDelta time) {
         SpiderMonkey operation callback no watchdog thread is needed. Returning
         non-zero throws an uncatchable error, which unwinds all JS frames.
 */
-static int InterruptHandler(OOJSInterruptHandlerArg* arg, void* opaque) {
-  if (EXPECT(sLimiterStartDepth == 0 || sLimiterPauseDepth > 0)) return 0;
+static int InterruptHandler(OOJSInterruptHandlerArg* /*arg*/,
+                            void* /*opaque*/) {
+  if (sLimiterStartDepth == 0 || sLimiterPauseDepth > 0) [[likely]]
+    return 0;
 
   double elapsed = MonotonicTime() - sLimiterStart;
   if (elapsed <= sLimiterTimeLimit) return 0;
@@ -1097,16 +1103,15 @@ bool OOJSArgumentListGetNumber(JSContext* context,
 bool OOJSArgumentListGetNumberNoError(JSContext* context, int argc,
                                       JSValueConst* argv, double* outNumber,
                                       int* outConsumed) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   double value;
 
   OOCParameterAssert(context != nullptr && (argv != nullptr || argc == 0) &&
                      outNumber != nullptr);
 
   // Get value, if possible.
-  if (EXPECT_NOT(argc < 1 || JS_ToFloat64(context, &value, argv[0]) < 0 ||
-                 isnan(value))) {
+  if (argc < 1 || JS_ToFloat64(context, &value, argv[0]) < 0 || isnan(value))
+      [[unlikely]] {
     // ToNumber can throw (e.g. for a Symbol); this variant must not leave an
     // exception pending.
     if (JS_HasException(context))
@@ -1119,8 +1124,6 @@ bool OOJSArgumentListGetNumberNoError(JSContext* context, int argc,
   *outNumber = value;
   if (outConsumed != nullptr) *outConsumed = 1;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 //===========================================================================
@@ -1131,9 +1134,9 @@ JSAtom OOJSInternAtomPRIVATE(const char* name) {
   OOCParameterAssert(name != nullptr && name[0] != '\0');
 
   JSAtom atom = JS_NewAtom(OOJSAcquireContext(), name);
-  if (EXPECT_NOT(atom == JS_ATOM_NULL)) {
-    OORaiseException(OOGenericException,
-                     "Failed to initialize JS ID cache for \"%s\".", name);
+  if (atom == JS_ATOM_NULL) [[unlikely]] {
+    oo::RaiseException(oo::GenericException,
+                       "Failed to initialize JS ID cache for \"%s\".", name);
   }
   return atom;
 }
@@ -1150,7 +1153,7 @@ JSAtom OOJSIDFromString(const std::string& string) {
 
   JSAtom atom =
       JS_NewAtomLen(OOJSAcquireContext(), string.data(), string.size());
-  if (EXPECT(atom != JS_ATOM_NULL)) {
+  if (atom != JS_ATOM_NULL) [[likely]] {
     if (sAtomCache == nullptr)
       sAtomCache = new std::unordered_map<std::string, JSAtom>;
     sAtomCache->emplace(string, atom);
@@ -1186,8 +1189,8 @@ static JSValue JSArrayValueFromPList(JSContext* context,
     if (element.isNull()) continue;
     // JS_SetPropertyUint32() takes ownership of the value.
     JSValue elementValue = OOJSValueFromPList(context, element);
-    if (EXPECT_NOT(JS_SetPropertyUint32(context, result, i, elementValue) <
-                   0)) {
+    if (JS_SetPropertyUint32(context, result, i, elementValue) < 0)
+        [[unlikely]] {
       JS_FreeValue(context, JS_GetException(context));
       JS_FreeValue(context, result);
       return JS_UNDEFINED;
@@ -1214,8 +1217,8 @@ static JSValue JSObjectValueFromPList(JSContext* context,
     JSValue elementValue = OOJSValueFromPList(context, element);
     if (JS_IsUndefined(elementValue)) continue;
     // JS_SetProperty() takes ownership of the value.
-    if (EXPECT_NOT(JS_SetProperty(context, result, OOJSIDFromString(key),
-                                  elementValue) < 0)) {
+    if (JS_SetProperty(context, result, OOJSIDFromString(key), elementValue) <
+        0) [[unlikely]] {
       JS_FreeValue(context, JS_GetException(context));
       JS_FreeValue(context, result);
       return JS_UNDEFINED;
@@ -1240,14 +1243,14 @@ JSValue OOJSValueFromPList(JSContext* context, const oo::PList& plist) {
       // when it is in range.
       const oo::PList::Integer& integer = *plist.getIf<oo::PList::Integer>();
       if (integer.isUnsigned) {
-        const unsigned long long u = integer.unsignedValue();
-        if (u <= static_cast<unsigned long long>(INT32_MAX))
+        const std::uint64_t u = integer.unsignedValue();
+        if (u <= static_cast<std::uint64_t>(INT32_MAX))
           return JS_NewInt32(context, static_cast<int32_t>(u));
         return JS_NewNumber(context, static_cast<double>(u));
       }
-      const long long v = integer.value;
-      if (static_cast<long long>(INT32_MIN) <= v &&
-          v <= static_cast<long long>(INT32_MAX))
+      const std::int64_t v = integer.value;
+      if (static_cast<std::int64_t>(INT32_MIN) <= v &&
+          v <= static_cast<std::int64_t>(INT32_MAX))
         return JS_NewInt32(context, static_cast<int32_t>(v));
       return JS_NewNumber(context, static_cast<double>(v));
     }
@@ -1256,8 +1259,8 @@ JSValue OOJSValueFromPList(JSContext* context, const oo::PList& plist) {
       // The Foundation number's glue: a float type is always a double.
       double d = *plist.getIf<double>();
       if (plist.isSinglePrecision())
-        d = static_cast<double>(
-            static_cast<float>(d));  // +numberWithFloat: -doubleValue
+        // +numberWithFloat: -doubleValue
+        d = static_cast<double>(static_cast<float>(d));
       return JS_NewFloat64(context, d);
     }
 
@@ -1283,7 +1286,8 @@ JSValue OOJSValueFromPList(JSContext* context, const oo::PList& plist) {
         if (OOJSPrivateObject* glue =
                 dynamic_cast<OOJSPrivateObject*>(node->get()))
           return OOJSValueFromCxxObject(context, glue);
-        if (OONativeVector* box = dynamic_cast<OONativeVector*>(node->get()))
+        if (oo::NativeVector* box =
+                dynamic_cast<oo::NativeVector*>(node->get()))
           return OONativeVectorJSValueInContext(box, context);
         // An entity's node: the entity's JS value, which its object's forwarded
         // to.
@@ -1361,11 +1365,10 @@ std::string OOJSValue::description() const {
 
 std::optional<std::string> OOStringFromJSValueEvenIfNull(JSContext* context,
                                                          JSValueConst value) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   size_t length;
-  const char* chars = JS_ToCStringLen(
-      context, &length, value);  // Calls the value's toString method if needed.
+  // Calls the value's toString method if needed.
+  const char* chars = JS_ToCStringLen(context, &length, value);
   if (chars == nullptr) {
     JS_FreeValue(context, JS_GetException(context));
     return std::nullopt;
@@ -1374,20 +1377,16 @@ std::optional<std::string> OOStringFromJSValueEvenIfNull(JSContext* context,
   std::string result(chars, length);
   JS_FreeCString(context, chars);
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::optional<std::string> OOStringFromJSValue(JSContext* context,
                                                JSValueConst value) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
-  if (EXPECT(!JS_IsNull(value) && !JS_IsUndefined(value))) {
+  if (!JS_IsNull(value) && !JS_IsUndefined(value)) [[likely]] {
     return OOStringFromJSValueEvenIfNull(context, value);
   }
   return std::nullopt;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::string OOJSClassNameOfValue(JSContext* context, JSValueConst value) {
@@ -1415,8 +1414,7 @@ std::string OOJSClassNameOfValue(JSContext* context, JSValueConst value) {
 
 static std::string DescribeValue(JSContext* context, JSValueConst value,
                                  bool abbreviateObjects, bool recursing) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   if (JS_IsFunction(context, value)) {
     JSValue nameVal = JS_GetPropertyStr(context, value, "name");
     if (JS_IsException(nameVal)) {
@@ -1442,7 +1440,7 @@ static std::string DescribeValue(JSContext* context, JSValueConst value,
     const std::u16string units = oo::utf8ToUtf16(
         OOStringFromJSValueEvenIfNull(context, value).value_or(""));
     const std::string truncated = oo::utf16ToUtf8(std::u16string_view(
-        units.data(), MIN(units.size(), static_cast<size_t>(kMaxLength))));
+        units.data(), std::min(units.size(), static_cast<size_t>(kMaxLength))));
     result = "\"" + OOJSEscapedForJavaScriptLiteral(truncated) +
              ((units.size() > kMaxLength) ? "..." : "") + "\"";
   } else if (JS_IsArray(value)) {
@@ -1451,7 +1449,7 @@ static std::string DescribeValue(JSContext* context, JSValueConst value,
     if (JS_GetLength(context, value, &count) == 0) {
       if (!recursing) {
         std::string arrayDesc = "[";
-        int64_t i, effectiveCount = MIN(count, static_cast<int64_t>(4));
+        int64_t i, effectiveCount = std::min(count, static_cast<int64_t>(4));
         for (i = 0; i < effectiveCount; i++) {
           JSValue item =
               JS_GetPropertyUint32(context, value, static_cast<uint32_t>(i));
@@ -1469,14 +1467,14 @@ static std::string DescribeValue(JSContext* context, JSValueConst value,
         }
         if (effectiveCount != count) {
           arrayDesc += std::format(", ... <{} items total>]",
-                                   static_cast<long long>(count));
+                                   static_cast<std::int64_t>(count));
         } else {
           arrayDesc += "]";
         }
 
         result = arrayDesc;
       } else {
-        result = std::format("[<{} items>]", static_cast<long long>(count));
+        result = std::format("[<{} items>]", static_cast<std::int64_t>(count));
       }
     } else {
       JS_FreeValue(context, JS_GetException(context));
@@ -1496,8 +1494,6 @@ static std::string DescribeValue(JSContext* context, JSValueConst value,
   }
 
   return *result;
-
-  OOJS_PROFILE_EXIT
 }
 
 std::string OOJSDescribeValue(JSContext* context, JSValueConst value,
@@ -1533,10 +1529,10 @@ std::optional<std::string> OOJSConcatenationOfStringsFromJavaScriptValues(
   for (i = 0; i != count; ++i) {
     std::optional<std::string> element =
         OOStringFromJSValueEvenIfNull(context, values[i]);
-    if (!result)
-      result = element;  // a nil element left the result nil, as -mutableCopy
-                         // of nil did
-    else {
+    if (!result) {
+      // a nil element left the result nil, as -mutableCopy of nil did
+      result = element;
+    } else {
       *result += separator;
       if (element) *result += *element;
     }
@@ -1597,7 +1593,7 @@ std::string OOJSEscapedForJavaScriptLiteral(std::string_view string) {
 }
 
 // A vector box's JS value, a Vector3D.
-JSValue OONativeVectorJSValueInContext(OONativeVector* vector,
+JSValue OONativeVectorJSValueInContext(oo::NativeVector* vector,
                                        JSContext* context) {
   JSValue value = JS_UNDEFINED;
   VectorToJSValue(context, vector->getVector(), &value);
@@ -1627,7 +1623,7 @@ JSValue OONull::jsValueInContext(JSContext* /*context*/) { return JS_NULL; }
 //===========================================================================
 
 JSValue OOJSUnconstructableConstruct(JSContext* context, JSValueConst thisObj,
-                                     int argc, JSValueConst* argv) {
+                                     int /*argc*/, JSValueConst* /*argv*/) {
   // For constructors, this is new.target, i.e. the constructor function itself.
   JSValue nameVal = JS_GetPropertyStr(context, thisObj, "name");
   if (JS_IsException(nameVal)) {
@@ -1646,16 +1642,13 @@ JSValue OOJSUnconstructableConstruct(JSContext* context, JSValueConst thisObj,
 // The slot holds a C++ object: the C++ finalizer, which tells it its wrapper is
 // gone (clearJSSelf), releases the slot's retain and empties the slot.
 void OOJSObjectWrapperFinalize(JSRuntime* runtime, JSValueConst thisObj) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   OOJSCxxObjectWrapperFinalize(runtime, thisObj);
-
-  OOJS_PROFILE_EXIT
 }
 
 // The JS class names the object.
 JSValue OOJSObjectWrapperToString(JSContext* context, JSValueConst thisObj,
-                                  int argc, JSValueConst* argv) {
+                                  int /*argc*/, JSValueConst* /*argv*/) {
   OOJS_NATIVE_ENTER(context)
 
   std::optional<std::string> description;
@@ -1676,8 +1669,7 @@ JSValue OOJSObjectWrapperToString(JSContext* context, JSValueConst thisObj,
 //===========================================================================
 
 bool JSFunctionPredicate(Entity* entity, void* parameter) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   JSFunctionPredicateParameter* param =
       static_cast<JSFunctionPredicateParameter*>(parameter);
   bool result = false;
@@ -1686,11 +1678,11 @@ bool JSFunctionPredicate(Entity* entity, void* parameter) {
   OOCParameterAssert(param->context != nullptr);
   OOCParameterAssert(OOJSValueIsFunction(param->context, param->function));
 
-  if (EXPECT_NOT(param->errorFlag)) return false;
+  if (param->errorFlag) [[unlikely]]
+    return false;
 
-  JSValue arg = OOJSEntityJSValue(
-      entity, param->context);  // the C++ entity's glue; entity is required to
-                                // be non-nil (asserted above).
+  // the C++ entity's glue; entity is required to be non-nil (asserted above).
+  JSValue arg = OOJSEntityJSValue(entity, param->context);
 
   OOJSStartTimeLimiter();
   OOJSResumeTimeLimiter();
@@ -1710,8 +1702,6 @@ bool JSFunctionPredicate(Entity* entity, void* parameter) {
   }
 
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 namespace {
@@ -1734,52 +1724,49 @@ bool OOJavaScriptEngineIsPlanet(Entity* entity) {
   return entity != nullptr && entity->isPlanet();
 }
 
-OOEntityStatus OOJavaScriptEngineStatus(Entity* entity) {
-  return entity != nullptr ? entity->status() : OOEntityStatus{};
+oo::EntityStatus OOJavaScriptEngineStatus(Entity* entity) {
+  return entity != nullptr ? entity->status() : oo::EntityStatus{};
 }
 
 }  // namespace
 
-bool JSEntityIsJavaScriptVisiblePredicate(Entity* entity, void* parameter) {
-  OOJS_PROFILE_ENTER
+bool JSEntityIsJavaScriptVisiblePredicate(Entity* entity, void* /*parameter*/) {
+  OOJS_PROFILE_SCOPE();
 
   return OOJavaScriptEngineIsVisibleToScripts(entity);
-
-  OOJS_PROFILE_EXIT
 }
 
-bool JSEntityIsJavaScriptSearchablePredicate(Entity* entity, void* parameter) {
-  OOJS_PROFILE_ENTER
+bool JSEntityIsJavaScriptSearchablePredicate(Entity* entity,
+                                             void* /*parameter*/) {
+  OOJS_PROFILE_SCOPE();
 
   if (!OOJavaScriptEngineIsVisibleToScripts(entity)) return false;
   if (OOJavaScriptEngineIsShip(entity)) {
     if (OOJavaScriptEngineIsSubEntity(entity)) return false;
-    if (OOJavaScriptEngineStatus(entity) == OOEntityStatus::kCockpitDisplay)
+    if (OOJavaScriptEngineStatus(entity) == oo::EntityStatus::kCockpitDisplay)
       return false;  // Demo ship
     return true;
   } else if (OOJavaScriptEngineIsPlanet(entity)) {
-    switch (static_cast<OOPlanetEntity*>(entity)
-                ->planetType())  // a planet: not nil
-    {
-      case OOStellarBodyType::kMoon:
-      case OOStellarBodyType::kNormalPlanet:
-      case OOStellarBodyType::kSun:
+    switch (static_cast<oo::PlanetEntity*>(entity)->planetType()) {
+      // a planet: not nil
+      case oo::StellarBodyType::kMoon:
+      case oo::StellarBodyType::kNormalPlanet:
+      case oo::StellarBodyType::kSun:
         return true;
 
-      case OOStellarBodyType::kMiniature:
+      case oo::StellarBodyType::kMiniature:
         return false;
     }
   }
 
   return true;  // would happen if we added a new script-visible class
-
-  OOJS_PROFILE_EXIT
 }
 
-bool JSEntityIsDemoShipPredicate(Entity* entity, void* parameter) {
+bool JSEntityIsDemoShipPredicate(Entity* entity, void* /*parameter*/) {
   return (OOJavaScriptEngineIsVisibleToScripts(entity) &&
           OOJavaScriptEngineIsShip(entity) &&
-          OOJavaScriptEngineStatus(entity) == OOEntityStatus::kCockpitDisplay &&
+          OOJavaScriptEngineStatus(entity) ==
+              oo::EntityStatus::kCockpitDisplay &&
           !OOJavaScriptEngineIsSubEntity(entity));
 }
 
@@ -1794,19 +1781,16 @@ bool JSEntityIsDemoShipPredicate(Entity* entity, void* parameter) {
 //===========================================================================
 
 oo::PList OOJSDictionaryFromJSValue(JSContext* context, JSValueConst value) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
-  if (EXPECT_NOT(!JS_IsObject(value))) {
+  if (!JS_IsObject(value)) [[unlikely]] {
     return oo::PList();
   }
   return OOJSDictionaryFromJSObject(context, value);
-
-  OOJS_PROFILE_EXIT
 }
 
 oo::PList OOJSDictionaryFromJSObject(JSContext* context, JSValueConst object) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   JSPropertyEnum* properties = nullptr;
   uint32_t i, count;
   oo::PList::Dict result;
@@ -1837,19 +1821,16 @@ oo::PList OOJSDictionaryFromJSObject(JSContext* context, JSValueConst object) {
 
   JS_FreePropertyEnum(context, properties, count);
   return oo::PList(std::move(result));
-
-  OOJS_PROFILE_EXIT
 }
 
 oo::PList OOJSDictionaryFromStringTable(JSContext* context,
                                         JSValueConst tableValue) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   JSPropertyEnum* properties = nullptr;
   uint32_t i, count;
   oo::PList::Dict result;
 
-  if (EXPECT_NOT(JS_IsNull(tableValue) || JS_IsUndefined(tableValue))) {
+  if (JS_IsNull(tableValue) || JS_IsUndefined(tableValue)) [[unlikely]] {
     return oo::PList();
   }
 
@@ -1887,19 +1868,17 @@ oo::PList OOJSDictionaryFromStringTable(JSContext* context,
   JS_FreePropertyEnum(context, properties, count);
   JS_FreeValue(context, tableObject);
   return oo::PList(std::move(result));
-
-  OOJS_PROFILE_EXIT
 }
 
 // Indexed by class ID; process lifetime.
-static OOJSClassConverterCallback sObjectConverters[kOOJSMaxClassID];
+static std::array<OOJSClassConverterCallback, kOOJSMaxClassID>
+    sObjectConverters = {};
 
 JSClassID gOOJSObjectClassID, gOOJSStringClassID, gOOJSArrayClassID,
     gOOJSNumberClassID, gOOJSBooleanClassID;
 
 oo::PList OOJSPListFromJSValue(JSContext* context, JSValueConst value) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   if (JS_IsNull(value) || JS_IsUndefined(value)) return oo::PList();
 
   int32_t intValue;
@@ -1924,8 +1903,6 @@ oo::PList OOJSPListFromJSValue(JSContext* context, JSValueConst value) {
     return OOJSPListFromJSObject(context, value);
   }
   return oo::PList();
-
-  OOJS_PROFILE_EXIT
 }
 
 static oo::PList PListFromJSArray(JSContext* context, JSValueConst array);
@@ -1944,8 +1921,7 @@ static oo::PList JSBooleanConverter(JSContext* context, JSValueConst object);
 static oo::PList JSObjectConverter(JSContext* context, JSValueConst object);
 
 oo::PList OOJSPListFromJSObject(JSContext* context, JSValueConst object) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   if (!JS_IsObject(object)) return oo::PList();
 
   JSClassID classID = JS_GetClassID(object);
@@ -1956,8 +1932,6 @@ oo::PList OOJSPListFromJSObject(JSContext* context, JSValueConst object) {
   // The engine's own converters build the PList; a private-object converter
   // gives an Object node.
   return converter(context, object);
-
-  OOJS_PROFILE_EXIT
 }
 
 // The slot holds a C++ object: a node of it when it is a node's foreign

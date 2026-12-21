@@ -29,20 +29,22 @@ MA 02110-1301, USA.
 */
 
 #include <array>
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
 
 #include "Entity.h"
-#include "OOPlanetEntity.h"
-#include "OOShaderUniformMethodType.h"  // the shader binding member table
-#include "OOTypeEncodings.h"            // the rows' measured encodings
-#include "OOVisualEffectEntity.h"
-#include "OOWaypointEntity.h"
+#include "PlanetEntity.h"
 #include "PlayerEntity.h"
 #include "ProxyPlayerEntity.h"
+#include "ShaderUniformMethodType.h"  // the shader binding member table
 #include "ShipEntity.h"
+#include "ValueType.h"
+#include "VisualEffectEntity.h"
+#include "WaypointEntity.h"
 
 // -unsignedIntValue of the number a system-data query returned (nil: 0).
 static unsigned UnsignedIntValueOf(const oo::PList& value) {
@@ -51,7 +53,7 @@ static unsigned UnsignedIntValueOf(const oo::PList& value) {
 
 // Clock time.
 GLfloat Entity::clock() {
-  return (PLAYER != nullptr ? PLAYER->clockTime() : 0.0);
+  return (PLAYER != nullptr ? static_cast<GLfloat>(PLAYER->clockTime()) : 0.0);
 }
 
 // System "flavour" numbers.
@@ -103,29 +105,32 @@ namespace {
 ShipEntity* ShipPart(Entity* entity) {
   return dynamic_cast<ShipEntity*>(entity);
 }
-OOVisualEffectEntity* EffectPart(Entity* entity) {
-  return dynamic_cast<OOVisualEffectEntity*>(entity);
+
+oo::VisualEffectEntity* EffectPart(Entity* entity) {
+  return dynamic_cast<oo::VisualEffectEntity*>(entity);
 }
+
 PlayerEntity* PlayerEntityPart(Entity* entity) {
   return dynamic_cast<PlayerEntity*>(entity);
 }
+
 ProxyPlayerEntity* ProxyPart(Entity* entity) {
   return dynamic_cast<ProxyPlayerEntity*>(entity);
 }
 
 template <typename R>
-void StoreShaderBindingValue(OOShaderBindingValue& out, R value) {
+void StoreShaderBindingValue(oo::ShaderBindingValue& out, R value) {
   if constexpr (std::is_same_v<R, Vector>)
     out.v = value;
   else if constexpr (std::is_same_v<R, HPVector>)
     out.hpv = value;
   else if constexpr (std::is_same_v<R, Quaternion>)
     out.q = value;
-  else if constexpr (std::is_same_v<R, OOMatrix>)
+  else if constexpr (std::is_same_v<R, oo::Matrix>)
     out.m = value;
   else if constexpr (std::is_same_v<R, NSPoint>)
     out.p = value;
-  else if constexpr (std::is_same_v<R, OOColor*>)
+  else if constexpr (std::is_same_v<R, oo::Color*>)
     out.color = value;  // borrowed (fogUniform)
   else if constexpr (std::is_floating_point_v<R>)
     out.f = value;
@@ -134,423 +139,420 @@ void StoreShaderBindingValue(OOShaderBindingValue& out, R value) {
   else if constexpr (std::is_same_v<R, signed char>)
     out.i =
         value < 0
-            ? static_cast<long long>(static_cast<unsigned char>(value)) - 256
-            : static_cast<long long>(static_cast<unsigned char>(value));
+            ? static_cast<std::int64_t>(static_cast<unsigned char>(value)) - 256
+            : static_cast<std::int64_t>(static_cast<unsigned char>(value));
   else
-    out.i = static_cast<long long>(value);  // integers and enums
+    out.i = static_cast<std::int64_t>(value);  // integers and enums
 }
 
 struct EntityShaderBindingRow {
   const char* name;
-  const char* encoding;  // @encode() of the method's return type
+  oo::ValueType type;  // the method's return type's kind
   bool (*answers)(Entity* part);
-  void (*get)(Entity* part, OOShaderBindingValue& out);
+  void (*get)(Entity* part, oo::ShaderBindingValue& out);
 };
 
 constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
-    {"position", kOOTypeEncoding<HPVector>,
-     [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+    {"position", oo::kValueType<HPVector>, [](Entity*) -> bool { return true; },
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> HPVector { return part->getPosition(); }());
      }},
-    {"orientation", kOOTypeEncoding<Quaternion>,
+    {"orientation", oo::kValueType<Quaternion>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> Quaternion { return part->getOrientation(); }());
      }},
-    {"relativePosition", kOOTypeEncoding<Vector>,
+    {"relativePosition", oo::kValueType<Vector>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> Vector { return part->relativePosition(); }());
      }},
-    {"viewpointOffset", kOOTypeEncoding<Vector>,
+    {"viewpointOffset", oo::kValueType<Vector>,
      [](Entity* part) -> bool { return PlayerEntityPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
          PlayerEntity* player = PlayerEntityPart(part);
          return player != nullptr ? player->viewpointOffset() : kZeroVector;
        }());
      }},
-    {"collisionRadius", kOOTypeEncoding<GLfloat>,
+    {"collisionRadius", oo::kValueType<GLfloat>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> GLfloat { return part->collisionRadius(); }());
      }},
-    {"mass", kOOTypeEncoding<GLfloat>, [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+    {"mass", oo::kValueType<GLfloat>, [](Entity*) -> bool { return true; },
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> GLfloat { return part->getMass(); }());
      }},
-    {"energy", kOOTypeEncoding<GLfloat>, [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+    {"energy", oo::kValueType<GLfloat>, [](Entity*) -> bool { return true; },
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> GLfloat { return part->getEnergy(); }());
      }},
-    {"maxEnergy", kOOTypeEncoding<GLfloat>,
-     [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+    {"maxEnergy", oo::kValueType<GLfloat>, [](Entity*) -> bool { return true; },
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> GLfloat { return part->getMaxEnergy(); }());
      }},
-    {"universalTime", kOOTypeEncoding<GLfloat>,
+    {"universalTime", oo::kValueType<GLfloat>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> GLfloat { return part->universalTime(); }());
      }},
-    {"spawnTime", kOOTypeEncoding<GLfloat>,
-     [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+    {"spawnTime", oo::kValueType<GLfloat>, [](Entity*) -> bool { return true; },
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> GLfloat { return part->getSpawnTime(); }());
      }},
-    {"timeElapsedSinceSpawn", kOOTypeEncoding<GLfloat>,
+    {"timeElapsedSinceSpawn", oo::kValueType<GLfloat>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          return part->timeElapsedSinceSpawn();
        }());
      }},
-    {"throwingSparks", kOOTypeEncoding<bool>,
+    {"throwingSparks", oo::kValueType<bool>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> bool { return part->throwingSparks(); }());
      }},
-    {"clock", kOOTypeEncoding<GLfloat>, [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+    {"clock", oo::kValueType<GLfloat>, [](Entity*) -> bool { return true; },
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out,
                                [part]() -> GLfloat { return part->clock(); }());
      }},
-    {"pseudoFixedD100", kOOTypeEncoding<unsigned>,
+    {"pseudoFixedD100", oo::kValueType<unsigned>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> unsigned { return part->pseudoFixedD100(); }());
      }},
-    {"pseudoFixedD256", kOOTypeEncoding<unsigned>,
+    {"pseudoFixedD256", oo::kValueType<unsigned>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> unsigned { return part->pseudoFixedD256(); }());
      }},
-    {"systemGovernment", kOOTypeEncoding<unsigned>,
+    {"systemGovernment", oo::kValueType<unsigned>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> unsigned { return part->systemGovernment(); }());
      }},
-    {"systemEconomy", kOOTypeEncoding<unsigned>,
+    {"systemEconomy", oo::kValueType<unsigned>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> unsigned { return part->systemEconomy(); }());
      }},
-    {"systemTechLevel", kOOTypeEncoding<unsigned>,
+    {"systemTechLevel", oo::kValueType<unsigned>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> unsigned { return part->systemTechLevel(); }());
      }},
-    {"systemPopulation", kOOTypeEncoding<unsigned>,
+    {"systemPopulation", oo::kValueType<unsigned>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> unsigned { return part->systemPopulation(); }());
      }},
-    {"systemProductivity", kOOTypeEncoding<unsigned>,
+    {"systemProductivity", oo::kValueType<unsigned>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> unsigned { return part->systemProductivity(); }());
      }},
-    {"isBeacon", kOOTypeEncoding<bool>,
+    {"isBeacon", oo::kValueType<bool>,
      [](Entity* part) -> bool {
-       return dynamic_cast<OOWaypointEntity*>(part) != nullptr ||
+       return dynamic_cast<oo::WaypointEntity*>(part) != nullptr ||
               ShipPart(part) != nullptr || EffectPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          if (ShipEntity* ship = ShipPart(part)) return ship->isBeacon();
-         if (OOVisualEffectEntity* effect = EffectPart(part))
+         if (oo::VisualEffectEntity* effect = EffectPart(part))
            return effect->isBeacon();
-         OOWaypointEntity* waypoint = dynamic_cast<OOWaypointEntity*>(part);
+         oo::WaypointEntity* waypoint = dynamic_cast<oo::WaypointEntity*>(part);
          return waypoint != nullptr ? waypoint->isBeacon() : false;
        }());
      }},
-    {"isFrangible", kOOTypeEncoding<bool>,
+    {"isFrangible", oo::kValueType<bool>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getIsFrangible() : false;
        }());
      }},
-    {"isCloaked", kOOTypeEncoding<bool>,
+    {"isCloaked", oo::kValueType<bool>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->isCloaked() : false;
        }());
      }},
-    {"isJammingScanning", kOOTypeEncoding<bool>,
+    {"isJammingScanning", oo::kValueType<bool>,
      [](Entity* part) -> bool {
-       return dynamic_cast<OOWaypointEntity*>(part) != nullptr ||
+       return dynamic_cast<oo::WaypointEntity*>(part) != nullptr ||
               ShipPart(part) != nullptr || EffectPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          if (ShipEntity* ship = ShipPart(part))
            return ship->isJammingScanning();
-         if (OOVisualEffectEntity* effect = EffectPart(part))
+         if (oo::VisualEffectEntity* effect = EffectPart(part))
            return effect->isJammingScanning();
-         OOWaypointEntity* waypoint = dynamic_cast<OOWaypointEntity*>(part);
+         oo::WaypointEntity* waypoint = dynamic_cast<oo::WaypointEntity*>(part);
          return waypoint != nullptr ? waypoint->isJammingScanning() : false;
        }());
      }},
-    {"hasMilitaryScannerFilter", kOOTypeEncoding<bool>,
+    {"hasMilitaryScannerFilter", oo::kValueType<bool>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->hasMilitaryScannerFilter() : false;
        }());
      }},
-    {"messageTime", kOOTypeEncoding<double>,
+    {"messageTime", oo::kValueType<double>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> double {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getMessageTime() : double{};
        }());
      }},
-    {"escortCount", kOOTypeEncoding<uint8_t>,
+    {"escortCount", oo::kValueType<uint8_t>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> uint8_t {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->escortCount() : uint8_t{};
        }());
      }},
-    {"hasHostileTarget", kOOTypeEncoding<bool>,
+    {"hasHostileTarget", oo::kValueType<bool>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->hasHostileTarget() : false;
        }());
      }},
-    {"weaponRange", kOOTypeEncoding<GLfloat>,
+    {"weaponRange", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getWeaponRange() : GLfloat{};
        }());
      }},
-    {"scannerRange", kOOTypeEncoding<GLfloat>,
+    {"scannerRange", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getScannerRange() : GLfloat{};
        }());
      }},
-    {"withinStationAegis", kOOTypeEncoding<bool>,
+    {"withinStationAegis", oo::kValueType<bool>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->withinStationAegis() : false;
        }());
      }},
-    {"fuel", kOOTypeEncoding<OOFuelQuantity>,
+    {"fuel", oo::kValueType<oo::FuelQuantity>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
-       StoreShaderBindingValue(out, [part]() -> OOFuelQuantity {
+     [](Entity* part, oo::ShaderBindingValue& out) {
+       StoreShaderBindingValue(out, [part]() -> oo::FuelQuantity {
          ShipEntity* ship = ShipPart(part);
-         return ship != nullptr ? ship->getFuel() : OOFuelQuantity{};
+         return ship != nullptr ? ship->getFuel() : oo::FuelQuantity{};
        }());
      }},
-    {"flightPitch", kOOTypeEncoding<GLfloat>,
+    {"flightPitch", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getFlightPitch() : GLfloat{};
        }());
      }},
-    {"flightRoll", kOOTypeEncoding<GLfloat>,
+    {"flightRoll", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getFlightRoll() : GLfloat{};
        }());
      }},
-    {"flightYaw", kOOTypeEncoding<GLfloat>,
+    {"flightYaw", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getFlightYaw() : GLfloat{};
        }());
      }},
-    {"flightSpeed", kOOTypeEncoding<GLfloat>,
+    {"flightSpeed", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getFlightSpeed() : GLfloat{};
        }());
      }},
-    {"maxFlightSpeed", kOOTypeEncoding<GLfloat>,
+    {"maxFlightSpeed", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getMaxFlightSpeed() : GLfloat{};
        }());
      }},
-    {"speedFactor", kOOTypeEncoding<GLfloat>,
+    {"speedFactor", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->speedFactor() : GLfloat{};
        }());
      }},
-    {"damage", kOOTypeEncoding<int>,
+    {"damage", oo::kValueType<int>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> int {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->damage() : int{};
        }());
      }},
-    {"laserHeatLevel", kOOTypeEncoding<GLfloat>,
+    {"laserHeatLevel", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->laserHeatLevel() : GLfloat{};
        }());
      }},
-    {"hullHeatLevel", kOOTypeEncoding<GLfloat>,
+    {"hullHeatLevel", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool {
        return EffectPart(part) != nullptr || ShipPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
-         if (OOVisualEffectEntity* effect = EffectPart(part))
+         if (oo::VisualEffectEntity* effect = EffectPart(part))
            return effect->hullHeatLevel();
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->hullHeatLevel() : GLfloat{};
        }());
      }},
-    {"entityPersonality", kOOTypeEncoding<GLfloat>,
+    {"entityPersonality", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->entityPersonality() : GLfloat{};
        }());
      }},
-    {"entityPersonalityInt", kOOTypeEncoding<GLint>,
+    {"entityPersonalityInt", oo::kValueType<GLint>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLint {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->entityPersonalityInt() : GLint{};
        }());
      }},
-    {"numberOfScannedShips", kOOTypeEncoding<int>,
+    {"numberOfScannedShips", oo::kValueType<int>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> int {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->numberOfScannedShips() : int{};
        }());
      }},
-    {"destination", kOOTypeEncoding<HPVector>,
+    {"destination", oo::kValueType<HPVector>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> HPVector {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->destination() : kZeroHPVector;
        }());
      }},
-    {"rangeToDestination", kOOTypeEncoding<GLfloat>,
+    {"rangeToDestination", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->rangeToDestination() : GLfloat{};
        }());
      }},
-    {"rangeToPrimaryTarget", kOOTypeEncoding<double>,
+    {"rangeToPrimaryTarget", oo::kValueType<double>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> double {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->rangeToPrimaryTarget() : double{};
        }());
      }},
-    {"isHulk", kOOTypeEncoding<bool>,
+    {"isHulk", oo::kValueType<bool>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->getIsHulk() : false;
        }());
      }},
-    {"lightsActive", kOOTypeEncoding<bool>,
+    {"lightsActive", oo::kValueType<bool>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->lightsActive() : false;
        }());
      }},
-    {"legalStatus", kOOTypeEncoding<int>,
+    {"legalStatus", oo::kValueType<int>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> int {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->legalStatus() : int{};
        }());
      }},
-    {"velocity", kOOTypeEncoding<Vector>, [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+    {"velocity", oo::kValueType<Vector>, [](Entity*) -> bool { return true; },
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
            out, [part]() -> Vector { return part->getVelocity(); }());
      }},
-    {"missileCapacity", kOOTypeEncoding<std::size_t>,
+    {"missileCapacity", oo::kValueType<std::size_t>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> std::size_t {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->missileCapacity() : std::size_t{};
        }());
      }},
-    {"missileCount", kOOTypeEncoding<std::size_t>,
+    {"missileCount", oo::kValueType<std::size_t>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> std::size_t {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->missileCount() : std::size_t{};
        }());
      }},
-    {"fuelLeakRate", kOOTypeEncoding<float>,
+    {"fuelLeakRate", oo::kValueType<float>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> float {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->fuelLeakRate();
@@ -558,11 +560,11 @@ constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
          return player != nullptr ? player->fuelLeakRate() : float{};
        }());
      }},
-    {"massLocked", kOOTypeEncoding<bool>,
+    {"massLocked", oo::kValueType<bool>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->massLocked();
@@ -570,11 +572,11 @@ constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
          return player != nullptr ? player->massLocked() : false;
        }());
      }},
-    {"atHyperspeed", kOOTypeEncoding<bool>,
+    {"atHyperspeed", oo::kValueType<bool>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->atHyperspeed();
@@ -582,11 +584,11 @@ constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
          return player != nullptr ? player->atHyperspeed() : false;
        }());
      }},
-    {"dialForwardShield", kOOTypeEncoding<GLfloat>,
+    {"dialForwardShield", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->dialForwardShield();
@@ -594,11 +596,11 @@ constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
          return player != nullptr ? player->dialForwardShield() : GLfloat{};
        }());
      }},
-    {"dialAftShield", kOOTypeEncoding<GLfloat>,
+    {"dialAftShield", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->dialAftShield();
@@ -606,49 +608,50 @@ constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
          return player != nullptr ? player->dialAftShield() : GLfloat{};
        }());
      }},
-    {"dialMissileStatus", kOOTypeEncoding<OOMissileStatus>,
+    {"dialMissileStatus", oo::kValueType<oo::MissileStatus>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
-       StoreShaderBindingValue(out, [part]() -> OOMissileStatus {
+     [](Entity* part, oo::ShaderBindingValue& out) {
+       StoreShaderBindingValue(out, [part]() -> oo::MissileStatus {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->dialMissileStatus();
          PlayerEntity* player = PlayerEntityPart(part);
          return player != nullptr ? player->dialMissileStatus()
-                                  : OOMissileStatus{};
+                                  : oo::MissileStatus{};
        }());
      }},
-    {"dialFuelScoopStatus", kOOTypeEncoding<OOFuelScoopStatus>,
+    {"dialFuelScoopStatus", oo::kValueType<oo::FuelScoopStatus>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
-       StoreShaderBindingValue(out, [part]() -> OOFuelScoopStatus {
+     [](Entity* part, oo::ShaderBindingValue& out) {
+       StoreShaderBindingValue(out, [part]() -> oo::FuelScoopStatus {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->dialFuelScoopStatus();
          PlayerEntity* player = PlayerEntityPart(part);
          return player != nullptr ? player->dialFuelScoopStatus()
-                                  : OOFuelScoopStatus{};
+                                  : oo::FuelScoopStatus{};
        }());
      }},
-    {"compassMode", kOOTypeEncoding<OOCompassMode>,
+    {"compassMode", oo::kValueType<oo::CompassMode>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
-       StoreShaderBindingValue(out, [part]() -> OOCompassMode {
+     [](Entity* part, oo::ShaderBindingValue& out) {
+       StoreShaderBindingValue(out, [part]() -> oo::CompassMode {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->compassMode();
          PlayerEntity* player = PlayerEntityPart(part);
-         return player != nullptr ? player->getCompassMode() : OOCompassMode{};
+         return player != nullptr ? player->getCompassMode()
+                                  : oo::CompassMode{};
        }());
      }},
-    {"dialIdentEngaged", kOOTypeEncoding<bool>,
+    {"dialIdentEngaged", oo::kValueType<bool>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> bool {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->dialIdentEngaged();
@@ -656,19 +659,19 @@ constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
          return player != nullptr ? player->dialIdentEngaged() : false;
        }());
      }},
-    {"alertCondition", kOOTypeEncoding<OOAlertCondition>,
+    {"alertCondition", oo::kValueType<oo::AlertCondition>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
-       StoreShaderBindingValue(out, [part]() -> OOAlertCondition {
+     [](Entity* part, oo::ShaderBindingValue& out) {
+       StoreShaderBindingValue(out, [part]() -> oo::AlertCondition {
          ShipEntity* ship = ShipPart(part);
-         return ship != nullptr ? ship->alertCondition() : OOAlertCondition{};
+         return ship != nullptr ? ship->alertCondition() : oo::AlertCondition{};
        }());
      }},
-    {"trumbleCount", kOOTypeEncoding<std::size_t>,
+    {"trumbleCount", oo::kValueType<std::size_t>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> std::size_t {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->trumbleCount();
@@ -679,155 +682,155 @@ constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
     // The other names whitelist.plist permits, each
     // with its return type, whether it applies and its getter.
     // The planet's five:
-    {"airColorAsVector", kOOTypeEncoding<Vector>,
+    {"airColorAsVector", oo::kValueType<Vector>,
      [](Entity* part) -> bool {
-       return dynamic_cast<OOPlanetEntity*>(part) != nullptr;
+       return dynamic_cast<oo::PlanetEntity*>(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
-         OOPlanetEntity* planet = dynamic_cast<OOPlanetEntity*>(part);
+         oo::PlanetEntity* planet = dynamic_cast<oo::PlanetEntity*>(part);
          return planet != nullptr ? planet->airColorAsVector() : kZeroVector;
        }());
      }},
-    {"illuminationColorAsVector", kOOTypeEncoding<Vector>,
+    {"illuminationColorAsVector", oo::kValueType<Vector>,
      [](Entity* part) -> bool {
-       return dynamic_cast<OOPlanetEntity*>(part) != nullptr;
+       return dynamic_cast<oo::PlanetEntity*>(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
-         OOPlanetEntity* planet = dynamic_cast<OOPlanetEntity*>(part);
+         oo::PlanetEntity* planet = dynamic_cast<oo::PlanetEntity*>(part);
          return planet != nullptr ? planet->illuminationColorAsVector()
                                   : kZeroVector;
        }());
      }},
-    {"airColorMixRatio", kOOTypeEncoding<float>,
+    {"airColorMixRatio", oo::kValueType<float>,
      [](Entity* part) -> bool {
-       return dynamic_cast<OOPlanetEntity*>(part) != nullptr;
+       return dynamic_cast<oo::PlanetEntity*>(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> float {
-         OOPlanetEntity* planet = dynamic_cast<OOPlanetEntity*>(part);
+         oo::PlanetEntity* planet = dynamic_cast<oo::PlanetEntity*>(part);
          return planet != nullptr ? planet->airColorMixRatio() : 0.0f;
        }());
      }},
-    {"airDensity", kOOTypeEncoding<float>,
+    {"airDensity", oo::kValueType<float>,
      [](Entity* part) -> bool {
-       return dynamic_cast<OOPlanetEntity*>(part) != nullptr;
+       return dynamic_cast<oo::PlanetEntity*>(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> float {
-         OOPlanetEntity* planet = dynamic_cast<OOPlanetEntity*>(part);
+         oo::PlanetEntity* planet = dynamic_cast<oo::PlanetEntity*>(part);
          return planet != nullptr ? planet->airDensity() : 0.0f;
        }());
      }},
-    {"terminatorThresholdVector", kOOTypeEncoding<Vector>,
+    {"terminatorThresholdVector", oo::kValueType<Vector>,
      [](Entity* part) -> bool {
-       return dynamic_cast<OOPlanetEntity*>(part) != nullptr;
+       return dynamic_cast<oo::PlanetEntity*>(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
-         OOPlanetEntity* planet = dynamic_cast<OOPlanetEntity*>(part);
+         oo::PlanetEntity* planet = dynamic_cast<oo::PlanetEntity*>(part);
          return planet != nullptr ? planet->terminatorThresholdVector()
                                   : kZeroVector;
        }());
      }},
     // The root's own:
-    {"cameraRelativePosition", kOOTypeEncoding<Vector>,
+    {"cameraRelativePosition", oo::kValueType<Vector>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
          return part->getCameraRelativePosition();
        }());
      }},
-    {"fogUniform", kOOTypeEncoding<OOColor*>,
+    {"fogUniform", oo::kValueType<oo::Color*>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(
-           out, [part]() -> OOColor* { return part->fogUniform().get(); }());
+           out, [part]() -> oo::Color* { return part->fogUniform().get(); }());
      }},  // borrowed: the entity holds it
     // The ship family's, found by name (an effect's part answers the three
     // vectors too):
-    {"forwardVector", kOOTypeEncoding<Vector>,
+    {"forwardVector", oo::kValueType<Vector>,
      [](Entity* part) -> bool {
        return EffectPart(part) != nullptr || ShipPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
-         if (OOVisualEffectEntity* effect = EffectPart(part))
+         if (oo::VisualEffectEntity* effect = EffectPart(part))
            return effect->forwardVector();
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->forwardVector() : kZeroVector;
        }());
      }},
-    {"upVector", kOOTypeEncoding<Vector>,
+    {"upVector", oo::kValueType<Vector>,
      [](Entity* part) -> bool {
        return EffectPart(part) != nullptr || ShipPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
-         if (OOVisualEffectEntity* effect = EffectPart(part))
+         if (oo::VisualEffectEntity* effect = EffectPart(part))
            return effect->upVector();
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->upVector() : kZeroVector;
        }());
      }},
-    {"rightVector", kOOTypeEncoding<Vector>,
+    {"rightVector", oo::kValueType<Vector>,
      [](Entity* part) -> bool {
        return EffectPart(part) != nullptr || ShipPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
-         if (OOVisualEffectEntity* effect = EffectPart(part))
+         if (oo::VisualEffectEntity* effect = EffectPart(part))
            return effect->rightVector();
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->rightVector() : kZeroVector;
        }());
      }},
-    {"weaponRecoveryTime", kOOTypeEncoding<GLfloat>,
+    {"weaponRecoveryTime", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->weaponRecoveryTime() : GLfloat{};
        }());
      }},
-    {"laserHeatLevelAft", kOOTypeEncoding<GLfloat>,
+    {"laserHeatLevelAft", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->laserHeatLevelAft() : GLfloat{};
        }());
      }},
-    {"laserHeatLevelForward", kOOTypeEncoding<GLfloat>,
+    {"laserHeatLevelForward", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->laserHeatLevelForward() : GLfloat{};
        }());
      }},
-    {"laserHeatLevelPort", kOOTypeEncoding<GLfloat>,
+    {"laserHeatLevelPort", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->laserHeatLevelPort() : GLfloat{};
        }());
      }},
-    {"laserHeatLevelStarboard", kOOTypeEncoding<GLfloat>,
+    {"laserHeatLevelStarboard", oo::kValueType<GLfloat>,
      [](Entity* part) -> bool { return ShipPart(part) != nullptr; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
          ShipEntity* ship = ShipPart(part);
          return ship != nullptr ? ship->laserHeatLevelStarboard() : GLfloat{};
        }());
      }},
-    {"tradeInFactor", kOOTypeEncoding<int>,
+    {"tradeInFactor", oo::kValueType<int>,
      [](Entity* part) -> bool {
        return ProxyPart(part) != nullptr || PlayerEntityPart(part) != nullptr;
      },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> int {
          if (ProxyPlayerEntity* proxy = ProxyPart(part))
            return proxy->tradeInFactor();
@@ -837,49 +840,49 @@ constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
      }},
     // The visual effect's, found by name: any entity answers these, 0 for any
     // but an effect's part.
-    {"shaderFloat1", kOOTypeEncoding<GLfloat>,
+    {"shaderFloat1", oo::kValueType<GLfloat>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
-         OOVisualEffectEntity* effect = EffectPart(part);
+         oo::VisualEffectEntity* effect = EffectPart(part);
          return effect != nullptr ? effect->shaderFloat1() : GLfloat{};
        }());
      }},
-    {"shaderFloat2", kOOTypeEncoding<GLfloat>,
+    {"shaderFloat2", oo::kValueType<GLfloat>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> GLfloat {
-         OOVisualEffectEntity* effect = EffectPart(part);
+         oo::VisualEffectEntity* effect = EffectPart(part);
          return effect != nullptr ? effect->shaderFloat2() : GLfloat{};
        }());
      }},
-    {"shaderInt1", kOOTypeEncoding<int>, [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+    {"shaderInt1", oo::kValueType<int>, [](Entity*) -> bool { return true; },
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> int {
-         OOVisualEffectEntity* effect = EffectPart(part);
+         oo::VisualEffectEntity* effect = EffectPart(part);
          return effect != nullptr ? effect->shaderInt1() : 0;
        }());
      }},
-    {"shaderInt2", kOOTypeEncoding<int>, [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+    {"shaderInt2", oo::kValueType<int>, [](Entity*) -> bool { return true; },
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> int {
-         OOVisualEffectEntity* effect = EffectPart(part);
+         oo::VisualEffectEntity* effect = EffectPart(part);
          return effect != nullptr ? effect->shaderInt2() : 0;
        }());
      }},
-    {"shaderVector1", kOOTypeEncoding<Vector>,
+    {"shaderVector1", oo::kValueType<Vector>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
-         OOVisualEffectEntity* effect = EffectPart(part);
+         oo::VisualEffectEntity* effect = EffectPart(part);
          return effect != nullptr ? effect->shaderVector1() : kZeroVector;
        }());
      }},
-    {"shaderVector2", kOOTypeEncoding<Vector>,
+    {"shaderVector2", oo::kValueType<Vector>,
      [](Entity*) -> bool { return true; },
-     [](Entity* part, OOShaderBindingValue& out) {
+     [](Entity* part, oo::ShaderBindingValue& out) {
        StoreShaderBindingValue(out, [part]() -> Vector {
-         OOVisualEffectEntity* effect = EffectPart(part);
+         oo::VisualEffectEntity* effect = EffectPart(part);
          return effect != nullptr ? effect->shaderVector2() : kZeroVector;
        }());
      }},
@@ -888,22 +891,21 @@ constexpr EntityShaderBindingRow kEntityShaderBindings[] = {
 // The row's getter, given the uniform's target (the entity the lookup
 // answered).
 template <size_t I>
-void GetShaderBinding(oo::Object* target, OOShaderBindingValue& out) {
+void GetShaderBinding(oo::Object* target, oo::ShaderBindingValue& out) {
   kEntityShaderBindings[I].get(static_cast<Entity*>(target), out);
 }
 
 template <size_t... I>
-std::array<OOShaderMemberGetter, sizeof...(I)> ShaderBindingGetters(
+std::array<oo::ShaderMemberGetter, sizeof...(I)> ShaderBindingGetters(
     std::index_sequence<I...>) {
   return {&GetShaderBinding<I>...};
 }
 
 }  // namespace
 
-bool EntityShaderMemberBindingFor(Entity* entity, const char* property,
-                                  OOShaderMemberBinding* outBinding) {
-  if (entity == nullptr || property == nullptr || outBinding == nullptr)
-    return false;
+bool EntityShaderMemberBindingFor(Entity* entity, std::string_view property,
+                                  oo::ShaderMemberBinding* outBinding) {
+  if (entity == nullptr || outBinding == nullptr) return false;
 
   static const std::unordered_map<std::string, size_t> rows = [] {
     std::unordered_map<std::string, size_t> result;
@@ -911,18 +913,17 @@ bool EntityShaderMemberBindingFor(Entity* entity, const char* property,
       result.emplace(kEntityShaderBindings[i].name, i);
     return result;
   }();
-  static const std::array<OOShaderMemberGetter,
+  static const std::array<oo::ShaderMemberGetter,
                           std::size(kEntityShaderBindings)>
       getters = ShaderBindingGetters(
           std::make_index_sequence<std::size(kEntityShaderBindings)>());
 
-  const auto found = rows.find(property);
+  const auto found = rows.find(std::string(property));
   if (found == rows.end()) return false;
   const EntityShaderBindingRow& row = kEntityShaderBindings[found->second];
   if (!row.answers(entity)) return false;  // the selector path fails as it did
-  const OOShaderUniformType type =
-      OOShaderUniformTypeFromEncoding(row.encoding);
-  if (type == kOOShaderUniformTypeInvalid)
+  const oo::ShaderUniformType type = oo::ShaderUniformTypeOf(row.type);
+  if (type == oo::kShaderUniformTypeInvalid)
     return false;  // likewise ("unsupported type")
   *outBinding = {type, getters[found->second], entity};
   return true;
@@ -951,8 +952,9 @@ std::string ShaderDescription(Entity* entity) {
 }
 
 bool ShaderMemberBinding(Entity* entity, const char* property,
-                         OOShaderMemberBinding* outBinding) {
+                         oo::ShaderMemberBinding* outBinding) {
   if (oo::WithObject(entity) == nullptr) return false;  // nil bound nothing
+  if (property == nullptr) return false;
   return EntityShaderMemberBindingFor(entity, property, outBinding);
 }
 
@@ -966,9 +968,9 @@ bool ShaderRandomSeed(Entity* entity, uint32_t* outSeed) {
 }
 
 const bool sShaderEntityHooksRegistered =
-    (OOSetShaderEntityHooks({&ShaderSuperTarget, &ShaderClassName,
-                             &ShaderDescription, &ShaderMemberBinding,
-                             &ShaderRandomSeed}),
+    (oo::SetShaderEntityHooks({&ShaderSuperTarget, &ShaderClassName,
+                               &ShaderDescription, &ShaderMemberBinding,
+                               &ShaderRandomSeed}),
      true);
 
 }  // namespace

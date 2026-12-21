@@ -26,43 +26,31 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
 #include "Entity.h"
-#include "OOGraphicsResetManager.h"
-#include "OOOpenGLExtensionManager.h"
-#include "OOTexture.h"
+#include "GraphicsResetManager.h"
+#include "OpenGLExtensionManager.h"
+#include "Texture.h"
 
 #if OO_SHADERS
-#include "OOShaderProgram.h"
-#include "OOShaderUniform.h"
+#include "ShaderProgram.h"
+#include "ShaderUniform.h"
 #endif
 
 #define DUST_SCALE 2000
-#define DUST_N_PARTICLES 600
+inline constexpr int DUST_N_PARTICLES = 600;
 
 /*	The universe makes the dust with oo::makeShared<DustEntity>() and
    init(), and finds it with dynamic_cast. It is its own graphics reset client
    (OOGraphicsResetClient), and the dust shader's uniforms are bound to its
    members (OOShaderUniform's C++ target binding).
 */
-class DustEntity : public Entity, public OOGraphicsResetClient {
+class DustEntity : public Entity, public oo::GraphicsResetClient {
  public:
   DustEntity() = default;
   ~DustEntity() override;
@@ -73,15 +61,15 @@ class DustEntity : public Entity, public OOGraphicsResetClient {
   */
   void init();
 
-  void setDustColor(OOColor* color);
-  OOColor* dustColor();
+  void setDustColor(oo::Color* color);
+  oo::Color* dustColor();
 
   bool canCollide() override;
   void updateCameraRelativePosition() override;
-  void update(OOTimeDelta delta_t) override;
+  void update(oo::TimeDelta delta_t) override;
 
 #if OO_SHADERS
-  OOShaderProgram* getShader();
+  oo::ShaderProgram* getShader();
   Vector offsetPlayerPosition();  // the dust shader's uOffsetPlayerPosition
 #endif
   Vector warpVector();  // the dust shader's uWarp
@@ -100,18 +88,18 @@ class DustEntity : public Entity, public OOGraphicsResetClient {
   void checkShaderMode();
 #endif
 
-  std::shared_ptr<OOColor> dust_color;
+  std::shared_ptr<oo::Color> dust_color;
   Vector vertices[DUST_N_PARTICLES * 2] = {};
   GLushort indices[DUST_N_PARTICLES * 2] = {};
   GLfloat color_fv[4] = {};
-  std::shared_ptr<OOTexture> texture;
+  std::shared_ptr<oo::Texture> texture;
   bool hasPointSprites = {};
   bool drawDust = {};
 
 #if OO_SHADERS
   GLfloat warpinessAttr[DUST_N_PARTICLES * 2] = {};
-  std::shared_ptr<OOShaderProgram> shader;
-  std::vector<std::shared_ptr<OOShaderUniform>> uniforms;
+  std::shared_ptr<oo::ShaderProgram> shader;
+  std::vector<std::shared_ptr<oo::ShaderUniform>> uniforms;
   uint8_t shaderMode = {};
 #endif
 };

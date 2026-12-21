@@ -9,11 +9,13 @@ Oolite
 // Kept first, in a block of its own: which header comes first decides whether
 // MinGW's or the UCRT's printf/strtod family is used.
 
+#include <string>
+
 #include "GameController.h"
 #include "MyOpenGLView.h"
-#include "OOSDLJoystickManager.h"
 #include "PlayerEntity.h"
 #include "ResourceManager.h"
+#include "SDLJoystickManager.h"
 #include "Universe.h"
 #include "oofnd/Date.hpp"
 #include "oofnd/Defaults.hpp"
@@ -39,11 +41,12 @@ void MyOpenGLView::initKeyMappingData() {
   // load in our keyboard scancode mappings
 #if OOLITE_WINDOWS
   const oo::PList kmap = ResourceManager::dictionaryFromFilesNamed(
-      "keymappings_windows.plist", "Config", OOResourceMergeMode::kBasic,
+      "keymappings_windows.plist", "Config", oo::ResourceMergeMode::kBasic,
       false);
 #else
   const oo::PList kmap = ResourceManager::dictionaryFromFilesNamed(
-      "keymappings_linux.plist", "Config", OOResourceMergeMode::kBasic, false);
+      "keymappings_linux.plist", "Config", oo::ResourceMergeMode::kBasic,
+      false);
 #endif
   // get the stored keyboard code from preferences
   // (oo_stringForKey:defaultValue: over the value)
@@ -59,6 +62,7 @@ void MyOpenGLView::initKeyMappingData() {
   keyMappings_normal = (normal != nullptr) ? *normal : oo::PList();
   keyMappings_shifted = (shifted != nullptr) ? *shifted : oo::PList();
 }
+
 void MyOpenGLView::autoShowMouse() {
   // don't touch the 'please wait...' cursor.
   if (fullScreen) {
@@ -67,34 +71,43 @@ void MyOpenGLView::autoShowMouse() {
     if (!SDL_CursorVisible()) SDL_ShowCursor();
   }
 }
+
 void MyOpenGLView::setStringInput(enum StringInput value) {
   allowingStringInput = value;
 }
+
 void MyOpenGLView::allowStringInput(bool value) {
   if (value)
     allowingStringInput = StringInput::kAlpha;
   else
     allowingStringInput = StringInput::kNo;
 }
+
 StringInput MyOpenGLView::getAllowingStringInput() {
   return allowingStringInput;
 }
+
 std::optional<std::string> MyOpenGLView::getTypedString() {
   return typedString;
 }
+
 void MyOpenGLView::resetTypedString() { typedString.clear(); }
+
 void MyOpenGLView::setTypedString(const std::string& value) {
   typedString = value;
 }
+
 void MyOpenGLView::noteMouseInteractionModeChangedFrom(
-    OOMouseInteractionMode /*oldMode*/, OOMouseInteractionMode newMode) {
+    oo::MouseInteractionMode /*oldMode*/, oo::MouseInteractionMode newMode) {
   autoShowMouse();
-  setMouseInDeltaMode(OOMouseInteractionModeIsFlightMode(newMode));
+  setMouseInDeltaMode(oo::MouseInteractionModeIsFlightMode(newMode));
 }
+
 void MyOpenGLView::setVirtualJoystick(double vmx, double vmy) {
   virtualJoystickPosition.x = vmx;
   virtualJoystickPosition.y = vmy;
 }
+
 NSPoint MyOpenGLView::getVirtualJoystickPosition() {
   return virtualJoystickPosition;
 }
@@ -105,16 +118,19 @@ void MyOpenGLView::clearKeys() {
   lastKeyShifted = false;
   for (i = 0; i < numKeys(); i++) keys[i] = false;
 }
+
 void MyOpenGLView::clearMouse() {
   keys[gvMouseDoubleClick] = false;
   keys[gvMouseLeftButton] = false;
   doubleClick = false;
 }
+
 void MyOpenGLView::clearKey(int theKey) {
   if (theKey >= 0 && theKey < numKeys()) {
     keys[theKey] = false;
   }
 }
+
 void MyOpenGLView::resetMouse() {
   setVirtualJoystick(0.0, 0.0);
   if (::PlayerEntity::sharedPlayer()->isMouseControlOn()) {
@@ -122,11 +138,13 @@ void MyOpenGLView::resetMouse() {
     // on high-DPI displays)
     float pixelDensity = SDL_GetWindowPixelDensity(window);
     if (pixelDensity <= 0.0f) pixelDensity = 1.0f;
-    SDL_WarpMouseInWindow(window, viewSize.width / 2 / pixelDensity,
-                          viewSize.height / 2 / pixelDensity);
+    SDL_WarpMouseInWindow(
+        window, static_cast<float>(viewSize.width / 2 / pixelDensity),
+        static_cast<float>(viewSize.height / 2 / pixelDensity));
     mouseWarped = true;
   }
 }
+
 bool MyOpenGLView::getIsAlphabetKeyDown() {
   return isAlphabetKeyDown = false;
   ;
@@ -144,16 +162,22 @@ void MyOpenGLView::suppressKeysUntilKeyUp() {
     clearMouse();
   }
 }
+
 bool MyOpenGLView::isDown(int key) {
   if (suppressKeys) return false;
   if (key < 0) return false;
   if (key >= numKeys()) return false;
   return keys[key];
 }
+
 bool MyOpenGLView::isOptDown() { return opt; }
+
 bool MyOpenGLView::isCtrlDown() { return ctrl; }
+
 bool MyOpenGLView::isCommandDown() { return command; }
+
 bool MyOpenGLView::isShiftDown() { return shift; }
+
 bool MyOpenGLView::isCapsLockOn() {
   /* Caps Lock state check - This effectively gives us
      an alternate keyboard state to play with and, in
@@ -163,8 +187,11 @@ bool MyOpenGLView::isCapsLockOn() {
   */
   return (SDL_GetModState() & SDL_KMOD_CAPS) == SDL_KMOD_CAPS;
 }
+
 bool MyOpenGLView::lastKeyWasShifted() { return lastKeyShifted; }
+
 int MyOpenGLView::numKeys() { return NUM_KEYS; }
+
 MouseWheelStatus MyOpenGLView::mouseWheelState() {
   if (_mouseWheelDelta > 0.0f)
     return MouseWheelStatus::kUp;
@@ -173,17 +200,23 @@ MouseWheelStatus MyOpenGLView::mouseWheelState() {
   else
     return MouseWheelStatus::kNeutral;
 }
+
 float MyOpenGLView::mouseWheelDelta() {
-  return _mouseWheelDelta / OOMOUSEWHEEL_DELTA;
+  return _mouseWheelDelta / oo::MOUSEWHEEL_DELTA;
 }
+
 void MyOpenGLView::setMouseWheelDelta(float newWheelDelta) {
-  _mouseWheelDelta = newWheelDelta * OOMOUSEWHEEL_DELTA;
+  _mouseWheelDelta = newWheelDelta * oo::MOUSEWHEEL_DELTA;
 }
+
 bool MyOpenGLView::isCommandQDown() { return false; }
+
 bool MyOpenGLView::isCommandFDown() { return false; }
+
 void MyOpenGLView::clearCommandF() {
   // SDL stub for the mac function.
 }
+
 void MyOpenGLView::pollControls() {
   SDL_Event event;
   SDL_KeyboardEvent* kbd_event;
@@ -192,11 +225,11 @@ void MyOpenGLView::pollControls() {
   SDL_MouseWheelEvent* mw_event;
   float mxdelta, mydelta;
   float mouseVirtualStickSensitivityX =
-      viewSize.width * _mouseVirtualStickSensitivityFactor;
+      static_cast<float>(viewSize.width * _mouseVirtualStickSensitivityFactor);
   float mouseVirtualStickSensitivityY =
-      viewSize.height * _mouseVirtualStickSensitivityFactor;
-  double timeNow =
-      oo::date::monotonicSeconds();  // same clock as MyOpenGLView.cpp's -init
+      static_cast<float>(viewSize.height * _mouseVirtualStickSensitivityFactor);
+  // same clock as MyOpenGLView.cpp's -init
+  double timeNow = oo::date::monotonicSeconds();
   Uint16 key_id;
   SDL_Scancode scan_code;
   float inDelta;
@@ -211,10 +244,10 @@ void MyOpenGLView::pollControls() {
       case SDL_EVENT_GAMEPAD_BUTTON_UP:
       case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
       case SDL_EVENT_JOYSTICK_HAT_MOTION:
-        static_cast<OOSDLJoystickManager*>(
-            OOJoystickManager::sharedStickHandler())
-            ->handleSDLEvent(
-                &event);  // the registered SDL handler (was a C cast)
+        static_cast<oo::SDLJoystickManager*>(
+            oo::JoystickManager::sharedStickHandler())
+            // the registered SDL handler (was a C cast)
+            ->handleSDLEvent(&event);
         break;
 
       case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -233,8 +266,9 @@ void MyOpenGLView::pollControls() {
              recenter the pointer physically on screen. This goes together with
              a mouse motion event, so we use mouseWarped to simply ignore
              handling of motion events in this case. - Nikos 20110721
+            // Will set mouseWarped to YES
             */
-            resetMouse();  // Will set mouseWarped to YES
+            resetMouse();
             break;
             // mousewheel stuff
         }
@@ -309,8 +343,8 @@ void MyOpenGLView::pollControls() {
           double myd =
               static_cast<double>(mydelta) / mouseVirtualStickSensitivityY;
 
-          if (!mouseWarped)  // Standard event, update coordinates
-          {
+          if (!mouseWarped) {
+            // Standard event, update coordinates
             virtualJoystickPosition.x += mxd;
             virtualJoystickPosition.y += myd;
 
@@ -332,11 +366,11 @@ void MyOpenGLView::pollControls() {
           // mouse pointer.
           mmove_event = reinterpret_cast<SDL_MouseMotionEvent*>(&event);
 
-          int w = viewSize.width;
-          int h = viewSize.height;
+          int w = static_cast<int>(viewSize.width);
+          int h = static_cast<int>(viewSize.height);
 
-          if (!mouseWarped)  // standard event, handle it
-          {
+          if (!mouseWarped) {
+            // standard event, handle it
             // Event coordinates are in points, viewSize in pixels (they differ
             // on high-DPI displays)
             float pixelDensity = SDL_GetWindowPixelDensity(window);
@@ -344,7 +378,7 @@ void MyOpenGLView::pollControls() {
             double mx = mmove_event->x * pixelDensity - w / 2.0;
             double my = mmove_event->y * pixelDensity - h / 2.0;
             if (display_z > 640.0) {
-              mx /= w * MAIN_GUI_PIXEL_WIDTH / display_z;
+              mx /= static_cast<GLfloat>(w * MAIN_GUI_PIXEL_WIDTH) / display_z;
               my /= h;
             } else {
               mx /= MAIN_GUI_PIXEL_WIDTH * w / 640.0;
@@ -361,7 +395,8 @@ void MyOpenGLView::pollControls() {
       }
       case SDL_EVENT_KEY_DOWN:
         kbd_event = reinterpret_cast<SDL_KeyboardEvent*>(&event);
-        key_id = keyLookup(kbd_event->scancode, kbd_event->mod);
+        key_id =
+            static_cast<Uint16>(keyLookup(kbd_event->scancode, kbd_event->mod));
         scan_code = kbd_event->scancode;
 
         // char *keychar = SDL_GetKeyName(kbd_event->keysym.sym);
@@ -610,16 +645,16 @@ void MyOpenGLView::pollControls() {
         if (((!special_key && (ctrl || key_id == 0)) ||
              (isCapsLockOn() &&
               (!special_key && allowingStringInput == StringInput::kNo))) &&
-            !modifier_pressed)  //
-        {
+            !modifier_pressed) {
+          //
           // ctrl changes alpha characters to control codes (1-26)
           if (ctrl && key_id >= 1 && key_id <= 26) {
             if (shift)
-              key_id += 64;  // A-Z is from 65, offset by -1 for the scancode
-                             // start point
+              // A-Z is from 65, offset by -1 for the scancode start point
+              key_id += 64;
             else
-              key_id += 96;  // a-z is from 97, offset by -1 for the scancode
-                             // start point
+              // a-z is from 97, offset by -1 for the scancode start point
+              key_id += 96;
           } else {
             // SDL3 - the key_id should contain the correct unicode value, so we
             // shouldn't need to run the key mapping
@@ -661,7 +696,8 @@ void MyOpenGLView::pollControls() {
 
         // all the work should have been down on the keydown event, so all we
         // need to do is get the unicode value from the array
-        key_id = scan_code < NUM_KEYS ? scancode2Unicode[scan_code] : 0;
+        key_id = static_cast<Uint16>(
+            scan_code < NUM_KEYS ? scancode2Unicode[scan_code] : 0);
 
         // deal with modifiers first
         switch (kbd_event->key) {
@@ -896,7 +932,8 @@ void MyOpenGLView::pollControls() {
   }
   // check if enough time has passed since last use of the mousewheel and act
   // if needed
-  if (timeNow >= timeSinceLastMouseWheel + OOMOUSEWHEEL_EVENTS_DELAY_INTERVAL) {
+  if (timeNow >=
+      timeSinceLastMouseWheel + oo::MOUSEWHEEL_EVENTS_DELAY_INTERVAL) {
     _mouseWheelDelta = 0.0f;
   }
   if (resize_pending) {
@@ -916,6 +953,7 @@ void MyOpenGLView::pollControls() {
     resize_pending = false;
   }
 }
+
 // DJS: String input handler. Since for SDL versions we're also handling
 // freeform typing this has necessarily got more complex than the non-SDL
 // versions.
@@ -946,8 +984,8 @@ void MyOpenGLView::handleStringInput(SDL_KeyboardEvent* kbd_event,
     } else {
       // Uint16 unicode = kbd_event->keysym.unicode;
       //  printable range
-      if (key_id >= 32 && key_id <= 255)  // 126
-      {
+      if (key_id >= 32 && key_id <= 255) {
+        // 126
         if (static_cast<char>(key_id) != '/' ||
             allowingStringInput == StringInput::kAll) {
           isAlphabetKeyDown = true;
@@ -957,6 +995,7 @@ void MyOpenGLView::handleStringInput(SDL_KeyboardEvent* kbd_event,
     }
   }
 }
+
 void MyOpenGLView::setMouseInDeltaMode(bool inDelta) {
   mouseInDeltaMode = inDelta;
 }

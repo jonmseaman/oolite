@@ -24,14 +24,18 @@ MA 02110-1301, USA.
 
 #include "PlayerEntityScriptMethods.h"
 
+#include <cstdint>
 #include <format>
+#include <memory>
+#include <string>
 #include <string_view>
+#include <utility>
 
-#include "OOCommodities.h"
-#include "OOStringParsing.h"
-#include "OOSystemDescriptionManager.h"
+#include "Commodities.h"
 #include "PlayerEntityLoadSave.h"
 #include "StationEntity.h"
+#include "StringParsing.h"
+#include "SystemDescriptionManager.h"
 #include "Universe.h"
 #include "oofnd/Defaults.hpp"
 #include "oofnd/PListGet.hpp"
@@ -40,7 +44,7 @@ namespace {
 
 // A contract marker, as the four marker methods built it (the system a
 // +numberWithInt:).
-oo::PList MarkerFor(OOSystemID system, std::string_view color,
+oo::PList MarkerFor(oo::SystemID system, std::string_view color,
                     std::string_view shape) {
   oo::PList::Dict marker;
   marker["system"] = oo::PList::signedInteger(system);
@@ -79,10 +83,12 @@ unsigned PlayerEntity::score() { return ship_kills; }
 
 void PlayerEntity::setScore(unsigned value) { ship_kills = value; }
 
-double PlayerEntity::creditBalance() { return 0.1 * credits; }
+double PlayerEntity::creditBalance() {
+  return 0.1 * static_cast<double>(credits);
+}
 
 void PlayerEntity::setCreditBalance(double value) {
-  credits = OODeciCreditsFromDouble(value * 10.0);
+  credits = oo::DeciCreditsFromDouble(value * 10.0);
 }
 
 std::optional<std::string> PlayerEntity::dockedStationName() {
@@ -96,14 +102,14 @@ std::optional<std::string> PlayerEntity::dockedStationDisplayName() {
 }
 
 bool PlayerEntity::dockedAtMainStation() {
-  return status() == OOEntityStatus::kDocked &&
+  return status() == oo::EntityStatus::kDocked &&
          dockedStation() ==
              (UNIVERSE != nullptr ? UNIVERSE->station() : nullptr);
 }
 
 void PlayerEntity::awardCommodityType(const std::string& type,
-                                      OOCargoQuantity amount) {
-  OOMassUnit unit;
+                                      oo::CargoQuantity amount) {
+  oo::MassUnit unit;
 
   if (!((UNIVERSE != nullptr ? UNIVERSE->getCommodities() : nullptr) != nullptr
             ? UNIVERSE->getCommodities()->goodDefined(type)
@@ -116,21 +122,23 @@ void PlayerEntity::awardCommodityType(const std::string& type,
 
   unit =
       (shipCommodityData != nullptr ? shipCommodityData->massUnitForGood(type)
-                                    : OOMassUnit::kTons);
+                                    : oo::MassUnit::kTons);
 
-  if (status() != OOEntityStatus::kDocked) {
+  if (status() != oo::EntityStatus::kDocked) {
     // in-flight
     while (amount) {
-      if (unit != OOMassUnit::kTons) {
+      if (unit != oo::MassUnit::kTons) {
         if (specialCargo) {
           // is this correct behaviour?
           if (shipCommodityData != nullptr)
             shipCommodityData->addQuantity(amount, type);
         } else {
           int amount_per_container =
-              (unit == OOMassUnit::kKilograms) ? 1000 : 1000000;
+              (unit == oo::MassUnit::kKilograms) ? 1000 : 1000000;
           while (amount > 0) {
-            int smaller_quantity = 1 + ((amount - 1) % amount_per_container);
+            int smaller_quantity = static_cast<int>(
+                1 + ((amount - 1) %
+                     static_cast<oo::CargoQuantity>(amount_per_container)));
             if (cargo.size() < maxAvailableCargoSpace()) {
               std::shared_ptr<::ShipEntity> container =
                   (UNIVERSE != nullptr
@@ -141,21 +149,21 @@ void PlayerEntity::awardCommodityType(const std::string& type,
                 // call UNIVERSE addEntity [container wasAddedToUniverse]; //
                 // seems to be not needed anymore for pods
                 if (container != nullptr)
-                  container->setScanClass(OOScanClass::kCargo);
+                  container->setScanClass(oo::ScanClass::kCargo);
                 if (container != nullptr)
-                  container->setStatus(OOEntityStatus::kInHold);
+                  container->setStatus(oo::EntityStatus::kInHold);
                 if (container != nullptr)
-                  container->setCommodity(type, smaller_quantity);
+                  container->setCommodity(
+                      type, static_cast<oo::CargoQuantity>(smaller_quantity));
                 cargo.emplace_back(container);
                 container.reset();
               }
             }
-            amount -= smaller_quantity;
+            amount -= static_cast<oo::CargoQuantity>(smaller_quantity);
           }
         }
-      } else if (!specialCargo)
-      // no adding TCs while special cargo in hold
-      {
+      } else if (!specialCargo) {
+        // no adding TCs while special cargo in hold
         // put each ton in a separate container
         while (amount) {
           if (cargo.size() < maxAvailableCargoSpace()) {
@@ -167,9 +175,9 @@ void PlayerEntity::awardCommodityType(const std::string& type,
               // UNIVERSE addEntity [container wasAddedToUniverse]; // seems to
               // be not needed anymore for pods
               if (container != nullptr)
-                container->setScanClass(OOScanClass::kCargo);
+                container->setScanClass(oo::ScanClass::kCargo);
               if (container != nullptr)
-                container->setStatus(OOEntityStatus::kInHold);
+                container->setStatus(oo::EntityStatus::kInHold);
               if (container != nullptr) container->setCommodity(type, 1);
               cargo.emplace_back(container);
               container.reset();
@@ -182,15 +190,17 @@ void PlayerEntity::awardCommodityType(const std::string& type,
   } else {  // docked
     // like purchasing a commodity
     int manifest_quantity =
-        (shipCommodityData != nullptr ? shipCommodityData->quantityForGood(type)
-                                      : 0);
+        (shipCommodityData != nullptr
+             ? static_cast<int>(shipCommodityData->quantityForGood(type))
+             : 0);
     while ((amount) && (current_cargo < maxAvailableCargoSpace())) {
       manifest_quantity++;
       amount--;
-      if (unit == OOMassUnit::kTons) current_cargo++;
+      if (unit == oo::MassUnit::kTons) current_cargo++;
     }
     if (shipCommodityData != nullptr)
-      shipCommodityData->setQuantity(manifest_quantity, type);
+      shipCommodityData->setQuantity(
+          static_cast<oo::CargoQuantity>(manifest_quantity), type);
   }
   calculateCurrentCargo();
 }
@@ -199,9 +209,9 @@ void PlayerEntity::resetScannerZoom() {
   scanner_zoom_rate = SCANNER_ZOOM_RATE_DOWN;
 }
 
-OOGalaxyID PlayerEntity::currentGalaxyID() { return galaxy_number; }
+oo::GalaxyID PlayerEntity::currentGalaxyID() { return galaxy_number; }
 
-OOSystemID PlayerEntity::currentSystemID() {
+oo::SystemID PlayerEntity::currentSystemID() {
   if ((UNIVERSE != nullptr ? UNIVERSE->sun() : nullptr) == nullptr)
     return -1;  // Interstellar space
   return (UNIVERSE != nullptr ? UNIVERSE->currentSystemID() : 0);
@@ -247,7 +257,7 @@ void PlayerEntity::setMissionChoice(const std::optional<std::string>& newChoice,
 
 void PlayerEntity::allowMissionInterrupt() { _missionAllowInterrupt = true; }
 
-OOTimeDelta PlayerEntity::scriptTimer() { return script_time; }
+oo::TimeDelta PlayerEntity::scriptTimer() { return script_time; }
 
 /* FIXME: these next three functions seed the RNG when called. That
  * could cause unwanted effects - should save its state, and then
@@ -257,7 +267,8 @@ unsigned PlayerEntity::systemPseudoRandom100() {
       ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr) != nullptr
            ? UNIVERSE->getSystemManager()->getRandomSeedForCurrentSystem()
            : Random_Seed()));
-  return (gen_rnd_number() * 256 + gen_rnd_number()) % 100;
+  return static_cast<unsigned int>((gen_rnd_number() * 256 + gen_rnd_number()) %
+                                   100);
 }
 
 unsigned PlayerEntity::systemPseudoRandom256() {
@@ -265,7 +276,7 @@ unsigned PlayerEntity::systemPseudoRandom256() {
       ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr) != nullptr
            ? UNIVERSE->getSystemManager()->getRandomSeedForCurrentSystem()
            : Random_Seed()));
-  return gen_rnd_number();
+  return static_cast<unsigned int>(gen_rnd_number());
 }
 
 double PlayerEntity::systemPseudoRandomFloat() {
@@ -273,27 +284,27 @@ double PlayerEntity::systemPseudoRandomFloat() {
       ((UNIVERSE != nullptr ? UNIVERSE->getSystemManager() : nullptr) != nullptr
            ? UNIVERSE->getSystemManager()->getRandomSeedForCurrentSystem()
            : Random_Seed()));
-  unsigned a = gen_rnd_number();
-  unsigned b = gen_rnd_number();
-  unsigned c = gen_rnd_number();
+  unsigned a = static_cast<unsigned int>(gen_rnd_number());
+  unsigned b = static_cast<unsigned int>(gen_rnd_number());
+  unsigned c = static_cast<unsigned int>(gen_rnd_number());
 
   a = (a << 16) | (b << 8) | c;
   return static_cast<double>(a) / static_cast<double>(0x01000000);
 }
 
-oo::PList PlayerEntity::passengerContractMarker(OOSystemID system) {
+oo::PList PlayerEntity::passengerContractMarker(oo::SystemID system) {
   return MarkerFor(system, "orangeColor", "MARKER_DIAMOND");
 }
 
-oo::PList PlayerEntity::parcelContractMarker(OOSystemID system) {
+oo::PList PlayerEntity::parcelContractMarker(oo::SystemID system) {
   return MarkerFor(system, "orangeColor", "MARKER_PLUS");
 }
 
-oo::PList PlayerEntity::cargoContractMarker(OOSystemID system) {
+oo::PList PlayerEntity::cargoContractMarker(oo::SystemID system) {
   return MarkerFor(system, "orangeColor", "MARKER_SQUARE");
 }
 
-oo::PList PlayerEntity::defaultMarker(OOSystemID system) {
+oo::PList PlayerEntity::defaultMarker(oo::SystemID system) {
   return MarkerFor(system, "redColor", "MARKER_X");
 }
 
@@ -305,9 +316,9 @@ oo::PList PlayerEntity::validatedMarker(const oo::PList& marker) {
     result["system"] = oo::PList::signedInteger(0);
     return oo::PList(std::move(result));
   }
-  OOSystemID dest = marker.get<int>("system");
+  oo::SystemID dest = static_cast<oo::SystemID>(marker.get<int>("system"));
   // FIXME: parameters
-  if (dest < 0 || dest > kOOMaximumSystemID) {
+  if (dest < 0 || dest > oo::kMaximumSystemID) {
     return oo::PList();
   }
   std::string group =
@@ -318,15 +329,16 @@ oo::PList PlayerEntity::validatedMarker(const oo::PList& marker) {
   result["name"] = std::move(group);
   result["markerColor"] = marker.get<std::string>("markerColor", "redColor");
   result["markerShape"] = marker.get<std::string>("markerShape", "MARKER_X");
-  result["markerScale"] = oo::PList::singleReal(
-      marker.get<float>("markerScale", 1.0));  // +numberWithFloat:
+  // +numberWithFloat:
+  result["markerScale"] =
+      oo::PList::singleReal(marker.get<float>("markerScale", 1.0));
   return oo::PList(std::move(result));
 }
 
 // Implements string expansion code [credits_number].
 std::optional<std::string> PlayerEntity::creditsFormattedForSubstitution() {
   return std::optional<std::string>(
-      OOStringFromDeciCredits(deciCredits(), true, false));
+      oo::StringFromDeciCredits(deciCredits(), true, false));
 }
 
 /*	Implements string expansion code [_oo_legacy_credits_number].
@@ -337,9 +349,9 @@ std::optional<std::string> PlayerEntity::creditsFormattedForSubstitution() {
 */
 std::optional<std::string>
 PlayerEntity::creditsFormattedForLegacySubstitution() {
-  OOCreditsQuantity tenthsOfCredits = deciCredits();
-  unsigned long long integerCredits = tenthsOfCredits / 10;
-  unsigned long long tenths = tenthsOfCredits % 10;
+  oo::CreditsQuantity tenthsOfCredits = deciCredits();
+  std::uint64_t integerCredits = tenthsOfCredits / 10;
+  std::uint64_t tenths = tenthsOfCredits % 10;
 
   return std::format("{}.{}", integerCredits, tenths);
 }
@@ -377,9 +389,10 @@ std::optional<std::string> PlayerEntity::getKeyBindingDescription(
   for (i = 0; i < count; i++) {
     if (i != 0) final += " or ";
     const oo::PList* def = keyList.at(i);
-    OOKeyCode k_int = static_cast<OOKeyCode>(IntegerValueOf(def->find("key")));
-    const std::string desc =
-        keyCodeDescription(k_int).value_or("(null)");  // %@ of nil
+    oo::KeyCode k_int =
+        static_cast<oo::KeyCode>(IntegerValueOf(def->find("key")));
+    // %@ of nil
+    const std::string desc = keyCodeDescription(k_int).value_or("(null)");
     // 0 = key not set
     if (k_int != 0) {
       if (BoolValueOf(def->find("mod2")) == true) final += keyMod2Text + "+";
@@ -391,7 +404,7 @@ std::optional<std::string> PlayerEntity::getKeyBindingDescription(
   return final;
 }
 
-std::optional<std::string> PlayerEntity::keyCodeDescription(OOKeyCode code) {
+std::optional<std::string> PlayerEntity::keyCodeDescription(oo::KeyCode code) {
   switch (code) {
     case 0:
       return OO_DESC("oolite-keycode-unset");
@@ -485,13 +498,13 @@ std::optional<std::string> PlayerEntity::keyCodeDescription(OOKeyCode code) {
       return OO_DESC("oolite-keycode-numpadenter");
 
     default:
-      return oo::utf16ToUtf8(
-          std::u16string(1, static_cast<char16_t>(code)));  // %C
+      // %C
+      return oo::utf16ToUtf8(std::u16string(1, static_cast<char16_t>(code)));
   }
 }
 
 std::optional<std::string> PlayerEntity::keyCodeDescriptionShort(
-    OOKeyCode code) {
+    oo::KeyCode code) {
   switch (code) {
     case 0:
       return OO_DESC("oolite-keycode-short-unset");
@@ -584,17 +597,21 @@ std::optional<std::string> PlayerEntity::keyCodeDescriptionShort(
     case gvNumberPadKeyEnter:
       return OO_DESC("oolite-keycode-short-numpadenter");
     default:
-      return oo::utf16ToUtf8(
-          std::u16string(1, static_cast<char16_t>(code)));  // %C
+      // %C
+      return oo::utf16ToUtf8(std::u16string(1, static_cast<char16_t>(code)));
   }
 }
 
-Vector OOGalacticCoordinatesFromInternal(NSPoint internalCoordinates) {
-  return (Vector){static_cast<float>(internalCoordinates.x) * 0.4f,
-                  static_cast<float>(internalCoordinates.y) * 0.2f, 0.0f};
+namespace oo {
+
+Vector GalacticCoordinatesFromInternal(NSPoint internalCoordinates) {
+  return Vector{static_cast<float>(internalCoordinates.x) * 0.4f,
+                static_cast<float>(internalCoordinates.y) * 0.2f, 0.0f};
 }
 
-NSPoint OOInternalCoordinatesFromGalactic(Vector galacticCoordinates) {
-  return (NSPoint){static_cast<float>(galacticCoordinates.x) * 2.5f,
-                   static_cast<float>(galacticCoordinates.y) * 5.0f};
+NSPoint InternalCoordinatesFromGalactic(Vector galacticCoordinates) {
+  return NSPoint{static_cast<float>(galacticCoordinates.x) * 2.5f,
+                 static_cast<float>(galacticCoordinates.y) * 5.0f};
 }
+
+}  // namespace oo

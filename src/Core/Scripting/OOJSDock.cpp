@@ -23,6 +23,9 @@ MA 02110-1301, USA.
 
 #include "OOJSDock.h"
 
+#include <algorithm>
+#include <string>
+
 #include "DockEntity.h"
 #include "EntityOOJavaScriptExtensions.h"
 #include "OOJSEntity.h"
@@ -102,7 +105,7 @@ JSClassID JSDockClassID() { return sDockClassID; }
 */
 static bool JSDockGetDockEntity(JSContext* context, JSValueConst dockObj,
                                 DockEntity** outEntity) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   bool result;
   Entity* entity = nullptr;  // the slot holds the C++ entity
@@ -119,13 +122,11 @@ static bool JSDockGetDockEntity(JSContext* context, JSValueConst dockObj,
 
   *outEntity = dock;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 static bool JSDockGetShipEntity(JSContext* context, JSValueConst shipObj,
                                 ShipEntity** outEntity) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   bool result;
   Entity* entity = nullptr;  // the slot holds the C++ entity
@@ -140,8 +141,6 @@ static bool JSDockGetShipEntity(JSContext* context, JSValueConst shipObj,
 
   *outEntity = oo::ToShip(entity);
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // The bodies of DockEntity's class questions, which DockEntity's overrides
@@ -176,12 +175,15 @@ static JSValue DockGetProperty(OOJS_GETTER_ARGS) {
     case kDockingQueueLength:
       return JS_NewNumber(
           context,
-          (entity != nullptr ? entity->countOfShipsInDockingQueue() : 0));
+          (entity != nullptr
+               ? static_cast<double>(entity->countOfShipsInDockingQueue())
+               : 0));
 
     case kLaunchingQueueLength:
       return JS_NewNumber(
-          context,
-          (entity != nullptr ? entity->countOfShipsInLaunchQueue() : 0));
+          context, (entity != nullptr ? static_cast<double>(
+                                            entity->countOfShipsInLaunchQueue())
+                                      : 0));
 
     default:
       OOJSReportBadPropertySelector(context, thisObj, magic, sDockProperties,
@@ -252,8 +254,8 @@ static JSValue DockIsQueued(OOJS_NATIVE_ARGS) {
   // does not.
   if (JS_HasException(context)) return JS_EXCEPTION;
   if (argc == 0) {
-    OOJSReportBadArguments(context, "Dock", "isQueued", MIN(argc, 1), OOJS_ARGV,
-                           std::nullopt, "ship");
+    OOJSReportBadArguments(context, "Dock", "isQueued", std::min(argc, 1),
+                           OOJS_ARGV, std::nullopt, "ship");
     return OOJSNativeFailure(context);
   }
   ShipEntity* ship = nullptr;

@@ -32,7 +32,7 @@ MA 02110-1301, USA.
 
 // Indexed by class ID; process lifetime, as are class IDs.
 static const char* sClassNames[kOOJSMaxClassID];
-static JSClassID sSuperclasses[kOOJSMaxClassID];
+static std::array<JSClassID, kOOJSMaxClassID> sSuperclasses = {};
 
 /*	Per class: the atoms of the getter/setter properties defined on its
         prototype by OOJSInitClass(), which SpiderMonkey reported as own
@@ -112,7 +112,7 @@ bool OOJSIsSubclass(JSClassID putativeSubclass, JSClassID superclass) {
   return false;
 }
 
-static void RecordSharedProperties(JSContext* context, JSClassID classID,
+static void RecordSharedProperties(JSContext* /*context*/, JSClassID classID,
                                    const JSCFunctionListEntry* properties,
                                    size_t count) {
   SharedPropertyTable* table = &sSharedProperties[classID];
@@ -192,8 +192,8 @@ int OOJSGetSharedPermanentOwnPropertyNames(JSContext* context,
 
   for (uint32_t i = 0; i < count; i++) {
     tab[i].atom = JS_DupAtom(context, table->atoms[i]);
-    tab[i].is_enumerable =
-        false;  // Ignored; QuickJS asks get_own_property for flags.
+    // Ignored; QuickJS asks get_own_property for flags.
+    tab[i].is_enumerable = false;
   }
 
   *ptab = tab;

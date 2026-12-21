@@ -27,19 +27,19 @@ MA 02110-1301, USA.
 */
 
 /*	Plain includes: this header and OOConstToJSString's translation unit are
-   C++. QuickJS-ng, OOINLINE, std::ptrdiff_t/std::size_t and the
+   C++. QuickJS-ng, std::ptrdiff_t/std::size_t and the
    constant enumerations are all the inlines below need.
 */
 #pragma once
 
 #include <quickjs.h>
 
-#include "OOEntityEnums.h"
-#include "OOFunctionAttributes.h"
-#include "OOTypes.h"
+#include "EntityEnums.h"
+#include "FunctionAttributes.h"
+#include "Types.h"
 
 void OOConstToJSStringInit(JSContext* context);
-void OOConstToJSStringDestroy(void);
+void OOConstToJSStringDestroy();
 
 struct ConstTable;
 
@@ -61,19 +61,19 @@ std::size_t OOConstantFromJSValuePRIVATE(JSContext* context, JSValueConst value,
 
         Convert between JavaScript strings and OOEntityStatus.
 */
-OOINLINE JSValue OOJSValueFromEntityStatus(JSContext* context,
-                                           OOEntityStatus value) {
+inline JSValue OOJSValueFromEntityStatus(JSContext* context,
+                                         oo::EntityStatus value) {
   extern struct ConstTable gOOEntityStatusConstTable;
   return OOJSValueFromConstantPRIVATE(context, oo::ToUnderlying(value),
                                       &gOOEntityStatusConstTable);
 }
 
-OOINLINE OOEntityStatus OOEntityStatusFromJSValue(JSContext* context,
+inline oo::EntityStatus OOEntityStatusFromJSValue(JSContext* context,
                                                   JSValueConst value) {
   extern struct ConstTable gOOEntityStatusConstTable;
-  return static_cast<OOEntityStatus>(
+  return static_cast<oo::EntityStatus>(
       OOConstantFromJSValuePRIVATE(context, value, &gOOEntityStatusConstTable,
-                                   oo::ToUnderlying(kOOEntityStatusDefault)));
+                                   oo::ToUnderlying(oo::kEntityStatusDefault)));
 }
 
 /*	JSValue OOJSValueFromScanClass(JSContext *, OOScanClass)
@@ -81,18 +81,18 @@ OOINLINE OOEntityStatus OOEntityStatusFromJSValue(JSContext* context,
 
         Convert between JavaScript strings and OOScanClass.
 */
-OOINLINE JSValue OOJSValueFromScanClass(JSContext* context, OOScanClass value) {
+inline JSValue OOJSValueFromScanClass(JSContext* context, oo::ScanClass value) {
   extern struct ConstTable gOOScanClassConstTable;
   return OOJSValueFromConstantPRIVATE(context, oo::ToUnderlying(value),
                                       &gOOScanClassConstTable);
 }
 
-OOINLINE OOScanClass OOScanClassFromJSValue(JSContext* context,
+inline oo::ScanClass OOScanClassFromJSValue(JSContext* context,
                                             JSValueConst value) {
   extern struct ConstTable gOOScanClassConstTable;
-  return static_cast<OOScanClass>(
+  return static_cast<oo::ScanClass>(
       OOConstantFromJSValuePRIVATE(context, value, &gOOScanClassConstTable,
-                                   oo::ToUnderlying(kOOScanClassDefault)));
+                                   oo::ToUnderlying(oo::kScanClassDefault)));
 }
 
 /*	JSValue OOJSValueFromCompassMode(JSContext *, OOCompassMode)
@@ -100,19 +100,19 @@ OOINLINE OOScanClass OOScanClassFromJSValue(JSContext* context,
 
         Convert between JavaScript strings and OOCompassMode.
 */
-OOINLINE JSValue OOJSValueFromCompassMode(JSContext* context,
-                                          OOCompassMode value) {
+inline JSValue OOJSValueFromCompassMode(JSContext* context,
+                                        oo::CompassMode value) {
   extern struct ConstTable gOOCompassModeConstTable;
   return OOJSValueFromConstantPRIVATE(context, oo::ToUnderlying(value),
                                       &gOOCompassModeConstTable);
 }
 
-OOINLINE OOCompassMode OOCompassModeFromJSValue(JSContext* context,
+inline oo::CompassMode OOCompassModeFromJSValue(JSContext* context,
                                                 JSValueConst value) {
   extern struct ConstTable gOOCompassModeConstTable;
-  return static_cast<OOCompassMode>(
+  return static_cast<oo::CompassMode>(
       OOConstantFromJSValuePRIVATE(context, value, &gOOCompassModeConstTable,
-                                   oo::ToUnderlying(kOOCompassModeDefault)));
+                                   oo::ToUnderlying(oo::kCompassModeDefault)));
 }
 
 /*	JSValue OOJSValueFromGUIScreenID(JSContext *, OOGUIScreenID)
@@ -120,19 +120,19 @@ OOINLINE OOCompassMode OOCompassModeFromJSValue(JSContext* context,
 
         Convert between JavaScript strings and OOGUIScreenID.
 */
-OOINLINE JSValue OOJSValueFromGUIScreenID(JSContext* context,
-                                          OOGUIScreenID value) {
+inline JSValue OOJSValueFromGUIScreenID(JSContext* context,
+                                        oo::GUIScreenID value) {
   extern struct ConstTable gOOGUIScreenIDConstTable;
   return OOJSValueFromConstantPRIVATE(context, oo::ToUnderlying(value),
                                       &gOOGUIScreenIDConstTable);
 }
 
-OOINLINE OOGUIScreenID OOGUIScreenIDFromJSValue(JSContext* context,
+inline oo::GUIScreenID OOGUIScreenIDFromJSValue(JSContext* context,
                                                 JSValueConst value) {
   extern struct ConstTable gOOGUIScreenIDConstTable;
-  return static_cast<OOGUIScreenID>(
+  return static_cast<oo::GUIScreenID>(
       OOConstantFromJSValuePRIVATE(context, value, &gOOGUIScreenIDConstTable,
-                                   oo::ToUnderlying(kOOGUIScreenIDDefault)));
+                                   oo::ToUnderlying(oo::kGUIScreenIDDefault)));
 }
 
 /*	JSValue OOJSValueFromGalacticHyperspaceBehaviour(JSContext *,
@@ -141,21 +141,21 @@ OOINLINE OOGUIScreenID OOGUIScreenIDFromJSValue(JSContext* context,
 
         Convert between JavaScript strings and OOGalacticHyperspaceBehaviour.
 */
-OOINLINE JSValue OOJSValueFromGalacticHyperspaceBehaviour(
-    JSContext* context, OOGalacticHyperspaceBehaviour value) {
+inline JSValue OOJSValueFromGalacticHyperspaceBehaviour(
+    JSContext* context, oo::GalacticHyperspaceBehaviour value) {
   extern struct ConstTable gOOGalacticHyperspaceBehaviourConstTable;
   return OOJSValueFromConstantPRIVATE(
       context, oo::ToUnderlying(value),
       &gOOGalacticHyperspaceBehaviourConstTable);
 }
 
-OOINLINE OOGalacticHyperspaceBehaviour OOGalacticHyperspaceBehaviourFromJSValue(
+inline oo::GalacticHyperspaceBehaviour OOGalacticHyperspaceBehaviourFromJSValue(
     JSContext* context, JSValueConst value) {
   extern struct ConstTable gOOGalacticHyperspaceBehaviourConstTable;
-  return static_cast<OOGalacticHyperspaceBehaviour>(
+  return static_cast<oo::GalacticHyperspaceBehaviour>(
       OOConstantFromJSValuePRIVATE(
           context, value, &gOOGalacticHyperspaceBehaviourConstTable,
-          oo::ToUnderlying(kOOGalacticHyperspaceBehaviourDefault)));
+          oo::ToUnderlying(oo::kGalacticHyperspaceBehaviourDefault)));
 }
 
 /*	JSValue OOJSValueFromViewID(JSContext *, OOViewID)
@@ -163,25 +163,25 @@ OOINLINE OOGalacticHyperspaceBehaviour OOGalacticHyperspaceBehaviourFromJSValue(
 
         Convert between JavaScript strings and OOViewID.
 */
-OOINLINE JSValue OOJSValueFromViewID(JSContext* context, OOViewID value) {
+inline JSValue OOJSValueFromViewID(JSContext* context, oo::ViewID value) {
   extern struct ConstTable gOOViewIDConstTable;
   return OOJSValueFromConstantPRIVATE(context, oo::ToUnderlying(value),
                                       &gOOViewIDConstTable);
 }
 
-OOINLINE OOViewID OOViewIDFromJSValue(JSContext* context, JSValueConst value) {
+inline oo::ViewID OOViewIDFromJSValue(JSContext* context, JSValueConst value) {
   extern struct ConstTable gOOViewIDConstTable;
-  return static_cast<OOViewID>(
+  return static_cast<oo::ViewID>(
       OOConstantFromJSValuePRIVATE(context, value, &gOOViewIDConstTable,
-                                   oo::ToUnderlying(kOOViewIDDefault)));
+                                   oo::ToUnderlying(oo::kViewIDDefault)));
 }
 
 /*	JSValue OOJSValueFromShipDamageType(JSContext *, OOShipDamageType)
 
         Convert OOShipDamageType to JavaScript strings.
 */
-OOINLINE JSValue OOJSValueFromShipDamageType(JSContext* context,
-                                             OOShipDamageType value) {
+inline JSValue OOJSValueFromShipDamageType(JSContext* context,
+                                           oo::ShipDamageType value) {
   extern struct ConstTable gOOShipDamageTypeConstTable;
   return OOJSValueFromConstantPRIVATE(context, oo::ToUnderlying(value),
                                       &gOOShipDamageTypeConstTable);
@@ -191,8 +191,8 @@ OOINLINE JSValue OOJSValueFromShipDamageType(JSContext* context,
 
         Convert OOLegalStatusReason to JavaScript strings.
 */
-OOINLINE JSValue OOJSValueFromLegalStatusReason(JSContext* context,
-                                                OOLegalStatusReason value) {
+inline JSValue OOJSValueFromLegalStatusReason(JSContext* context,
+                                              oo::LegalStatusReason value) {
   extern struct ConstTable gOOLegalStatusReasonConstTable;
   return OOJSValueFromConstantPRIVATE(context, oo::ToUnderlying(value),
                                       &gOOLegalStatusReasonConstTable);

@@ -33,22 +33,12 @@ SOFTWARE.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
 #include "OOJavaScriptEngine.h"
@@ -96,10 +86,10 @@ SOFTWARE.
         If trace is set, all profileable functions will be logged. The actual
         profile will be of little use in this case because of logging overhead.
 
-        Natives bracketed by OOJS_NATIVE_ENTER()/OOJS_PROFILE_ENTER are
-        profiled, and so are JavaScript functions, through the function call
-        hook Oolite's QuickJS-ng patch adds (the equivalent of SpiderMonkey's
-        MOZ_TRACE_JSCALLS).
+        Natives bracketed by OOJS_NATIVE_ENTER() or opening with
+        OOJS_PROFILE_SCOPE() are profiled, and so are JavaScript functions,
+        through the function call hook Oolite's QuickJS-ng patch adds (the
+        equivalent of SpiderMonkey's MOZ_TRACE_JSCALLS).
 
         OOJSExcludeTimeFromLimiter()
         Extend the current time limit by the given time, unless the limiter is
@@ -111,12 +101,12 @@ SOFTWARE.
 
 class OOTimeProfile;
 
-std::shared_ptr<OOTimeProfile> OOJSEndProfiling(void);
+std::shared_ptr<OOTimeProfile> OOJSEndProfiling();
 
 void OOJSBeginProfiling(bool trace);
-bool OOJSIsProfiling(void);
+bool OOJSIsProfiling();
 
-void OOJSExcludeTimeFromLimiter(OOTimeDelta time);
+void OOJSExcludeTimeFromLimiter(oo::TimeDelta time);
 
 class OOTimeProfileEntry;
 
@@ -131,8 +121,8 @@ class OOTimeProfile : public oo::Object {
   double nonExtensionTime();
   double profilerOverhead();
 
-  std::vector<std::shared_ptr<OOTimeProfileEntry>>
-  profileEntries();  // sorted by self time, longest first
+  // sorted by self time, longest first
+  std::vector<std::shared_ptr<OOTimeProfileEntry>> profileEntries();
 
   JSValue oo_jsValueInContext(JSContext* context);
 
@@ -165,7 +155,7 @@ class OOTimeProfileEntry : public oo::Object {
   OOTimeProfileEntry(JSValueConst function, JSContext* context);
 #endif
 
-  void addSampleWithTotalTime(OOTimeDelta totalTime, OOTimeDelta selfTime);
+  void addSampleWithTotalTime(oo::TimeDelta totalTime, oo::TimeDelta selfTime);
 
   std::optional<std::string> description();
 
@@ -179,20 +169,20 @@ class OOTimeProfileEntry : public oo::Object {
   double selfTimeMax();
   bool isJavaScriptFrame();
 
-  OOComparisonResult compareByTotalTime(OOTimeProfileEntry* other);
-  OOComparisonResult compareByTotalTimeReverse(OOTimeProfileEntry* other);
-  OOComparisonResult compareBySelfTime(OOTimeProfileEntry* other);
-  OOComparisonResult compareBySelfTimeReverse(OOTimeProfileEntry* other);
+  oo::ComparisonResult compareByTotalTime(OOTimeProfileEntry* other);
+  oo::ComparisonResult compareByTotalTimeReverse(OOTimeProfileEntry* other);
+  oo::ComparisonResult compareBySelfTime(OOTimeProfileEntry* other);
+  oo::ComparisonResult compareBySelfTimeReverse(OOTimeProfileEntry* other);
 
   JSValue oo_jsValueInContext(JSContext* context);
 
  private:
-  friend class OOTimeProfile;  // its "profiles" list holds each entry's
-                               // property list
+  // its "profiles" list holds each entry's property list
+  friend class OOTimeProfile;
   oo::PList propertyListRepresentation();
 
   std::optional<std::string> _function;  // nullopt when created without a name
-  unsigned long _hitCount = {};
+  std::uint64_t _hitCount = {};
   double _totalTimeSum = {};
   double _selfTimeSum = {};
   double _totalTimeMax = {};

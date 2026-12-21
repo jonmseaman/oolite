@@ -15,9 +15,11 @@
 	and what the category answers the engine. Run: tests/run.sh unit
 */
 
-#include "OOMaths.h"
+#include <gtest/gtest.h>
+
+#include "Maths.h"
 #include <quickjs.h>
-#include "oofnd/objc/OOException.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
 #include "EntityManualRefs.h"  // the tests' manual references
@@ -44,7 +46,9 @@ public:
    from size(), one whose size is 98 throws a C++ exception, so the test sees
    what an exception under a native becomes.
 */
-class OOWaypointEntity : public Entity
+namespace oo {
+
+class WaypointEntity : public Entity
 {
 public:
 	JSClassID jsClassID() override;
@@ -52,8 +56,8 @@ public:
 	bool isVisibleToScripts() override;
 
 	bool getOriented();
-	OOScalar size();
-	void setSize(OOScalar newSize);
+	oo::Scalar size();
+	void setSize(oo::Scalar newSize);
 	std::optional<std::string> beaconCode();	// the binding calls these
 	void setBeaconCode(const std::optional<std::string> &bcode);
 	std::optional<std::string> beaconLabel();
@@ -61,8 +65,11 @@ public:
 	bool isBeacon();
 
 	bool _oriented = false;
-	OOScalar _size = 0;
+	oo::Scalar _size = 0;
 };
+
+}  // namespace oo
+
 
 // The root's object, which holds the waypoint's C++ part (oo::ToCxx reads it) and answers the
 // beacon selectors for it (the game's Entity (OOWaypointBeacon)).
@@ -111,7 +118,7 @@ public:
 	void setNextBeacon(Entity *beacon) override  { _added++; (void)beacon; }
 	void clearBeacon(Entity *beacon) override  { _cleared++; TestObjectOf(beacon)->_beaconCode = std::nullopt; }
 	TestEntityObject *nextBeacon()  { return _nextBeacon; }
-	void setCompassMode(OOCompassMode mode)  { _compassMode = static_cast<int>(mode); }
+	void setCompassMode(oo::CompassMode mode)  { _compassMode = static_cast<int>(mode); }
 };
 
 // PLAYER: the compass members the binding calls (declared as the game headers
@@ -127,7 +134,7 @@ public:
 class PlayerEntity : public ShipEntity
 {
 public:
-	void setCompassMode(OOCompassMode value);
+	void setCompassMode(oo::CompassMode value);
 
 	FakeGame *_game = nullptr;
 };
@@ -135,7 +142,6 @@ public:
 #include "OOJSWaypoint.h"
 #include "OOJSEngineCore.h"
 
-#include "oo_test.hpp"
 
 #include <cstdarg>
 #include <cstdint>
@@ -162,15 +168,15 @@ bool Entity::isVisibleToScripts()  { return false; }
 
 // The binding's category, as the C++ class's overrides call it
 // (OOWaypointEntity.mm).
-JSClassID OOWaypointEntity::jsClassID()  { return ::JSWaypointClassID(); }
-std::optional<std::string> OOWaypointEntity::jsClassName()  { return ::OOJSWaypointJSClassName(); }
-bool OOWaypointEntity::isVisibleToScripts()  { return ::OOJSWaypointIsVisibleToScripts(); }
+JSClassID oo::WaypointEntity::jsClassID()  { return ::JSWaypointClassID(); }
+std::optional<std::string> oo::WaypointEntity::jsClassName()  { return ::OOJSWaypointJSClassName(); }
+bool oo::WaypointEntity::isVisibleToScripts()  { return ::OOJSWaypointIsVisibleToScripts(); }
 
-bool OOWaypointEntity::getOriented()  { return _oriented; }
-void OOWaypointEntity::setSize(OOScalar newSize)  { _size = newSize; }
-OOScalar OOWaypointEntity::size()
+bool oo::WaypointEntity::getOriented()  { return _oriented; }
+void oo::WaypointEntity::setSize(oo::Scalar newSize)  { _size = newSize; }
+oo::Scalar oo::WaypointEntity::size()
 {
-	if (_size == 99)  OORaiseException(OOInvalidArgumentException, "size %s", "boom");
+	if (_size == 99)  oo::RaiseException(oo::InvalidArgumentException, "size %s", "boom");
 	if (_size == 98)  throw std::runtime_error("cxx boom");
 	return _size;
 }
@@ -179,7 +185,7 @@ OOScalar OOWaypointEntity::size()
 
 ::TestEntityObject *ShipEntity::nextBeacon()  { return static_cast<PlayerEntity *>(this)->_game->nextBeacon(); }
 Entity *ShipEntity::nextBeaconEntity()  { ::TestEntityObject *object = nextBeacon(); return object != nullptr ? object->_cxxEntity.get() : nullptr; }	// as the game's (oo::ToCxx of it)
-void PlayerEntity::setCompassMode(OOCompassMode value)  { static_cast<PlayerEntity *>(this)->_game->setCompassMode(value); }
+void PlayerEntity::setCompassMode(oo::CompassMode value)  { static_cast<PlayerEntity *>(this)->_game->setCompassMode(value); }
 
 
 // MARK: What the rest of the engine provides ------------------------------------------------------
@@ -327,19 +333,18 @@ bool QuaternionToJSValue(JSContext *context, Quaternion quaternion, JSValue *out
 }
 
 
-bool JSValueToQuaternion(JSContext *context, JSValueConst value, Quaternion *outQuaternion)
+std::optional<Quaternion> JSValueToQuaternion(JSContext *context, JSValueConst value)
 {
 	double q[4] = {};
-	if (!JS_IsArray(value))  return false;
+	if (!JS_IsArray(value))  return std::nullopt;
 	for (std::uint32_t i = 0; i < 4; i++)
 	{
 		JSValue element = JS_GetPropertyUint32(context, value, i);
 		const bool ok = !JS_IsException(element) && JS_ToFloat64(context, &q[i], element) == 0;
 		JS_FreeValue(context, element);
-		if (!ok)  return false;
+		if (!ok)  return std::nullopt;
 	}
-	*outQuaternion = make_quaternion(q[0], q[1], q[2], q[3]);
-	return true;
+	return make_quaternion(q[0], q[1], q[2], q[3]);
 }
 
 
@@ -389,11 +394,11 @@ std::map<Entity *, TestEntityObject *> sObjects;
 
 
 // The waypoint's beacon and orientation, on its object's fields.
-std::optional<std::string> OOWaypointEntity::beaconCode()  { return TestObjectOf(this)->_beaconCode; }
-void OOWaypointEntity::setBeaconCode(const std::optional<std::string> &bcode)  { TestObjectOf(this)->_beaconCode = bcode; }
-std::optional<std::string> OOWaypointEntity::beaconLabel()  { return TestObjectOf(this)->_beaconLabel; }
-void OOWaypointEntity::setBeaconLabel(const std::optional<std::string> &blabel)  { TestObjectOf(this)->_beaconLabel = blabel; }
-bool OOWaypointEntity::isBeacon()  { const std::optional<std::string> &code = TestObjectOf(this)->_beaconCode; return code.has_value() && !code->empty(); }
+std::optional<std::string> oo::WaypointEntity::beaconCode()  { return TestObjectOf(this)->_beaconCode; }
+void oo::WaypointEntity::setBeaconCode(const std::optional<std::string> &bcode)  { TestObjectOf(this)->_beaconCode = bcode; }
+std::optional<std::string> oo::WaypointEntity::beaconLabel()  { return TestObjectOf(this)->_beaconLabel; }
+void oo::WaypointEntity::setBeaconLabel(const std::optional<std::string> &blabel)  { TestObjectOf(this)->_beaconLabel = blabel; }
+bool oo::WaypointEntity::isBeacon()  { const std::optional<std::string> &code = TestObjectOf(this)->_beaconCode; return code.has_value() && !code->empty(); }
 Quaternion Entity::getOrientation()  { return TestObjectOf(this)->_orientation; }
 void Entity::setNormalOrientation(Quaternion quat)  { TestObjectOf(this)->_orientation = quat; }
 
@@ -406,7 +411,7 @@ JSRuntime *sRuntime = nullptr;
 JSContext *sContext = nullptr;
 JSValue sGlobal = JS_UNDEFINED;	// held for the life of the test
 TestEntityObject *sWaypoint = nullptr;			// the waypoint's object
-OOWaypointEntity *sWaypointPart = nullptr;	// its C++ part
+oo::WaypointEntity *sWaypointPart = nullptr;	// its C++ part
 FakeGame *sGame = nullptr;
 
 
@@ -457,8 +462,8 @@ void SetUpContext()
 	gOOPlayer = new PlayerEntity;	// never deleted
 	gOOPlayer->_game = sGame;
 	sWaypoint = oo::test::NewRetained<TestEntityObject>();	// kept for the life of the test
-	sWaypoint->_cxxEntity = oo::makeShared<OOWaypointEntity>();
-	sWaypointPart = static_cast<OOWaypointEntity *>(sWaypoint->_cxxEntity.get());
+	sWaypoint->_cxxEntity = oo::makeShared<oo::WaypointEntity>();
+	sWaypointPart = static_cast<oo::WaypointEntity *>(sWaypoint->_cxxEntity.get());
 	sWaypoint->_beaconLabel = "Label";
 	sWaypoint->_orientation = make_quaternion(0, 1, 0, 0);
 	sWaypointPart->_oriented = true;
@@ -492,25 +497,25 @@ std::string EvalShown(const char *src, const char *expected)
 	if (result != expected)  std::printf("    %s\n    gave: %s\n", src, result.c_str());
 	return result;
 }
-#define OO_CHECK_EVAL(src, expected)  OO_CHECK_EQ(EvalShown(src, expected), expected)
+#define OO_CHECK_EVAL(src, expected)  EXPECT_EQ(EvalShown(src, expected), expected)
 
 }	// namespace
 
 
 // MARK: Tests -------------------------------------------------------------------------------------
 
-OO_TEST(registration)
+TEST(OOJSWaypoint, registration)
 {
 	SetUpContext();
 	JSClassID waypointClass = sWaypoint->oo_jsClassID();
-	OO_CHECK(waypointClass != 0 && OOJSClassName(waypointClass) != nullptr && std::strcmp(OOJSClassName(waypointClass), "Waypoint") == 0);
+	EXPECT_TRUE(waypointClass != 0 && OOJSClassName(waypointClass) != nullptr && std::strcmp(OOJSClassName(waypointClass), "Waypoint") == 0);
 	JSValue prototype = JS_GetClassProto(sContext, waypointClass);
-	OO_CHECK(JS_IsObject(prototype));
+	EXPECT_TRUE(JS_IsObject(prototype));
 	JS_FreeValue(sContext, prototype);
-	OO_CHECK(OOJSIsSubclass(waypointClass, sFakeEntityClassID));
-	OO_CHECK_EQ(sConverters[waypointClass], 1);
-	OO_CHECK(sWaypoint->oo_jsClassName() == std::optional<std::string>("Waypoint"));
-	OO_CHECK(sWaypoint->isVisibleToScripts());
+	EXPECT_TRUE(OOJSIsSubclass(waypointClass, sFakeEntityClassID));
+	EXPECT_EQ(sConverters[waypointClass], 1);
+	EXPECT_TRUE(sWaypoint->oo_jsClassName() == std::optional<std::string>("Waypoint"));
+	EXPECT_TRUE(sWaypoint->isVisibleToScripts());
 	OO_CHECK_EVAL("typeof Waypoint", "function");
 	OO_CHECK_EVAL("new Waypoint()", "threw: unconstructable");
 	OO_CHECK_EVAL("Object.getPrototypeOf(Waypoint.prototype) === Entity.prototype", "true");
@@ -518,7 +523,7 @@ OO_TEST(registration)
 }
 
 
-OO_TEST(properties)
+TEST(OOJSWaypoint, properties)
 {
 	OO_CHECK_EVAL("waypoint.beaconCode", "null");
 	OO_CHECK_EVAL("waypoint.beaconLabel", "Label");
@@ -531,7 +536,7 @@ OO_TEST(properties)
 }
 
 
-OO_TEST(setters)
+TEST(OOJSWaypoint, setters)
 {
 	OO_CHECK_EVAL("(function () { waypoint.beaconLabel = 'Other'; return waypoint.beaconLabel; })()", "Other");
 	OO_CHECK_EVAL("(function () { waypoint.beaconLabel = null; return waypoint.beaconLabel; })()", "threw: bad property value");
@@ -543,31 +548,31 @@ OO_TEST(setters)
 }
 
 
-OO_TEST(beaconCode)
+TEST(OOJSWaypoint, beaconCode)
 {
 	SetUpContext();
 	// Not a beacon yet: setting a code makes it one and tells the universe.
 	int added = sGame->_added;
 	OO_CHECK_EVAL("(function () { waypoint.beaconCode = 'W'; return waypoint.beaconCode; })()", "W");
-	OO_CHECK_EQ(sGame->_added, added + 1);
+	EXPECT_EQ(sGame->_added, added + 1);
 	// Already a beacon: a new code is just set.
 	OO_CHECK_EVAL("(function () { waypoint.beaconCode = 'X'; return waypoint.beaconCode; })()", "X");
-	OO_CHECK_EQ(sGame->_added, added + 1);
+	EXPECT_EQ(sGame->_added, added + 1);
 	// An empty code clears the beacon; the compass leaves it if it pointed there.
 	sGame->_nextBeacon = sWaypoint;
 	sGame->_compassMode = -1;
 	int cleared = sGame->_cleared;
 	OO_CHECK_EVAL("(function () { waypoint.beaconCode = ''; return waypoint.beaconCode; })()", "null");
-	OO_CHECK_EQ(sGame->_cleared, cleared + 1);
-	OO_CHECK_EQ(sGame->_compassMode, static_cast<int>(OOCompassMode::kPlanet));
+	EXPECT_EQ(sGame->_cleared, cleared + 1);
+	EXPECT_EQ(sGame->_compassMode, static_cast<int>(oo::CompassMode::kPlanet));
 	// Clearing a waypoint that is not a beacon does nothing.
 	OO_CHECK_EVAL("(function () { waypoint.beaconCode = null; return waypoint.beaconCode; })()", "null");
-	OO_CHECK_EQ(sGame->_cleared, cleared + 1);
+	EXPECT_EQ(sGame->_cleared, cleared + 1);
 	sGame->_nextBeacon = nullptr;
 }
 
 
-OO_TEST(otherObjects)
+TEST(OOJSWaypoint, otherObjects)
 {
 	OO_CHECK_EVAL("Object.getOwnPropertyDescriptor(Waypoint.prototype, 'size').get.call(plainEntity)", "<evaluation failed>");
 	OO_CHECK_EVAL("Object.getOwnPropertyDescriptor(Waypoint.prototype, 'size').get.call({})", "threw: Native method expected Entity, got [object Object].");
@@ -575,7 +580,7 @@ OO_TEST(otherObjects)
 }
 
 
-OO_TEST(nativeExceptions)
+TEST(OOJSWaypoint, nativeExceptions)
 {
 	SetUpContext();
 	// The property getter is a native (OOJS_NATIVE_ENTER): a raise from the entity is a JS error,
@@ -586,9 +591,6 @@ OO_TEST(nativeExceptions)
 	OO_CHECK_EVAL("waypoint.size", "threw: Native exception: cxx boom");
 	sWaypointPart->_size = 20;
 	OO_CHECK_EVAL("waypoint.size", "20");
-	OO_CHECK_EQ(sLimiterPauses, 0);
-	OO_CHECK_EQ(sProfileDepth, 0);
+	EXPECT_EQ(sLimiterPauses, 0);
+	EXPECT_EQ(sProfileDepth, 0);
 }
-
-
-OO_TEST_MAIN()

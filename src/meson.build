@@ -1,13 +1,40 @@
 oolite_sources = []
-# Vendored third-party code (MiniZip, stb_image_write, tinyexr, miniz). It keeps its upstream
-# source (it is not Oolite's C++), so it builds as its own library, without oolite_cpp_args.
-oolite_vendored_sources = []
-oolite_includes = []
+# Third-party code copied into the tree. third_party/ is meson's subproject_dir, so each library is
+# a local subproject that only names its sources and headers; they build below as one library,
+# with the game's project arguments (WIN32, NDEBUG, ...) but not its warning flags.
+oolite_third_party_sources = []
+oolite_third_party_includes = []
+
+minizip_project = subproject('minizip')
+oolite_third_party_sources += minizip_project.get_variable('sources')
+oolite_third_party_includes += minizip_project.get_variable('includes')
+
+# miniz and tinyexr are for the Windows-only HDR snapshot.
+if host_machine.system() == 'windows'
+    miniz_project = subproject('miniz')
+    oolite_third_party_sources += miniz_project.get_variable('sources')
+    oolite_third_party_includes += miniz_project.get_variable('includes')
+
+    tinyexr_project = subproject('tinyexr')
+    oolite_third_party_sources += tinyexr_project.get_variable('sources')
+    oolite_third_party_includes += tinyexr_project.get_variable('includes')
+endif
+
+stb_project = subproject('stb')
+oolite_third_party_sources += stb_project.get_variable('sources')
+oolite_third_party_includes += stb_project.get_variable('includes')
+
+oolite_includes = [oolite_third_party_includes]
 oolite_override_options = []
 oolite_link_args = []
 # The game's own warnings on top of meson's warning level. C-style casts are errors in review
-# (clang-tidy google-readability-casting is fatal); the compiler reports them too.
-oolite_cpp_args = ['-Wold-style-cast']
+# (clang-tidy google-readability-casting is fatal); the compiler reports them too. -Wunused and
+# -Wsign-compare report nothing today; keep it that way.
+oolite_cpp_args = ['-Wold-style-cast', '-Wunused', '-Wsign-compare',
+                   '-Wimplicit-fallthrough', '-Wsuggest-destructor-override',
+                   '-Wshadow', '-Wunused-parameter', '-Wpedantic',
+                   '-Wconversion', '-Wimplicit-float-conversion',
+                   '-Wsign-conversion']
 oolite_dependencies = [
     dependency('sdl3', include_type: 'system'),
     dependency('libpng', include_type: 'system'),
@@ -33,10 +60,11 @@ oolite_override_options += ['cpp_std=c++23']
 subdir('Core')
 subdir('SDL')
 
-oolite_vendored_lib = static_library(
-    'oolite_vendored',
-    oolite_vendored_sources,
-    include_directories: oolite_includes,
+# The third-party code builds as its own library, without oolite_cpp_args.
+oolite_third_party_lib = static_library(
+    'oolite_third_party',
+    oolite_third_party_sources,
+    include_directories: oolite_third_party_includes,
     # zlib's headers for MiniZip (the game links zlib itself); oolite_dependencies would compile
     # oofnd's sources into this library again.
     dependencies: [dependency('zlib', include_type: 'system').partial_dependency(compile_args: true, includes: true)],
@@ -45,7 +73,7 @@ oolite_vendored_lib = static_library(
 )
 # Its objects, not the archive: an LTO archive needs an archiver that indexes LLVM bitcode
 # (llvm-ar), and GNU ar, which the Windows CI image has, leaves every symbol unresolved.
-oolite_dependencies += [declare_dependency(objects: oolite_vendored_lib.extract_all_objects(recursive: true))]
+oolite_dependencies += [declare_dependency(objects: oolite_third_party_lib.extract_all_objects(recursive: true))]
 
 appname = 'oolite'
 exe_rpath = host_os == 'darwin' ? '@executable_path' : '$ORIGIN'
@@ -81,6 +109,7 @@ post_build_args = [
     version_vars.get('buildtime'),
     stamp_file,
     build_docs ? 'yes' : 'no',
+    get_option('vcpkg_bin_dir'),
 ]
 post_build_script = files('../ShellScripts/common/post_build.sh')
 generate_manifest_script = files('../ShellScripts/common/generate_manifest_fn.sh')

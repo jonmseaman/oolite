@@ -51,6 +51,97 @@ SETUP_FLAGS=() # Array to cleanly store additional meson setup arguments
 COMPILE_FLAGS=() # Array to cleanly store additional meson compile arguments
 CONFIGURE_FLAGS=() # Array to cleanly store additional meson configure arguments
 INSTALL_FLAGS=() # Array to cleanly store additional meson install arguments
+MESON_WRAP=() # Command prefix for meson setup and compile (the Visual Studio flavours set it)
+
+# The Visual Studio flavours' libraries: vcpkg.json, installed under build/vcpkg_installed.
+VCPKG_PREFIX="$SCRIPT_DIR/build/vcpkg_installed/x64-windows"
+VCPKG_INI="$SCRIPT_DIR/build/vcpkg_installed/vcpkg.ini"
+
+# vswhere, vcpkg and meson --vsenv find Visual Studio through the ProgramFiles variables. An MSYS2
+# login shell filters them out of its environment, and ProgramFiles(x86) is not a valid shell name,
+# so it cannot be exported either; env(1) can still pass it. cygpath -F reads the folders from the OS.
+with_windows_env() {
+    env "ProgramFiles=$(cygpath -w "$(cygpath -F 38)")" \
+        "ProgramFiles(x86)=$(cygpath -w "$(cygpath -F 42)")" \
+        "ProgramData=$(cygpath -w "$(cygpath -F 35)")" \
+        "$@"
+}
+
+VSWHERE="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+
+# A property of the newest Visual Studio install, which is the one meson --vsenv loads.
+vs_property() {
+    with_windows_env "$VSWHERE" -latest -products '*' -property "$1" | tr -d '\r'
+}
+
+# meson's backend for that install. Named, not "vs": meson stores the resolved name and refuses a
+# reconfigure that passes "vs" again.
+vs_backend() {
+    local major
+    major=$(vs_property installationVersion)
+    case "${major%%.*}" in
+        18) echo vs2026 ;;
+        17) echo vs2022 ;;
+        16) echo vs2019 ;;
+        *)
+            echo "❌ Unsupported Visual Studio version '$major'" >&2
+            exit 1
+            ;;
+    esac
+}
+
+vcpkg_install() {
+    local vcpkg="${VCPKG_ROOT:+$VCPKG_ROOT/vcpkg.exe}"
+    if [[ -z "$vcpkg" ]]; then
+        # Visual Studio ships vcpkg.
+        vcpkg="$(cygpath -u "$(vs_property installationPath)")/VC/vcpkg/vcpkg.exe"
+    fi
+    echo "--> Installing vcpkg libraries with: $vcpkg"
+    # vcpkg builds the ports with Visual Studio's tools, so it gets a plain Windows environment:
+    # under the MSYS2 one, the ports' resource-compiler steps fail (zlib: "RC1107: invalid usage").
+    local sysroot
+    sysroot=$(cygpath -w "$(cygpath -F 36)")
+    if ! env -i "SystemRoot=$sysroot" "windir=$sysroot" "SystemDrive=${sysroot%%\\*}" \
+        "PATH=$sysroot\\System32;$sysroot;$sysroot\\System32\\WindowsPowerShell\\v1.0" \
+        "TEMP=$(cygpath -w "$(cygpath -F 28)")\\Temp" "TMP=$(cygpath -w "$(cygpath -F 28)")\\Temp" \
+        "USERPROFILE=$(cygpath -w "$(cygpath -F 40)")" "LOCALAPPDATA=$(cygpath -w "$(cygpath -F 28)")" \
+        "APPDATA=$(cygpath -w "$(cygpath -F 26)")" "NUMBER_OF_PROCESSORS=$(nproc)" \
+        "PROCESSOR_ARCHITECTURE=AMD64" "ProgramFiles=$(cygpath -w "$(cygpath -F 38)")" \
+        "ProgramFiles(x86)=$(cygpath -w "$(cygpath -F 42)")" "ProgramData=$(cygpath -w "$(cygpath -F 35)")" \
+        ${VCPKG_ROOT:+"VCPKG_ROOT=$VCPKG_ROOT"} \
+        "$vcpkg" install --triplet x64-windows --x-install-root="$(cygpath -w "$SCRIPT_DIR/build/vcpkg_installed")"; then
+        echo "❌ vcpkg install failed!" >&2
+        exit 1
+    fi
+    # pkg-config must see vcpkg's libraries only: on the default search path MSYS2's MinGW builds
+    # of the same libraries come first, and their headers do not compile under cl.exe.
+    # pkg_config_libdir is stored in the build directory, so a regeneration from Visual Studio
+    # keeps it.
+    printf '%s\n' "# Written by mk.sh (vcpkg_install) for the Visual Studio flavours." "[properties]" \
+        "pkg_config_libdir = ['$(cygpath -m "$VCPKG_PREFIX/lib/pkgconfig")']" > "$VCPKG_INI"
+}
+
+# Debugging from Visual Studio: the game must run from the staged oolite.app (Resources, AddOns,
+# DLLs), not from the linker's output in src/. The post_build project stages it and depends on the
+# game, so as the startup project (backend_startup_project) F5 builds, stages and launches.
+# Visual Studio reads a project's debugger settings from its .vcxproj.user file, which meson does
+# not write.
+vs_debug_settings() {
+    local build_dir="$1" project
+    for project in "$build_dir"/src/*@@post_build@cus.vcxproj; do
+        [[ -f "$project" ]] || continue
+        printf '%s\r\n' \
+            '<?xml version="1.0" encoding="utf-8"?>' \
+            '<!-- Written by mk.sh (vs_debug_settings). -->' \
+            '<Project ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">' \
+            '  <PropertyGroup>' \
+            '    <LocalDebuggerCommand>$(SolutionDir)oolite.app\oolite.exe</LocalDebuggerCommand>' \
+            '    <LocalDebuggerWorkingDirectory>$(SolutionDir)oolite.app</LocalDebuggerWorkingDirectory>' \
+            '    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>' \
+            '  </PropertyGroup>' \
+            '</Project>' > "$project.user"
+    done
+}
 
 clean() {
     echo "--> Cleaning target build directory: $1"
@@ -61,6 +152,11 @@ meson_setup() {
     local build_dir="build/meson_$1"
     echo "--> Running Meson setup for: $1"
     local meson_opts=("${@:2}")
+    # OOLITE_MAX_LINKS caps parallel links: every core unit test links the whole game with LTO,
+    # and a few dozen of those at once run a memory-limited container out of memory.
+    if [[ -n "${OOLITE_MAX_LINKS:-}" ]]; then
+        meson_opts+=("-Dbackend_max_links=${OOLITE_MAX_LINKS}")
+    fi
     if [[ -n "${VER_FULL:-}" ]]; then
         export VER_FULL
     fi
@@ -70,9 +166,10 @@ meson_setup() {
     if [[ -n "${GITHUB_REPOSITORY:-}" ]]; then
         export GITHUB_REPOSITORY
     fi
-    if [[ -d "$build_dir" ]] && [[ -f "$build_dir/build.ninja" ]]; then
+    # meson-private/coredata.dat: a Visual Studio backend directory has no build.ninja.
+    if [[ -d "$build_dir" ]] && [[ -f "$build_dir/build.ninja" || -f "$build_dir/meson-private/coredata.dat" ]]; then
         echo "🔄 Directory exists, attempting to reconfigure..."
-        if ! meson setup "$build_dir" "${meson_opts[@]}" ${SETUP_FLAGS[@]+"${SETUP_FLAGS[@]}"} --native-file "${NATIVE_FILE}" --reconfigure; then
+        if ! ${MESON_WRAP[@]+"${MESON_WRAP[@]}"} meson setup "$build_dir" "${meson_opts[@]}" ${SETUP_FLAGS[@]+"${SETUP_FLAGS[@]}"} --native-file "${NATIVE_FILE}" --reconfigure; then
             echo "❌ Meson reconfiguration failed!" >&2
             if [[ "$PRINT_MESON_LOG" == true ]]; then
                 output_meson_log "$build_dir"
@@ -81,7 +178,7 @@ meson_setup() {
         fi
     else
         echo "🏗️ Creating new build configuration..."
-        if ! meson setup "$build_dir" "${meson_opts[@]}" ${SETUP_FLAGS[@]+"${SETUP_FLAGS[@]}"} --native-file "${NATIVE_FILE}"; then
+        if ! ${MESON_WRAP[@]+"${MESON_WRAP[@]}"} meson setup "$build_dir" "${meson_opts[@]}" ${SETUP_FLAGS[@]+"${SETUP_FLAGS[@]}"} --native-file "${NATIVE_FILE}"; then
             echo "❌ Meson initial setup failed!" >&2
             if [[ "$PRINT_MESON_LOG" == true ]]; then
                 output_meson_log "$build_dir"
@@ -89,22 +186,32 @@ meson_setup() {
             exit 1
         fi
     fi
-    # clangd and clang-tidy (-p .) read the compile database from this directory's root.
+    copy_compile_commands "$build_dir"
+}
+
+# clangd and clang-tidy (-p .) read the compile database from this directory's root.
+# Meson rewrites the build directory's copy on any reconfigure, including one that
+# `meson compile` runs itself, so every step that can reconfigure copies it again.
+# OOLITE_COMPILE_COMMANDS_DIR puts it elsewhere: the Linux dev container sets it, so a Linux
+# configure doesn't overwrite the Windows database in a shared checkout.
+copy_compile_commands() {
+    local build_dir="$1"
     if [[ -f "$build_dir/compile_commands.json" ]]; then
-        cp -f "$build_dir/compile_commands.json" compile_commands.json
+        cp -f "$build_dir/compile_commands.json" "${OOLITE_COMPILE_COMMANDS_DIR:-.}/compile_commands.json"
     fi
 }
 
 meson_compile() {
     local build_dir="build/meson_$1"
     echo "--> Running Meson build for: $1"
-    if ! meson compile -C "$build_dir" ${COMPILE_FLAGS[@]+"${COMPILE_FLAGS[@]}"}; then
+    if ! ${MESON_WRAP[@]+"${MESON_WRAP[@]}"} meson compile -C "$build_dir" ${COMPILE_FLAGS[@]+"${COMPILE_FLAGS[@]}"}; then
         echo "❌ Meson compile failed!" >&2
         if [[ "$PRINT_MESON_LOG" == true ]]; then
             output_meson_log "$build_dir"
         fi
         exit 1
     fi
+    copy_compile_commands "$build_dir"
 }
 
 meson_configure() {
@@ -118,6 +225,7 @@ meson_configure() {
         fi
         exit 1
     fi
+    copy_compile_commands "$build_dir"
 }
 
 meson_install() {
@@ -173,13 +281,14 @@ show_help() {  # Script Help Menu
     echo -e "  \033[36mhelp\033[0m                           Show this breakdown menu"
     echo ""
     echo "Build Types:"
-    echo -e "  \033[32mdeployment, dev, debug\033[0m"
+    echo -e "  \033[32mdeployment, dev, debug, coverage\033[0m"
+    echo -e "  \033[32mvs-clang, vs-msvc\033[0m              Visual Studio solution, clang-cl or cl.exe (libraries from vcpkg)"
 }
 
 validate_build_type() {
     local build_type="$1"
-    if [[ "$build_type" != "deployment" && "$build_type" != "dev" && "$build_type" != "debug" ]]; then
-        echo "❌ Invalid build_type '$build_type'. Expected: deployment, dev, or debug." >&2
+    if [[ "$build_type" != "deployment" && "$build_type" != "dev" && "$build_type" != "debug" && "$build_type" != "coverage" && "$build_type" != "vs-clang" && "$build_type" != "vs-msvc" ]]; then
+        echo "❌ Invalid build_type '$build_type'. Expected: deployment, dev, debug, coverage, vs-clang or vs-msvc." >&2
         exit 1
     fi
 }
@@ -198,6 +307,20 @@ execute_target() {  # Target Execution Logic
                 meson_setup "dev"
             elif [[ "$build_type" == "debug" ]]; then
                 meson_setup "debug" "-Db_ndebug=false" "-Doo_debug=true" "-Doo_check_gl_heavy=true" "-Doo_localization_tools=true" "-Ddebug_graphviz=true"
+            elif [[ "$build_type" == "coverage" ]]; then
+                # assertions on, as in debug, and instrumented for Clang source-based coverage
+                meson_setup "coverage" "-Db_ndebug=false" "-Dsource_coverage=true"
+            elif [[ "$build_type" == vs-* ]]; then
+                vcpkg_install
+                # A Visual Studio solution (build/meson_<type>/oolite.sln). --vsenv loads the
+                # newest Visual Studio's environment even though MSYS's compilers are on PATH.
+                # The vcpkg libraries are release builds (/MD), so the game uses the same CRT.
+                # espeak-ng has no vcpkg port, so speech is off in these builds. Assertions,
+                # DEBUG/OO_DEBUG and the heavy GL checks are on, as in debug.
+                meson_setup "$build_type" "--vsenv" "--backend=$(vs_backend)" "-Db_ndebug=false" "-Doo_debug=true" \
+                    "-Doo_check_gl_heavy=true" "-Db_vscrt=md" "-Despeak=false" "--native-file=$VCPKG_INI" \
+                    "-Dvcpkg_bin_dir=$VCPKG_PREFIX/bin" "-Dbackend_startup_project=post_build"
+                vs_debug_settings "build/meson_$build_type"
             fi
             ;;
         compile)
@@ -453,9 +576,9 @@ if [[ "$ACTION" == "format" || "$ACTION" == "format-check" ]]; then
 fi
 
 # Intercept global action 'tidy': .clang-tidy's checks over the game's own sources, read from the
-# root compile database that a build writes. A WarningsAsErrors finding fails the run. Vendored
-# code (MiniZip, EXRSnapshotSupport) is skipped: its .clang-tidy turns every check off, and
-# clang-tidy exits nonzero when no check is enabled.
+# root compile database that a build writes. A WarningsAsErrors finding fails the run. Only src/
+# is tidied: third-party code is in third_party/, whose .clang-tidy turns every check off (and
+# clang-tidy exits nonzero when no check is enabled).
 if [[ "$ACTION" == "tidy" ]]; then
     tidy_bin_dir=""
     if [[ -x /opt/homebrew/opt/llvm@22/bin/run-clang-tidy ]]; then
@@ -479,7 +602,7 @@ if [[ "$ACTION" == "tidy" ]]; then
     fi
     tidy_status=0
     "$run_clang_tidy" -p . -quiet -clang-tidy-binary "$clang_tidy" ${tidy_extra_args[@]+"${tidy_extra_args[@]}"} \
-        '^(?!.*/(MiniZip|EXRSnapshotSupport)/).*/src/(Core|SDL|oofnd)/.*\.cpp$' || tidy_status=$?
+        '^.*/src/.*\.cpp$' || tidy_status=$?
     trap - ERR
     popd > /dev/null
     if [[ $tidy_status -ne 0 ]]; then
@@ -497,6 +620,17 @@ if [[ -z "$BUILD_TYPE" ]]; then
     exit 1
 fi
 
+if [[ "$BUILD_TYPE" == vs-* ]]; then
+    MESON_WRAP=(with_windows_env)  # meson --vsenv runs vswhere
+    # MSYS2 points PKG_CONFIG_PATH at its MinGW libraries, which pkg-config searches before
+    # pkg_config_libdir (vcpkg's, set by vcpkg_install).
+    unset PKG_CONFIG_PATH
+fi
+if [[ -z "$NATIVE_FILE" && "$BUILD_TYPE" == "vs-clang" ]]; then
+    NATIVE_FILE="clang-cl.ini"
+elif [[ -z "$NATIVE_FILE" && "$BUILD_TYPE" == "vs-msvc" ]]; then
+    NATIVE_FILE="msvc.ini"
+fi
 if [[ -z "$NATIVE_FILE" ]]; then
     if [[ "$(uname -s)" == "Darwin" ]]; then
         NATIVE_FILE="darwin.ini"  # Apple clang with the system linker

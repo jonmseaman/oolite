@@ -26,6 +26,7 @@ MA 02110-1301, USA.
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <map>
 #include <optional>
@@ -34,10 +35,10 @@ MA 02110-1301, USA.
 #include <utility>
 #include <vector>
 
+#include "EquipmentType.h"
 #include "GameController.h"
 #include "HeadUpDisplay.h"
-#include "OOEquipmentType.h"
-#include "OOJoystickManager.h"
+#include "JoystickManager.h"
 #include "ResourceManager.h"
 #include "oofnd/Defaults.hpp"
 #include "oofnd/PList.hpp"
@@ -45,18 +46,18 @@ MA 02110-1301, USA.
 #include "oofnd/String.hpp"
 
 static std::size_t key_index;
-static long current_row;
-static long kbd_row = GUI_ROW_KC_FUNCSTART;
+static oo::GUIRow current_row;
+static oo::GUIRow kbd_row = GUI_ROW_KC_FUNCSTART;
 static bool has_error = false;
 static bool last_shift = false;
 
 namespace {
 
-oo::PList selected_entry;  // a copy of the chosen function entry; null: none
-                           // (was nil)
-oo::PList key_list;        // an Array of key-definition Dicts being edited
-oo::PList kdic_check;      // keyconfig2.plist's definitions; null until
-                           // -initCheckingDictionary
+// a copy of the chosen function entry; null: none (was nil)
+oo::PList selected_entry;
+oo::PList key_list;  // an Array of key-definition Dicts being edited
+// keyconfig2.plist's definitions; null until -initCheckingDictionary
+oo::PList kdic_check;
 std::vector<std::string>
     nav_keys;  // functions that can't be used with mod keys
 std::vector<std::string> camera_keys;  // functions that can't be used with ctrl
@@ -129,7 +130,7 @@ const oo::PList& KeyFunctionAt(const std::vector<oo::PList>& functions,
                                std::ptrdiff_t index) {
   static const oo::PList none;
   return (index >= 0 && static_cast<std::size_t>(index) < functions.size())
-             ? functions[index]
+             ? functions[static_cast<std::size_t>(index)]
              : none;
 }
 
@@ -144,7 +145,7 @@ const oo::PList& ElementAt(const oo::PList& array, std::size_t index) {
 // was empty).
 oo::PList::Dict KeyConfigOverrides() {
   const oo::PList overrides =
-      oo::Defaults::standard().object(std::string(KEYCONFIG_OVERRIDES));
+      oo::Defaults::standard().object(KEYCONFIG_OVERRIDES);
   const oo::PList::Dict* dict = overrides.getIf<oo::PList::Dict>();
   return dict != nullptr ? *dict : oo::PList::Dict();
 }
@@ -201,7 +202,7 @@ oo::PList KeyConfigEntry(const oo::PList::Dict& settings,
 void PlayerEntity::initCheckingDictionary() {
   const oo::PList kdicmaster = ResourceManager::dictionaryFromFilesNamed(
       "keyconfig2.plist", std::optional<std::string>("Config"),
-      OOResourceMergeMode::kBasic, false);
+      oo::ResourceMergeMode::kBasic, false);
   const std::string kbd = KeyboardCode();
   const oo::PList* kdicValue = kdicmaster.get<oo::PList::Dict>(kbd);
   oo::PList::Dict kdic = (kdicValue != nullptr)
@@ -242,8 +243,8 @@ void PlayerEntity::setGuiToKeyMapperScreen(unsigned skip,
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
-  OOGUITabStop tabStop[GUI_MAX_COLUMNS];
+  oo::GUIScreenID oldScreen = gui_screen;
+  oo::GUITabStop tabStop[GUI_MAX_COLUMNS];
   tabStop[0] = 10;
   tabStop[1] = 290;
   tabStop[2] = 400;
@@ -251,7 +252,7 @@ void PlayerEntity::setGuiToKeyMapperScreen(unsigned skip,
 
   if (!kdic_check) initCheckingDictionary();
 
-  gui_screen = OOGUIScreenID::kKeyboard;
+  gui_screen = oo::GUIScreenID::kKeyboard;
   bool guiChanged = (oldScreen != gui_screen);
   if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
     UNIVERSE->gameController()
@@ -265,7 +266,7 @@ void PlayerEntity::setGuiToKeyMapperScreen(unsigned skip,
       Columns({OO_DESC("oolite-keyconfig-keyboard"), keyboardDescription(kbd)}),
       GUI_ROW_KC_SELECTKBD);
   gui->setKey(std::format("kbd:{}", kbd), GUI_ROW_KC_SELECTKBD);
-  gui->setColor(OOColor::yellowColor().get(), GUI_ROW_KC_SELECTKBD);
+  gui->setColor(oo::Color::yellowColor().get(), GUI_ROW_KC_SELECTKBD);
 
   displayKeyFunctionList(gui, skip);
 
@@ -273,32 +274,31 @@ void PlayerEntity::setGuiToKeyMapperScreen(unsigned skip,
   if (!validateAllKeys().empty()) {
     has_error = true;
     gui->setText(OO_DESC("oolite-keyconfig-validation-error"), GUI_ROW_KC_ERROR,
-                 OOGUIAlignment::kCenter);
-    gui->setColor(OOColor::redColor().get(), GUI_ROW_KC_ERROR);
+                 oo::GUIAlignment::kCenter);
+    gui->setColor(oo::Color::redColor().get(), GUI_ROW_KC_ERROR);
   }
   gui->setArray(Columns({OO_DESC("oolite-keyconfig-initial-info-1")}),
                 GUI_ROW_KC_INSTRUCT);
   gui->setText(OO_DESC("oolite-keyconfig-initial-info-2"),
-               GUI_ROW_KC_INSTRUCT + 1, OOGUIAlignment::kCenter);
+               GUI_ROW_KC_INSTRUCT + 1, oo::GUIAlignment::kCenter);
   if (has_error) {
     gui->setText(OO_DESC("oolite-keyconfig-initial-error"),
-                 GUI_ROW_KC_INSTRUCT + 2, OOGUIAlignment::kCenter);
+                 GUI_ROW_KC_INSTRUCT + 2, oo::GUIAlignment::kCenter);
   } else {
     gui->setText(OO_DESC("oolite-keyconfig-initial-info-3"),
-                 GUI_ROW_KC_INSTRUCT + 2, OOGUIAlignment::kCenter);
+                 GUI_ROW_KC_INSTRUCT + 2, oo::GUIAlignment::kCenter);
   }
 
   if (resetCurrentRow) {
     int offset = 0;
-    if (KeyFunctionAt(keyFunctions, skip).find(std::string(KEY_KC_HEADER)) !=
-        nullptr)
+    if (KeyFunctionAt(keyFunctions, skip).find(KEY_KC_HEADER) != nullptr)
       offset = 1;
     gui->setSelectedRow(GUI_ROW_KC_FUNCSTART + offset);
   } else {
     gui->setSelectedRow(current_row);
   }
 
-  gui->setForegroundTextureKey(std::string(status() == OOEntityStatus::kDocked
+  gui->setForegroundTextureKey(std::string(status() == oo::EntityStatus::kDocked
                                                ? "docked_overlay"
                                                : "paused_overlay"));
   gui->setBackgroundTextureKey(std::string("keyboardsettings"));
@@ -313,7 +313,7 @@ void PlayerEntity::setGuiToKeyMapperScreen(unsigned skip,
 void PlayerEntity::keyMapperInputHandler(::GuiDisplayGen* gui,
                                          ::MyOpenGLView* gameView) {
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
   handleGUIUpDownArrowKeys();
   bool selectKeyPress =
       (checkKeyPress(n_key_gui_select) || joyButtonState[BUTTON_GUISELECT] ||
@@ -337,7 +337,7 @@ void PlayerEntity::keyMapperInputHandler(::GuiDisplayGen* gui,
       current_row = GUI_ROW_KC_FUNCSTART;
       if (from_function == 0)
         current_row = GUI_ROW_KC_FUNCSTART + MAX_ROWS_KC_FUNCTIONS - 1;
-      setGuiToKeyMapperScreen(from_function);
+      setGuiToKeyMapperScreen(static_cast<unsigned int>(from_function));
       if ((gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                : false)) {
         if (gameView != nullptr) gameView->clearMouse();
@@ -358,10 +358,10 @@ void PlayerEntity::keyMapperInputHandler(::GuiDisplayGen* gui,
     if (!entryIsDictCustomEquip(selected_entry)) {
       definitions = KeyConfigEntry(
           keyconfig2_settings,
-          OptionalStringForKey(selected_entry, std::string(KEY_KC_DEFINITION)));
+          OptionalStringForKey(selected_entry, KEY_KC_DEFINITION));
     } else {
       definitions = getCustomEquipArray(
-          selected_entry.get<std::string>(std::string(KEY_KC_DEFINITION)));
+          selected_entry.get<std::string>(KEY_KC_DEFINITION));
     }
     key_list =
         definitions.isArray()
@@ -378,7 +378,7 @@ void PlayerEntity::keyMapperInputHandler(::GuiDisplayGen* gui,
     current_row = gui->getSelectedRow();
     unsetKeySetting(
         OptionalStringForKey(KeyFunctionAt(keyFunctions, selFunctionIdx),
-                             std::string(KEY_KC_DEFINITION))
+                             KEY_KC_DEFINITION)
             .value_or(""));
     reloadPage();
   }
@@ -391,13 +391,12 @@ void PlayerEntity::keyMapperInputHandler(::GuiDisplayGen* gui,
 
       current_row = gui->getSelectedRow();
 
-      const std::optional<std::string> delkey =
-          OptionalStringForKey(KeyFunctionAt(keyFunctions, selFunctionIdx),
-                               std::string(KEY_KC_DEFINITION));
+      const std::optional<std::string> delkey = OptionalStringForKey(
+          KeyFunctionAt(keyFunctions, selFunctionIdx), KEY_KC_DEFINITION);
       deleteKeySetting(delkey.value_or(""));
       // special case - when default activate/mode key set in custom equipment
       if (entryIsCustomEquip(delkey.value_or(""))) {
-        int idx = getCustomEquipIndex(delkey.value_or(""));
+        int idx = static_cast<int>(getCustomEquipIndex(delkey.value_or("")));
         std::optional<std::string> eq;
         std::optional<std::string> lookupKey;
         bool update = false;
@@ -411,13 +410,14 @@ void PlayerEntity::keyMapperInputHandler(::GuiDisplayGen* gui,
           lookupKey = std::string(CUSTOMEQUIP_KEYMODE);
         }
 
-        ::OOEquipmentType* item =
+        ::oo::EquipmentType* item =
             (eq.has_value()
-                 ? OOEquipmentType::equipmentTypeWithIdentifier(*eq).get()
+                 ? oo::EquipmentType::equipmentTypeWithIdentifier(*eq).get()
                  : nullptr);
 
         // the customEquipActivation entry is edited in place, as before
-        oo::PList::Dict* fields = CustomEquipFields(customEquipActivation, idx);
+        oo::PList::Dict* fields = CustomEquipFields(
+            customEquipActivation, static_cast<std::size_t>(idx));
         if ((item != nullptr ? item->defaultActivateKey() : oo::PList()) &&
             lookupKey == std::string(CUSTOMEQUIP_KEYACTIVATE) &&
             fields != nullptr) {
@@ -437,7 +437,7 @@ void PlayerEntity::keyMapperInputHandler(::GuiDisplayGen* gui,
 
         if (update) {
           oo::Defaults& defaults = oo::Defaults::standard();
-          defaults.setObject(std::string(KEYCONFIG_CUSTOMEQUIP),
+          defaults.setObject(KEYCONFIG_CUSTOMEQUIP,
                              oo::PList(customEquipActivation));
         }
       }
@@ -453,13 +453,12 @@ void PlayerEntity::keyMapperInputHandler(::GuiDisplayGen* gui,
 
 bool PlayerEntity::entryIsIndexCustomEquip(std::size_t idx) {
   return entryIsCustomEquip(
-      KeyFunctionAt(keyFunctions, idx)
-          .get<std::string>(std::string(KEY_KC_DEFINITION)));
+      KeyFunctionAt(keyFunctions, static_cast<std::ptrdiff_t>(idx))
+          .get<std::string>(KEY_KC_DEFINITION));
 }
 
 bool PlayerEntity::entryIsDictCustomEquip(const oo::PList& dict) {
-  return entryIsCustomEquip(
-      dict.get<std::string>(std::string(KEY_KC_DEFINITION)));
+  return entryIsCustomEquip(dict.get<std::string>(KEY_KC_DEFINITION));
 }
 
 bool PlayerEntity::entryIsCustomEquip(const std::string& entry) {
@@ -485,9 +484,9 @@ oo::PList PlayerEntity::getCustomEquipArray(const std::string& key_def) {
   if (!eq) return oo::PList();
   for (i = 0; i < customEquipActivation.size(); i++) {
     const oo::PList equip = customEquipActivation[i];
-    if (OptionalStringForKey(equip, std::string(CUSTOMEQUIP_EQUIPKEY)) == eq) {
-      const oo::PList* array =
-          equip.get<oo::PList::Array>(key);  // -oo_arrayForKey:
+    if (OptionalStringForKey(equip, CUSTOMEQUIP_EQUIPKEY) == eq) {
+      // -oo_arrayForKey:
+      const oo::PList* array = equip.get<oo::PList::Array>(key);
       return array != nullptr ? *array : oo::PList();
     }
   }
@@ -503,14 +502,14 @@ std::size_t PlayerEntity::getCustomEquipIndex(const std::string& key_def) {
   if (oo::str::hasPrefix(key_def, "mode_")) {
     eq = oo::str::replaceOccurrences(key_def, "mode_", "");
   }
-  if (!eq) return -1;
+  if (!eq) return static_cast<std::size_t>(-1);
   for (i = 0; i < customEquipActivation.size(); i++) {
-    if (OptionalStringForKey(customEquipActivation[i],
-                             std::string(CUSTOMEQUIP_EQUIPKEY)) == eq) {
+    if (OptionalStringForKey(customEquipActivation[i], CUSTOMEQUIP_EQUIPKEY) ==
+        eq) {
       return i;
     }
   }
-  return -1;
+  return static_cast<std::size_t>(-1);
 }
 
 std::optional<std::string> PlayerEntity::getCustomEquipKeyDefType(
@@ -529,29 +528,28 @@ void PlayerEntity::setGuiToKeyConfigScreen() { setGuiToKeyConfigScreen(false); }
 void PlayerEntity::setGuiToKeyConfigScreen(bool resetSelectedRow) {
   std::size_t i = 0;
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
-  OOGUITabStop tabStop[GUI_MAX_COLUMNS];
+  oo::GUIScreenID oldScreen = gui_screen;
+  oo::GUITabStop tabStop[GUI_MAX_COLUMNS];
   tabStop[0] = 10;
   tabStop[1] = 290;
   gui->setTabStops(tabStop);
 
-  gui_screen = OOGUIScreenID::kKeyboardConfig;
+  gui_screen = oo::GUIScreenID::kKeyboardConfig;
   bool guiChanged = (oldScreen != gui_screen);
   gui->clear();
   gui->setTitle(OO_DESC("oolite-keyconfig-update-title"));  // @"%@"
 
   gui->setArray(Columns({OO_DESC("oolite-keyconfig-update-function"),
-                         OptionalStringForKey(selected_entry,
-                                              std::string(KEY_KC_GUIDESC))}),
+                         OptionalStringForKey(selected_entry, KEY_KC_GUIDESC)}),
                 GUI_ROW_KC_UPDATE_FUNCNAME);
-  gui->setColor(OOColor::greenColor().get(), GUI_ROW_KC_UPDATE_FUNCNAME);
+  gui->setColor(oo::Color::greenColor().get(), GUI_ROW_KC_UPDATE_FUNCNAME);
 
   std::optional<std::string> keystring;
   std::optional<std::string> keyshift;
   std::optional<std::string> keymod1;
   std::optional<std::string> keymod2;
 
-  OOKeyCode k_int;
+  oo::KeyCode k_int;
 
   // get each key for the first two item in the selected entry
   for (i = 0; i <= 1; i++) {
@@ -562,8 +560,8 @@ void PlayerEntity::setGuiToKeyConfigScreen(bool resetSelectedRow) {
 
     if (key_list.count() > i) {
       const oo::PList& def = *key_list.at(i);
-      k_int =
-          static_cast<OOKeyCode>(def.get<long long>("key"));  // -integerValue
+      // -integerValue
+      k_int = static_cast<oo::KeyCode>(def.get<std::int64_t>("key"));
       if (k_int > 0) {
         keystring = keyCodeDescription(k_int);
         if (def.get<bool>("shift") == true)
@@ -580,7 +578,7 @@ void PlayerEntity::setGuiToKeyConfigScreen(bool resetSelectedRow) {
   }
 
   const std::string definition =
-      selected_entry.get<std::string>(std::string(KEY_KC_DEFINITION));
+      selected_entry.get<std::string>(KEY_KC_DEFINITION);
   std::optional<std::string> helper = OO_DESC("oolite-keyconfig-update-helper");
   if (Contains(nav_keys, definition))
     helper = std::format("{} {}", DescriptionOfString(helper),
@@ -588,16 +586,16 @@ void PlayerEntity::setGuiToKeyConfigScreen(bool resetSelectedRow) {
   if (Contains(camera_keys, definition))
     helper = std::format("{} {}", DescriptionOfString(helper),
                          OO_DESC("oolite-keyconfig-update-camkeys").c_str());
-  gui->addLongText(helper, GUI_ROW_KC_UPDATE_INFO, OOGUIAlignment::kLeft);
+  gui->addLongText(helper, GUI_ROW_KC_UPDATE_INFO, oo::GUIAlignment::kLeft);
 
   gui->setText("", GUI_ROW_KC_VALIDATION);
 
   gui->setText(OO_DESC("oolite-keyconfig-update-save"), GUI_ROW_KC_SAVE,
-               OOGUIAlignment::kCenter);
+               oo::GUIAlignment::kCenter);
   gui->setKey(std::string(GUI_KEY_OK), GUI_ROW_KC_SAVE);
 
   gui->setText(OO_DESC("oolite-keyconfig-update-cancel"), GUI_ROW_KC_CANCEL,
-               OOGUIAlignment::kCenter);
+               oo::GUIAlignment::kCenter);
   gui->setKey(std::string(GUI_KEY_OK), GUI_ROW_KC_CANCEL);
 
   gui->setSelectableRange(
@@ -606,14 +604,14 @@ void PlayerEntity::setGuiToKeyConfigScreen(bool resetSelectedRow) {
   const std::optional<std::string> validate = validateKey(definition, key_list);
   if (validate) {
     for (i = 0; i < keyFunctions.size(); i++) {
-      if (OptionalStringForKey(keyFunctions[i],
-                               std::string(KEY_KC_DEFINITION)) == validate) {
+      if (OptionalStringForKey(keyFunctions[i], KEY_KC_DEFINITION) ==
+          validate) {
         gui->setText(oo::str::formatRuntime(
                          OO_DESC("oolite-keyconfig-update-validation-@"),
-                         {TextArg(OptionalStringForKey(
-                             keyFunctions[i], std::string(KEY_KC_GUIDESC)))}),
-                     GUI_ROW_KC_VALIDATION, OOGUIAlignment::kCenter);
-        gui->setColor(OOColor::orangeColor().get(), GUI_ROW_KC_VALIDATION);
+                         {TextArg(OptionalStringForKey(keyFunctions[i],
+                                                       KEY_KC_GUIDESC))}),
+                     GUI_ROW_KC_VALIDATION, oo::GUIAlignment::kCenter);
+        gui->setColor(oo::Color::orangeColor().get(), GUI_ROW_KC_VALIDATION);
         break;
       }
     }
@@ -623,7 +621,7 @@ void PlayerEntity::setGuiToKeyConfigScreen(bool resetSelectedRow) {
     gui->setSelectedRow(GUI_ROW_KC_KEY);
   }
 
-  gui->setForegroundTextureKey(std::string(status() == OOEntityStatus::kDocked
+  gui->setForegroundTextureKey(std::string(status() == oo::EntityStatus::kDocked
                                                ? "docked_overlay"
                                                : "paused_overlay"));
   gui->setBackgroundTextureKey(std::string("keyboardsettings"));
@@ -641,7 +639,7 @@ void PlayerEntity::outputKeyDefinition(const std::string& key,
                                        std::size_t skiprows) {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   const std::string definition =
-      selected_entry.get<std::string>(std::string(KEY_KC_DEFINITION));
+      selected_entry.get<std::string>(KEY_KC_DEFINITION);
 
   gui->setArray(
       Columns(
@@ -649,29 +647,33 @@ void PlayerEntity::outputKeyDefinition(const std::string& key,
                skiprows == 0 ? OO_DESC("oolite-keyconfig-update-key")
                              : OO_DESC("oolite-keyconfig-update-alternate")),
            key}),
-      GUI_ROW_KC_KEY + skiprows);
-  gui->setKey(std::string(GUI_KEY_OK), GUI_ROW_KC_KEY + skiprows);
+      static_cast<oo::GUIRow>(GUI_ROW_KC_KEY + skiprows));
+  gui->setKey(std::string(GUI_KEY_OK),
+              static_cast<oo::GUIRow>(GUI_ROW_KC_KEY + skiprows));
 
   if (!Contains(nav_keys, definition)) {
     if (!(OO_DESC("oolite-keycode-unset") == key)) {
       gui->setArray(Columns({OO_DESC("oolite-keyconfig-update-shift"), shift}),
-                    GUI_ROW_KC_SHIFT + skiprows);
-      gui->setKey(std::string(GUI_KEY_OK), GUI_ROW_KC_SHIFT + skiprows);
+                    static_cast<oo::GUIRow>(GUI_ROW_KC_SHIFT + skiprows));
+      gui->setKey(std::string(GUI_KEY_OK),
+                  static_cast<oo::GUIRow>(GUI_ROW_KC_SHIFT + skiprows));
 
       // camera movement keys can't use ctrl
       if (!Contains(camera_keys, definition)) {
         gui->setArray(Columns({OO_DESC("oolite-keyconfig-update-mod1"), mod1}),
-                      GUI_ROW_KC_MOD1 + skiprows);
-        gui->setKey(std::string(GUI_KEY_OK), GUI_ROW_KC_MOD1 + skiprows);
+                      static_cast<oo::GUIRow>(GUI_ROW_KC_MOD1 + skiprows));
+        gui->setKey(std::string(GUI_KEY_OK),
+                    static_cast<oo::GUIRow>(GUI_ROW_KC_MOD1 + skiprows));
       } else {
         gui->setArray(Columns({OO_DESC("oolite-keyconfig-update-mod1"),
                                OO_DESC("not-applicable")}),
-                      GUI_ROW_KC_MOD1 + skiprows);
+                      static_cast<oo::GUIRow>(GUI_ROW_KC_MOD1 + skiprows));
       }
 
       gui->setArray(Columns({OO_DESC("oolite-keyconfig-update-mod2-pc"), mod2}),
-                    GUI_ROW_KC_MOD2 + skiprows);
-      gui->setKey(std::string(GUI_KEY_OK), GUI_ROW_KC_MOD2 + skiprows);
+                    static_cast<oo::GUIRow>(GUI_ROW_KC_MOD2 + skiprows));
+      gui->setKey(std::string(GUI_KEY_OK),
+                  static_cast<oo::GUIRow>(GUI_ROW_KC_MOD2 + skiprows));
     }
   }
 }
@@ -679,7 +681,7 @@ void PlayerEntity::outputKeyDefinition(const std::string& key,
 void PlayerEntity::handleKeyConfigKeys(::GuiDisplayGen* gui,
                                        ::MyOpenGLView* gameView) {
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
   handleGUIUpDownArrowKeys();
   bool selectKeyPress =
       (checkKeyPress(n_key_gui_select) || joyButtonState[BUTTON_GUISELECT] ||
@@ -715,8 +717,7 @@ void PlayerEntity::handleKeyConfigKeys(::GuiDisplayGen* gui,
 
   if (selectKeyPress && gui->getSelectedRow() == GUI_ROW_KC_SAVE) {
     saveKeySetting(
-        OptionalStringForKey(selected_entry, std::string(KEY_KC_DEFINITION))
-            .value_or(""));
+        OptionalStringForKey(selected_entry, KEY_KC_DEFINITION).value_or(""));
     reloadPage();
   }
 
@@ -731,8 +732,8 @@ void PlayerEntity::setGuiToKeyConfigEntryScreen() {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
-  gui_screen = OOGUIScreenID::kKeyboardEntry;
+  oo::GUIScreenID oldScreen = gui_screen;
+  gui_screen = oo::GUIScreenID::kKeyboardEntry;
   bool guiChanged = (oldScreen != gui_screen);
 
   // make sure the index we're looking for exists
@@ -746,8 +747,9 @@ void PlayerEntity::setGuiToKeyConfigEntryScreen() {
   }
   const oo::PList* def = key_list.at(key_index);
   // if ([key isEqualToString:@"(not set)"]) key = @"";
-  OOKeyCode k_int = static_cast<OOKeyCode>(
-      def != nullptr ? def->get<long long>("key") : 0);  // -integerValue
+  // -integerValue
+  oo::KeyCode k_int = static_cast<oo::KeyCode>(
+      def != nullptr ? def->get<std::int64_t>("key") : 0);
   if (gameView != nullptr) gameView->resetTypedString();
   if (gameView != nullptr)
     gameView->setTypedString(
@@ -764,21 +766,21 @@ void PlayerEntity::setGuiToKeyConfigEntryScreen() {
   }
 
   gui->addLongText(OO_DESC("oolite-keyconfig-update-entry-info"),
-                   GUI_ROW_KC_ENTRY_INFO, OOGUIAlignment::kLeft);
+                   GUI_ROW_KC_ENTRY_INFO, oo::GUIAlignment::kLeft);
 
   gui->setText(
       std::format("{}: {}", OO_DESC("oolite-keyconfig-update-key").c_str(),
                   DescriptionOfString((gameView != nullptr
                                            ? gameView->getTypedString()
                                            : std::optional<std::string>()))),
-      end_row, OOGUIAlignment::kLeft);
-  gui->setColor(OOColor::cyanColor().get(), end_row);
+      static_cast<oo::GUIRow>(end_row), oo::GUIAlignment::kLeft);
+  gui->setColor(oo::Color::cyanColor().get(), static_cast<oo::GUIRow>(end_row));
   gui->setSelectableRange(NSMakeRange(0, 0));
 
   gui->setShowTextCursor(true);
-  gui->setCurrentRow(end_row);
+  gui->setCurrentRow(static_cast<oo::GUIRow>(end_row));
 
-  gui->setForegroundTextureKey(std::string(status() == OOEntityStatus::kDocked
+  gui->setForegroundTextureKey(std::string(status() == oo::EntityStatus::kDocked
                                                ? "docked_overlay"
                                                : "paused_overlay"));
   gui->setBackgroundTextureKey(std::string("keyboardsettings"));
@@ -806,8 +808,8 @@ void PlayerEntity::handleKeyConfigEntryKeys(::GuiDisplayGen* gui,
                   DescriptionOfString((gameView != nullptr
                                            ? gameView->getTypedString()
                                            : std::optional<std::string>()))),
-      end_row);
-  gui->setColor(OOColor::cyanColor().get(), end_row);
+      static_cast<oo::GUIRow>(end_row));
+  gui->setColor(oo::Color::cyanColor().get(), static_cast<oo::GUIRow>(end_row));
 
   if (checkKeyPress(n_key_gui_select)) {
     if (gameView != nullptr) gameView->suppressKeysUntilKeyUp();
@@ -819,8 +821,8 @@ void PlayerEntity::handleKeyConfigEntryKeys(::GuiDisplayGen* gui,
     if (gameView != nullptr) gameView->clearKeys();  // try to stop key bounces
     setGuiToKeyConfigScreen(true);
   }
-  if ((gameView != nullptr ? gameView->isDown(27) : false))  // escape
-  {
+  if ((gameView != nullptr ? gameView->isDown(27) : false)) {
+    // escape
     if (gameView != nullptr) gameView->suppressKeysUntilKeyUp();
     // don't update function key
     setGuiToKeyConfigScreen(true);
@@ -838,8 +840,7 @@ void PlayerEntity::updateKeyDefinition(const std::string& keystring,
   // auto=turn on shift if the entered key was shifted
 
   if (last_shift && oo::str::length(keystring) == 1 &&
-      !Contains(nav_keys, selected_entry.get<std::string>(
-                              std::string(KEY_KC_DEFINITION)))) {
+      !Contains(nav_keys, selected_entry.get<std::string>(KEY_KC_DEFINITION))) {
     key_def["shift"] = oo::PList(true);
   }
   if (!last_shift && oo::str::length(keystring) == 1) {
@@ -861,14 +862,16 @@ void PlayerEntity::updateShiftKeyDefinition(const std::string& key,
   bool current = key_def.get<bool>(key);
   bool keycode_changed = false;
   current = !current;
-  key_fields[key] = oo::PList(static_cast<bool>(current));
+  key_fields[key] = oo::PList(current);
   if (key == "shift") {
     // force the key into upper or lower case, to limit invalid key combos as
     // much as possible
+    // -integerValue
     std::ptrdiff_t k_int =
-        static_cast<OOKeyCode>(key_def.get<long long>("key"));  // -integerValue
+        static_cast<oo::KeyCode>(key_def.get<std::int64_t>("key"));
     if (k_int > 0) {
-      const std::optional<std::string> keystring = keyCodeDescription(k_int);
+      const std::optional<std::string> keystring =
+          keyCodeDescription(static_cast<oo::KeyCode>(k_int));
       std::optional<std::string> newstring;
       if (keystring && oo::str::length(*keystring) == 1) {
         // try switching the case. for characters that can't be switched (eg
@@ -893,29 +896,29 @@ void PlayerEntity::updateShiftKeyDefinition(const std::string& key,
 
 void PlayerEntity::setGuiToConfirmClearScreen() {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
+  oo::GUIScreenID oldScreen = gui_screen;
 
-  gui_screen = OOGUIScreenID::kKeyboardConfirmClear;
+  gui_screen = oo::GUIScreenID::kKeyboardConfirmClear;
   bool guiChanged = (oldScreen != gui_screen);
 
   gui->clear();
   gui->setTitle(OO_DESC("oolite-keyconfig-clear-overrides-title"));  // @"%@"
 
   gui->addLongText(OO_DESC("oolite-keyconfig-clear-overrides"),  // @"%@"
-                   GUI_ROW_KC_CONFIRMCLEAR, OOGUIAlignment::kLeft);
+                   GUI_ROW_KC_CONFIRMCLEAR, oo::GUIAlignment::kLeft);
 
   gui->setText(OO_DESC("oolite-keyconfig-clear-yes"),
-               GUI_ROW_KC_CONFIRMCLEAR_YES, OOGUIAlignment::kCenter);
+               GUI_ROW_KC_CONFIRMCLEAR_YES, oo::GUIAlignment::kCenter);
   gui->setKey(std::string(GUI_KEY_OK), GUI_ROW_KC_CONFIRMCLEAR_YES);
 
   gui->setText(OO_DESC("oolite-keyconfig-clear-no"), GUI_ROW_KC_CONFIRMCLEAR_NO,
-               OOGUIAlignment::kCenter);
+               oo::GUIAlignment::kCenter);
   gui->setKey(std::string(GUI_KEY_OK), GUI_ROW_KC_CONFIRMCLEAR_NO);
 
   gui->setSelectableRange(NSMakeRange(GUI_ROW_KC_CONFIRMCLEAR_YES, 2));
   gui->setSelectedRow(GUI_ROW_KC_CONFIRMCLEAR_NO);
 
-  gui->setForegroundTextureKey(std::string(status() == OOEntityStatus::kDocked
+  gui->setForegroundTextureKey(std::string(status() == oo::EntityStatus::kDocked
                                                ? "docked_overlay"
                                                : "paused_overlay"));
   gui->setBackgroundTextureKey(std::string("keyboardsettings"));
@@ -930,7 +933,7 @@ void PlayerEntity::setGuiToConfirmClearScreen() {
 void PlayerEntity::handleKeyMapperConfirmClearKeys(::GuiDisplayGen* gui,
                                                    ::MyOpenGLView* gameView) {
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
   handleGUIUpDownArrowKeys();
 
   bool selectKeyPress =
@@ -952,10 +955,10 @@ void PlayerEntity::handleKeyMapperConfirmClearKeys(::GuiDisplayGen* gui,
       oo::str::lowercase(oo::PListGet<std::string>::from(noValue, "n")));
   unsigned char cYes, cNo;
 
-  cYes = (valueYes.empty() ? 0 : valueYes[0]) &
-         0x00ff;  // Use lower byte of unichar.
-  cNo = (valueNo.empty() ? 0 : valueNo[0]) &
-        0x00ff;  // Use lower byte of unichar.
+  // Use lower byte of unichar.
+  cYes = (valueYes.empty() ? 0 : valueYes[0]) & 0x00ff;
+  // Use lower byte of unichar.
+  cNo = (valueNo.empty() ? 0 : valueNo[0]) & 0x00ff;
 
   if ((selectKeyPress &&
        (gui->getSelectedRow() == GUI_ROW_KC_CONFIRMCLEAR_YES)) ||
@@ -979,7 +982,7 @@ void PlayerEntity::handleKeyMapperConfirmClearKeys(::GuiDisplayGen* gui,
 
 void PlayerEntity::displayKeyFunctionList(::GuiDisplayGen* gui,
                                           std::size_t skip) {
-  gui->setColor(OOColor::greenColor().get(), GUI_ROW_KC_HEADING);
+  gui->setColor(oo::Color::greenColor().get(), GUI_ROW_KC_HEADING);
   gui->setArray({OO_DESC("oolite-keyconfig-column-function"),
                  OO_DESC("oolite-keyconfig-column-assigned-to"),
                  OO_DESC("oolite-keyconfig-column-overrides")},
@@ -987,8 +990,8 @@ void PlayerEntity::displayKeyFunctionList(::GuiDisplayGen* gui,
 
   const oo::PList overrides = loadKeySettings();
 
-  if (keyFunctions.empty())  // the list is never empty once built
-  {
+  if (keyFunctions.empty()) {
+    // the list is never empty once built
     keyFunctions = keyFunctionList();
   }
 
@@ -1010,7 +1013,8 @@ void PlayerEntity::displayKeyFunctionList(::GuiDisplayGen* gui,
       n_rows -= 1;
       start_row += 1;
       if (skip > MAX_ROWS_KC_FUNCTIONS)
-        previous = skip - (MAX_ROWS_KC_FUNCTIONS - 2);
+        previous =
+            static_cast<std::ptrdiff_t>(skip - (MAX_ROWS_KC_FUNCTIONS - 2));
       else
         previous = 0;
     }
@@ -1018,7 +1022,7 @@ void PlayerEntity::displayKeyFunctionList(::GuiDisplayGen* gui,
 
   if (n_functions > 0) {
     if (skip > 0) {
-      gui->setColor(OOColor::greenColor().get(), GUI_ROW_KC_FUNCSTART);
+      gui->setColor(oo::Color::greenColor().get(), GUI_ROW_KC_FUNCSTART);
       gui->setArray(Columns({OO_DESC("gui-back"), " <-- "}),
                     GUI_ROW_KC_FUNCSTART);
       gui->setKey(std::format("More:{}", previous), GUI_ROW_KC_FUNCSTART);
@@ -1026,14 +1030,16 @@ void PlayerEntity::displayKeyFunctionList(::GuiDisplayGen* gui,
 
     for (i = 0; i < (n_functions - skip) && static_cast<int>(i) < n_rows; i++) {
       const oo::PList& entry = keyFunctions[i + skip];
-      if (entry.find(std::string(KEY_KC_HEADER)) != nullptr) {
+      if (entry.find(KEY_KC_HEADER) != nullptr) {
         const std::optional<std::string> header =
-            OptionalStringForKey(entry, std::string(KEY_KC_HEADER));
-        gui->setArray(Columns({header, "", ""}), i + start_row);
-        gui->setColor(OOColor::cyanColor().get(), i + start_row);
+            OptionalStringForKey(entry, KEY_KC_HEADER);
+        gui->setArray(Columns({header, "", ""}),
+                      static_cast<oo::GUIRow>(i) + start_row);
+        gui->setColor(oo::Color::cyanColor().get(),
+                      static_cast<oo::GUIRow>(i) + start_row);
       } else {
         const std::optional<std::string> definition =
-            OptionalStringForKey(entry, std::string(KEY_KC_DEFINITION));
+            OptionalStringForKey(entry, KEY_KC_DEFINITION);
         std::optional<std::string> assignment;
         std::string override;
         if (!entryIsDictCustomEquip(entry)) {
@@ -1044,8 +1050,9 @@ void PlayerEntity::displayKeyFunctionList(::GuiDisplayGen* gui,
                                  : std::optional<std::string>());
           override = (definition && overrides.find(*definition) != nullptr
                           ? "Yes"
-                          : "");  // work out whether this assignment is
-                                  // overriding the setting in keyconfig2.plist
+                          // work out whether this assignment is overriding the
+                          // setting in keyconfig2.plist
+                          : "");
           validate =
               validateKey(definition.value_or(""),
                           KeyConfigEntry(keyconfig2_settings, definition));
@@ -1054,18 +1061,20 @@ void PlayerEntity::displayKeyFunctionList(::GuiDisplayGen* gui,
               getCustomEquipKeyDefType(definition.value_or(""));
           std::size_t idx = getCustomEquipIndex(definition.value_or(""));
           const oo::PList& equip = CustomEquipEntry(customEquipActivation, idx);
-          const oo::PList* keyArray = equip.get<oo::PList::Array>(
-              custom_keytype.value_or(""));  // -oo_arrayForKey:
+          // -oo_arrayForKey:
+          const oo::PList* keyArray =
+              equip.get<oo::PList::Array>(custom_keytype.value_or(""));
           assignment =
               (PLAYER != nullptr
                    ? PLAYER->getKeyBindingDescription(
                          (keyArray != nullptr ? *keyArray : oo::PList()))
                    : std::optional<std::string>());
           const std::optional<std::string> itemKey =
-              OptionalStringForKey(equip, std::string(CUSTOMEQUIP_EQUIPKEY));
-          ::OOEquipmentType* item =
+              OptionalStringForKey(equip, CUSTOMEQUIP_EQUIPKEY);
+          ::oo::EquipmentType* item =
               itemKey.has_value()
-                  ? OOEquipmentType::equipmentTypeWithIdentifier(*itemKey).get()
+                  ? oo::EquipmentType::equipmentTypeWithIdentifier(*itemKey)
+                        .get()
                   : nullptr;
           bool result = true;
           int j, k;
@@ -1083,8 +1092,9 @@ void PlayerEntity::displayKeyFunctionList(::GuiDisplayGen* gui,
           }
           for (j = 0; static_cast<std::size_t>(j) < defArray.count(); j++) {
             for (k = 0; static_cast<std::size_t>(k) < compArray.count(); k++) {
-              if (!compareKeyEntries(ElementAt(defArray, j),
-                                     ElementAt(compArray, k))) {
+              if (!compareKeyEntries(
+                      ElementAt(defArray, static_cast<std::size_t>(j)),
+                      ElementAt(compArray, static_cast<std::size_t>(k)))) {
                 result = false;
                 break;
               }
@@ -1101,27 +1111,32 @@ void PlayerEntity::displayKeyFunctionList(::GuiDisplayGen* gui,
           assignment = "   -   ";
         }
 
-        gui->setArray(
-            Columns({OptionalStringForKey(entry, std::string(KEY_KC_GUIDESC)),
-                     assignment, override}),
-            i + start_row);
-        gui->setKey(std::format("Index:{}", i + skip), i + start_row);
+        gui->setArray(Columns({OptionalStringForKey(entry, KEY_KC_GUIDESC),
+                               assignment, override}),
+                      static_cast<oo::GUIRow>(i) + start_row);
+        gui->setKey(std::format("Index:{}", i + skip),
+                    static_cast<oo::GUIRow>(i) + start_row);
         if (validate) {
-          gui->setColor(OOColor::orangeColor().get(), i + start_row);
+          gui->setColor(oo::Color::orangeColor().get(),
+                        static_cast<oo::GUIRow>(i) + start_row);
         }
       }
     }
     if (i < n_functions - skip) {
-      gui->setColor(OOColor::greenColor().get(), start_row + i);
-      gui->setArray(Columns({OO_DESC("gui-more"), " --> "}), start_row + i);
-      gui->setKey(std::format("More:{}", n_rows + skip), start_row + i);
+      gui->setColor(oo::Color::greenColor().get(),
+                    start_row + static_cast<oo::GUIRow>(i));
+      gui->setArray(Columns({OO_DESC("gui-more"), " --> "}),
+                    start_row + static_cast<oo::GUIRow>(i));
+      gui->setKey(
+          std::format("More:{}", static_cast<std::size_t>(n_rows) + skip),
+          start_row + static_cast<oo::GUIRow>(i));
       i++;
     }
 
-    gui->setSelectableRange(
-        NSMakeRange(GUI_ROW_KC_SELECTKBD,
-                    (i + start_row - GUI_ROW_KC_FUNCSTART) +
-                        (GUI_ROW_KC_FUNCSTART - GUI_ROW_KC_SELECTKBD)));
+    gui->setSelectableRange(NSMakeRange(
+        GUI_ROW_KC_SELECTKBD,
+        (i + static_cast<std::size_t>(start_row) - GUI_ROW_KC_FUNCSTART) +
+            (GUI_ROW_KC_FUNCSTART - GUI_ROW_KC_SELECTKBD)));
   }
 }
 
@@ -1463,11 +1478,13 @@ std::vector<oo::PList> PlayerEntity::keyFunctionList() {
     int i;
     for (i = 0; static_cast<std::size_t>(i) < customEquipActivation.size();
          i++) {
-      const oo::PList equip = customEquipActivation[i];
-      const std::string equipName = DescriptionOfString(OptionalStringForKey(
-          equip, std::string(CUSTOMEQUIP_EQUIPNAME)));  // %@: "(null)" for nil
+      const oo::PList equip =
+          customEquipActivation[static_cast<std::size_t>(i)];
+      // %@: "(null)" for nil
+      const std::string equipName = DescriptionOfString(
+          OptionalStringForKey(equip, CUSTOMEQUIP_EQUIPNAME));
       const std::string equipKey = DescriptionOfString(
-          OptionalStringForKey(equip, std::string(CUSTOMEQUIP_EQUIPKEY)));
+          OptionalStringForKey(equip, CUSTOMEQUIP_EQUIPKEY));
       funcList.push_back(makeKeyGuiDict(
           std::format("{} '{}'",
                       OO_DESC("oolite-keyconfig-cust-activate").c_str(),
@@ -1512,13 +1529,13 @@ void PlayerEntity::setGuiToKeyboardLayoutScreen(unsigned skip,
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
   ::MyOpenGLView* gameView =
       (UNIVERSE != nullptr ? UNIVERSE->getGameView() : nullptr);
-  OOGUIScreenID oldScreen = gui_screen;
-  OOGUITabStop tabStop[GUI_MAX_COLUMNS];
+  oo::GUIScreenID oldScreen = gui_screen;
+  oo::GUITabStop tabStop[GUI_MAX_COLUMNS];
   tabStop[0] = 10;
   tabStop[1] = 290;
   gui->setTabStops(tabStop);
 
-  gui_screen = OOGUIScreenID::kKeyboardLayout;
+  gui_screen = oo::GUIScreenID::kKeyboardLayout;
   bool guiChanged = (oldScreen != gui_screen);
 
   if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
@@ -1535,7 +1552,7 @@ void PlayerEntity::setGuiToKeyboardLayoutScreen(unsigned skip,
 
   gui->setSelectedRow(kbd_row);
 
-  gui->setForegroundTextureKey(std::string(status() == OOEntityStatus::kDocked
+  gui->setForegroundTextureKey(std::string(status() == oo::EntityStatus::kDocked
                                                ? "docked_overlay"
                                                : "paused_overlay"));
   gui->setBackgroundTextureKey(std::string("keyboardsettings"));
@@ -1550,7 +1567,7 @@ void PlayerEntity::setGuiToKeyboardLayoutScreen(unsigned skip,
 void PlayerEntity::handleKeyboardLayoutEntryKeys(::GuiDisplayGen* gui,
                                                  ::MyOpenGLView* gameView) {
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
   handleGUIUpDownArrowKeys();
   bool selectKeyPress =
       (checkKeyPress(n_key_gui_select) || joyButtonState[BUTTON_GUISELECT] ||
@@ -1569,7 +1586,7 @@ void PlayerEntity::handleKeyboardLayoutEntryKeys(::GuiDisplayGen* gui,
       current_row = GUI_ROW_KC_FUNCSTART;
       if (from_function == 0)
         current_row = GUI_ROW_KC_FUNCSTART + MAX_ROWS_KC_FUNCTIONS - 1;
-      setGuiToKeyboardLayoutScreen(from_function);
+      setGuiToKeyboardLayoutScreen(static_cast<unsigned int>(from_function));
       if ((gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                : false)) {
         if (gameView != nullptr) gameView->clearMouse();
@@ -1578,7 +1595,7 @@ void PlayerEntity::handleKeyboardLayoutEntryKeys(::GuiDisplayGen* gui,
     }
 
     // update the keyboard code
-    std::size_t idx = SecondFieldIntValue(key);
+    std::size_t idx = static_cast<std::size_t>(SecondFieldIntValue(key));
     const std::optional<std::string> kbd =
         idx < kbdLayouts.size() ? OptionalStringForKey(kbdLayouts[idx], "key")
                                 : std::nullopt;
@@ -1590,9 +1607,8 @@ void PlayerEntity::handleKeyboardLayoutEntryKeys(::GuiDisplayGen* gui,
     if (gameView != nullptr) gameView->clearKeys();  // try to stop key bounces
     setGuiToKeyMapperScreen(0, true);
   }
-  if ((gameView != nullptr ? gameView->isDown(27)
-                           : false))  // escape - return without change
-  {
+  if ((gameView != nullptr ? gameView->isDown(27) : false)) {
+    // escape - return without change
     if (gameView != nullptr) gameView->clearKeys();  // try to stop key bounces
     setGuiToKeyMapperScreen(0, true);
   }
@@ -1602,7 +1618,7 @@ std::optional<std::string> PlayerEntity::keyboardDescription(
     const std::string& kbd) {
   const oo::PList kmap = ResourceManager::dictionaryFromFilesNamed(
       KeyMappingsFileName(), std::optional<std::string>("Config"),
-      OOResourceMergeMode::kBasic, false);
+      oo::ResourceMergeMode::kBasic, false);
   const oo::PList* sect = kmap.find(kbd);
   return sect != nullptr ? OptionalStringForKey(*sect, "description")
                          : std::nullopt;
@@ -1611,7 +1627,7 @@ std::optional<std::string> PlayerEntity::keyboardDescription(
 std::vector<oo::PList> PlayerEntity::keyboardLayoutList() {
   const oo::PList kmap = ResourceManager::dictionaryFromFilesNamed(
       KeyMappingsFileName(), std::optional<std::string>("Config"),
-      OOResourceMergeMode::kBasic, false);
+      oo::ResourceMergeMode::kBasic, false);
   std::vector<oo::PList> kbdList;
   oo::PList def;
 
@@ -1655,12 +1671,12 @@ std::vector<oo::PList> PlayerEntity::keyboardLayoutList() {
 
 void PlayerEntity::displayKeyboardLayoutList(::GuiDisplayGen* gui,
                                              std::size_t skip) {
-  gui->setColor(OOColor::greenColor().get(), GUI_ROW_KC_HEADING);
+  gui->setColor(oo::Color::greenColor().get(), GUI_ROW_KC_HEADING);
   gui->setArray({OO_DESC("oolite-keyconfig-kbd-layout")}, GUI_ROW_KC_HEADING);
 
   if (kbdLayouts.empty())
-    kbdLayouts =
-        keyboardLayoutList();  // never empty once built ("default" first)
+    // never empty once built ("default" first)
+    kbdLayouts = keyboardLayoutList();
 
   std::size_t i, n_functions = kbdLayouts.size();
   std::ptrdiff_t n_rows, start_row, previous = 0;
@@ -1679,7 +1695,8 @@ void PlayerEntity::displayKeyboardLayoutList(::GuiDisplayGen* gui,
       n_rows -= 1;
       start_row += 1;
       if (skip > MAX_ROWS_KC_FUNCTIONS)
-        previous = skip - (MAX_ROWS_KC_FUNCTIONS - 2);
+        previous =
+            static_cast<std::ptrdiff_t>(skip - (MAX_ROWS_KC_FUNCTIONS - 2));
       else
         previous = 0;
     }
@@ -1687,7 +1704,7 @@ void PlayerEntity::displayKeyboardLayoutList(::GuiDisplayGen* gui,
 
   if (n_functions > 0) {
     if (skip > 0) {
-      gui->setColor(OOColor::greenColor().get(), GUI_ROW_KC_FUNCSTART);
+      gui->setColor(oo::Color::greenColor().get(), GUI_ROW_KC_FUNCSTART);
       gui->setArray(Columns({OO_DESC("gui-back"), " <-- "}),
                     GUI_ROW_KC_FUNCSTART);
       gui->setKey(std::format("More:{}", previous), GUI_ROW_KC_FUNCSTART);
@@ -1702,18 +1719,25 @@ void PlayerEntity::displayKeyboardLayoutList(::GuiDisplayGen* gui,
       std::string selected;
       if (OptionalStringForKey(entry, "key") == kbd)
         selected = OO_DESC("oolite-keyconfig-kbd-current");
-      gui->setArray(Columns({desc, selected}), i + start_row);
-      gui->setKey(std::format("Index:{}", i + skip), i + start_row);
+      gui->setArray(Columns({desc, selected}),
+                    static_cast<oo::GUIRow>(i) + start_row);
+      gui->setKey(std::format("Index:{}", i + skip),
+                  static_cast<oo::GUIRow>(i) + start_row);
     }
     if (i < n_functions - skip) {
-      gui->setColor(OOColor::greenColor().get(), start_row + i);
-      gui->setArray(Columns({OO_DESC("gui-more"), " --> "}), start_row + i);
-      gui->setKey(std::format("More:{}", n_rows + skip), start_row + i);
+      gui->setColor(oo::Color::greenColor().get(),
+                    start_row + static_cast<oo::GUIRow>(i));
+      gui->setArray(Columns({OO_DESC("gui-more"), " --> "}),
+                    start_row + static_cast<oo::GUIRow>(i));
+      gui->setKey(
+          std::format("More:{}", static_cast<std::size_t>(n_rows) + skip),
+          start_row + static_cast<oo::GUIRow>(i));
       i++;
     }
 
-    gui->setSelectableRange(NSMakeRange(GUI_ROW_KC_FUNCSTART,
-                                        i + start_row - GUI_ROW_KC_FUNCSTART));
+    gui->setSelectableRange(NSMakeRange(
+        GUI_ROW_KC_FUNCSTART,
+        i + static_cast<std::size_t>(start_row) - GUI_ROW_KC_FUNCSTART));
   }
 }
 
@@ -1724,7 +1748,7 @@ std::vector<std::string> PlayerEntity::validateAllKeys() {
 
   for (i = 0; i < keyFunctions.size(); i++) {
     const std::optional<std::string> definition =
-        OptionalStringForKey(keyFunctions[i], std::string(KEY_KC_DEFINITION));
+        OptionalStringForKey(keyFunctions[i], KEY_KC_DEFINITION);
     const std::optional<std::string> validate =
         validateKey(definition.value_or(""),
                     KeyConfigEntry(keyconfig2_settings, definition));
@@ -1845,8 +1869,8 @@ std::optional<std::string> PlayerEntity::validateKey(
   if (entryIsCustomEquip(key)) {
     std::size_t i;
     for (i = 0; i < customEquipActivation.size(); i++) {
-      const std::optional<std::string> equipKey = OptionalStringForKey(
-          customEquipActivation[i], std::string(CUSTOMEQUIP_EQUIPKEY));
+      const std::optional<std::string> equipKey =
+          OptionalStringForKey(customEquipActivation[i], CUSTOMEQUIP_EQUIPKEY);
       inflight_keys.push_back(
           std::format("activate_{}", DescriptionOfString(equipKey)));
       inflight_keys.push_back(
@@ -2023,7 +2047,7 @@ bool PlayerEntity::compareKeyEntries(const oo::PList& first,
                                      const oo::PList& second) {
   // "key" as -integerValue read it (a string or a number); the modifiers as
   // -boolValue
-  if (first.get<long long>("key") == second.get<long long>("key")) {
+  if (first.get<std::int64_t>("key") == second.get<std::int64_t>("key")) {
     if (first.get<bool>("shift") == second.get<bool>("shift") &&
         first.get<bool>("mod1") == second.get<bool>("mod1") &&
         first.get<bool>("mod2") == second.get<bool>("mod2"))
@@ -2037,7 +2061,7 @@ bool PlayerEntity::compareKeyEntries(const oo::PList& first,
 void PlayerEntity::saveKeySetting(const std::string& key) {
   // check for a blank entry
   oo::PList::Array* keys = key_list.getIf<oo::PList::Array>();
-  if (key_list.count() > 1 && key_list.at(1)->get<long long>("key") == 0) {
+  if (key_list.count() > 1 && key_list.at(1)->get<std::int64_t>("key") == 0) {
     keys->erase(keys->begin() + 1);
   }
   // make sure the primary and alternate keys are different
@@ -2048,9 +2072,9 @@ void PlayerEntity::saveKeySetting(const std::string& key) {
   }
   // see if we've set the key settings to blank - in which case, delete the
   // override
-  if ((key_list.at(0) != nullptr ? key_list.at(0)->get<long long>("key") : 0) ==
-      0)  // -integerValue
-  {
+  if ((key_list.at(0) != nullptr ? key_list.at(0)->get<std::int64_t>("key")
+                                 : 0) == 0) {
+    // -integerValue
     if (key_list.count() == 1 ||
         (key_list.count() > 1 && IsEmptyString(key_list.at(1)->find("key")))) {
       deleteKeySetting(key);
@@ -2074,15 +2098,13 @@ void PlayerEntity::saveKeySetting(const std::string& key) {
     }
     oo::PList::Dict keyconf = KeyConfigOverrides();
     keyconf[key] = key_list;
-    defaults.setObject(std::string(KEYCONFIG_OVERRIDES),
-                       oo::PList(std::move(keyconf)));
+    defaults.setObject(KEYCONFIG_OVERRIDES, oo::PList(std::move(keyconf)));
   } else {
     std::size_t idx = getCustomEquipIndex(key);
     if (oo::PList::Dict* fields = CustomEquipFields(customEquipActivation, idx))
-      (*fields)[getCustomEquipKeyDefType(key).value_or("")] =
-          key_list;  // in place
-    defaults.setObject(std::string(KEYCONFIG_CUSTOMEQUIP),
-                       oo::PList(customEquipActivation));
+      // in place
+      (*fields)[getCustomEquipKeyDefType(key).value_or("")] = key_list;
+    defaults.setObject(KEYCONFIG_CUSTOMEQUIP, oo::PList(customEquipActivation));
   }
   // reload settings
   initKeyConfigSettings();
@@ -2095,14 +2117,12 @@ void PlayerEntity::unsetKeySetting(const std::string& key) {
   if (!entryIsCustomEquip(key)) {
     oo::PList::Dict keyconf = KeyConfigOverrides();
     keyconf[key] = oo::PList(oo::PList::Array());  // an empty override
-    defaults.setObject(std::string(KEYCONFIG_OVERRIDES),
-                       oo::PList(std::move(keyconf)));
+    defaults.setObject(KEYCONFIG_OVERRIDES, oo::PList(std::move(keyconf)));
   } else {
     std::size_t idx = getCustomEquipIndex(key);
     if (oo::PList::Dict* fields = CustomEquipFields(customEquipActivation, idx))
       fields->erase(getCustomEquipKeyDefType(key).value_or(""));  // in place
-    defaults.setObject(std::string(KEYCONFIG_CUSTOMEQUIP),
-                       oo::PList(customEquipActivation));
+    defaults.setObject(KEYCONFIG_CUSTOMEQUIP, oo::PList(customEquipActivation));
   }
   // reload settings
   initKeyConfigSettings();
@@ -2114,16 +2134,14 @@ void PlayerEntity::deleteKeySetting(const std::string& key) {
   if (!entryIsCustomEquip(key)) {
     oo::PList::Dict keyconf = KeyConfigOverrides();
     keyconf.erase(key);
-    defaults.setObject(std::string(KEYCONFIG_OVERRIDES),
-                       oo::PList(std::move(keyconf)));
+    defaults.setObject(KEYCONFIG_OVERRIDES, oo::PList(std::move(keyconf)));
   } else {
     // the customEquipActivation entry is edited in place, as before
     const std::optional<std::string> keyDefType = getCustomEquipKeyDefType(key);
     oo::PList::Dict* fields =
         CustomEquipFields(customEquipActivation, getCustomEquipIndex(key));
     if (fields != nullptr && keyDefType.has_value()) fields->erase(*keyDefType);
-    defaults.setObject(std::string(KEYCONFIG_CUSTOMEQUIP),
-                       oo::PList(customEquipActivation));
+    defaults.setObject(KEYCONFIG_CUSTOMEQUIP, oo::PList(customEquipActivation));
   }
   // reload settings
   initKeyConfigSettings();
@@ -2133,18 +2151,18 @@ void PlayerEntity::deleteKeySetting(const std::string& key) {
 // definition
 void PlayerEntity::deleteAllKeySettings() {
   oo::Defaults& defaults = oo::Defaults::standard();
-  defaults.removeObject(std::string(KEYCONFIG_OVERRIDES));
+  defaults.removeObject(KEYCONFIG_OVERRIDES);
   if (customEquipActivation.size() > 0) {
     std::size_t i;
     for (i = 0; i < customEquipActivation.size(); i++) {
-      const std::optional<std::string> eq = OptionalStringForKey(
-          customEquipActivation[i], std::string(CUSTOMEQUIP_EQUIPKEY));
-      ::OOEquipmentType* item =
+      const std::optional<std::string> eq =
+          OptionalStringForKey(customEquipActivation[i], CUSTOMEQUIP_EQUIPKEY);
+      ::oo::EquipmentType* item =
           (eq.has_value()
-               ? OOEquipmentType::equipmentTypeWithIdentifier(*eq).get()
+               ? oo::EquipmentType::equipmentTypeWithIdentifier(*eq).get()
                : nullptr);
-      oo::PList::Dict* fields =
-          CustomEquipFields(customEquipActivation, i);  // edited in place
+      // edited in place
+      oo::PList::Dict* fields = CustomEquipFields(customEquipActivation, i);
       if (fields == nullptr) continue;
       if ((item != nullptr ? item->defaultActivateKey() : oo::PList()))
         fields->insert_or_assign(
@@ -2160,8 +2178,7 @@ void PlayerEntity::deleteAllKeySettings() {
       else
         fields->erase(std::string(CUSTOMEQUIP_KEYMODE));
     }
-    defaults.setObject(std::string(KEYCONFIG_CUSTOMEQUIP),
-                       oo::PList(customEquipActivation));
+    defaults.setObject(KEYCONFIG_CUSTOMEQUIP, oo::PList(customEquipActivation));
   }
   // reload settings
   initKeyConfigSettings();
@@ -2169,7 +2186,7 @@ void PlayerEntity::deleteAllKeySettings() {
 
 // returns all key settings from the overrides
 oo::PList PlayerEntity::loadKeySettings() {
-  return oo::Defaults::standard().object(std::string(KEYCONFIG_OVERRIDES));
+  return oo::Defaults::standard().object(KEYCONFIG_OVERRIDES);
 }
 
 // reloads the main page at the appropriate page
@@ -2179,9 +2196,10 @@ void PlayerEntity::reloadPage() {
   if (selFunctionIdx < MAX_ROWS_KC_FUNCTIONS - 1) {
     skip = 0;
   } else {
-    skip = ((selFunctionIdx - 1) / (MAX_ROWS_KC_FUNCTIONS - 2)) *
-               (MAX_ROWS_KC_FUNCTIONS - 2) +
-           1;
+    skip = static_cast<unsigned int>(
+        ((selFunctionIdx - 1) / (MAX_ROWS_KC_FUNCTIONS - 2)) *
+            (MAX_ROWS_KC_FUNCTIONS - 2) +
+        1);
   }
 
   setGuiToKeyMapperScreen(skip);

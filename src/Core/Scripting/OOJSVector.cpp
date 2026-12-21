@@ -33,9 +33,12 @@ MA 02110-1301, USA.
 #include "Universe.h"
 #endif
 
+#include <algorithm>
 #include <format>
 #include <memory>
 #include <new>
+#include <optional>
+#include <string>
 
 /*
         The Vector3D class, in the design of upstream #768's OOJSVector.m: the
@@ -76,8 +79,8 @@ static JSValue VectorSquaredMagnitude(OOJS_NATIVE_ARGS);
 static JSValue VectorRotationTo(OOJS_NATIVE_ARGS);
 static JSValue VectorRotateBy(OOJS_NATIVE_ARGS);
 static JSValue VectorToArray(OOJS_NATIVE_ARGS);
-#ifndef OOJS_POC_HARNESS  // These need Universe, which the proof-of-concept
-                          // harness does not have.
+// These need Universe, which the proof-of-concept harness does not have.
+#ifndef OOJS_POC_HARNESS
 static JSValue VectorToCoordinateSystem(OOJS_NATIVE_ARGS);
 static JSValue VectorFromCoordinateSystem(OOJS_NATIVE_ARGS);
 #endif
@@ -176,71 +179,68 @@ void InitOOJSVector(JSContext* context, JSValueConst global) {
 }
 
 JSValue JSVectorWithVector(JSContext* context, Vector vector) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   return JSVectorWithHPVector(context, vectorToHPVector(vector));
-
-  OOJS_PROFILE_EXIT
 }
 
 bool VectorToJSValue(JSContext* context, Vector vector, JSValue* outValue) {
-  OOJS_PROFILE_ENTER
-
+  OOJS_PROFILE_SCOPE();
   return HPVectorToJSValue(context, vectorToHPVector(vector), outValue);
-
-  OOJS_PROFILE_EXIT
 }
 
 JSValue JSVectorWithHPVector(JSContext* context, HPVector vector) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   // The object's private data, deleted by the class finaliser.
   std::unique_ptr<HPVector> priv(new (std::nothrow) HPVector(vector));
-  if (EXPECT_NOT(priv == nullptr)) return JS_ThrowOutOfMemory(context);
+  if (priv == nullptr) [[unlikely]]
+    return JS_ThrowOutOfMemory(context);
 
   JSValue result = JS_NewObjectClass(context, sVectorClassID);
-  if (EXPECT_NOT(JS_IsException(result))) return result;
+  if (JS_IsException(result)) [[unlikely]]
+    return result;
   JS_SetOpaque(result, priv.release());
 
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 bool HPVectorToJSValue(JSContext* context, HPVector vector, JSValue* outValue) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   JSValue object = JSVectorWithHPVector(context, vector);
-  if (EXPECT_NOT(JS_IsException(object))) {
+  if (JS_IsException(object)) [[unlikely]] {
     *outValue = JS_UNDEFINED;
     return false;
   }
 
   *outValue = object;
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 bool NSPointToVectorJSValue(JSContext* context, NSPoint point,
                             JSValue* outValue) {
-  return VectorToJSValue(context, make_vector(point.x, point.y, 0), outValue);
+  return VectorToJSValue(context,
+                         make_vector(static_cast<oo::Scalar>(point.x),
+                                     static_cast<oo::Scalar>(point.y), 0),
+                         outValue);
 }
 
-bool JSValueToHPVector(JSContext* context, JSValueConst value,
-                       HPVector* outVector) {
-  if (EXPECT_NOT(!JS_IsObject(value))) return false;
+std::optional<HPVector> JSValueToHPVector(JSContext* context,
+                                          JSValueConst value) {
+  if (!JS_IsObject(value)) [[unlikely]]
+    return std::nullopt;
 
-  return JSObjectGetVector(context, value, outVector);
+  HPVector vector;
+  if (!JSObjectGetVector(context, value, &vector)) return std::nullopt;
+  return vector;
 }
 
-bool JSValueToVector(JSContext* context, JSValueConst value,
-                     Vector* outVector) {
-  if (EXPECT_NOT(!JS_IsObject(value))) return false;
-  HPVector tmp = kZeroHPVector;
-  bool result = JSObjectGetVector(context, value, &tmp);
-  *outVector = HPVectorToVector(tmp);
-  return result;
+std::optional<Vector> JSValueToVector(JSContext* context, JSValueConst value) {
+  if (!JS_IsObject(value)) [[unlikely]]
+    return std::nullopt;
+  const std::optional<HPVector> vector = JSValueToHPVector(context, value);
+  if (!vector.has_value()) return std::nullopt;
+  return HPVectorToVector(*vector);
 }
 
 // Get array element as a number. Like JS_ValueToNumber(), non-numbers give NaN
@@ -256,26 +256,26 @@ static bool GetArrayElementNumber(JSContext* context, JSValueConst array,
 
 bool JSObjectGetVector(JSContext* context, JSValueConst vectorObj,
                        HPVector* outVector) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector* priv = nullptr;
   int64_t arrayLength;
   double x, y, z;
 
   // vectorObj can legitimately be null or a primitive.
-  if (EXPECT_NOT(!JS_IsObject(vectorObj))) {
+  if (!JS_IsObject(vectorObj)) [[unlikely]] {
     return false;
   }
 
   // If this is a (JS) Vector...
   priv = static_cast<HPVector*>(JS_GetOpaque(vectorObj, sVectorClassID));
-  if (EXPECT(priv != nullptr)) {
+  if (priv != nullptr) [[likely]] {
     *outVector = *priv;
     return true;
   }
 
   // If it's an array...
-  if (EXPECT(JS_IsArray(vectorObj))) {
+  if (JS_IsArray(vectorObj)) [[likely]] {
     // ...and it has exactly three elements...
     if (JS_GetLength(context, vectorObj, &arrayLength) == 0 &&
         arrayLength == 3) {
@@ -292,8 +292,8 @@ bool JSObjectGetVector(JSContext* context, JSValueConst vectorObj,
 #if !OOJS_POC_HARNESS
   // If it's an entity, use its position.
   if (OOJSIsMemberOfSubclass(context, vectorObj, JSEntityClassID())) {
-    *outVector =
-        OOJSEntityPositionOfJSObject(context, vectorObj);  // the C++ entity's
+    // the C++ entity's
+    *outVector = OOJSEntityPositionOfJSObject(context, vectorObj);
     return true;
   }
 #endif
@@ -312,13 +312,12 @@ bool JSObjectGetVector(JSContext* context, JSValueConst vectorObj,
   }
 
   return false;
-
-  OOJS_PROFILE_EXIT
 }
 
 static bool GetThisVector(JSContext* context, JSValueConst vectorObj,
                           HPVector* outVector, const std::string& method) {
-  if (EXPECT(JSObjectGetVector(context, vectorObj, outVector))) return true;
+  if (JSObjectGetVector(context, vectorObj, outVector)) [[likely]]
+    return true;
 
   OOJSReportBadArguments(context, "Vector3D", method, 1, &vectorObj,
                          "Invalid target object", "Vector3D");
@@ -330,17 +329,18 @@ bool JSVectorSetVector(JSContext* context, JSValueConst vectorObj,
   return JSVectorSetHPVector(context, vectorObj, vectorToHPVector(vector));
 }
 
-bool JSVectorSetHPVector(JSContext* context, JSValueConst vectorObj,
+bool JSVectorSetHPVector(JSContext* /*context*/, JSValueConst vectorObj,
                          HPVector vector) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector* priv = nullptr;
 
-  if (EXPECT_NOT(!JS_IsObject(vectorObj))) return false;
+  if (!JS_IsObject(vectorObj)) [[unlikely]]
+    return false;
 
   priv = static_cast<HPVector*>(JS_GetOpaque(vectorObj, sVectorClassID));
-  if (priv != nullptr)  // If this is a (JS) Vector...
-  {
+  if (priv != nullptr) {
+    // If this is a (JS) Vector...
     *priv = vector;
     return true;
   }
@@ -351,8 +351,6 @@ bool JSVectorSetHPVector(JSContext* context, JSValueConst vectorObj,
   }
 
   return false;
-
-  OOJS_PROFILE_EXIT
 }
 
 static bool VectorFromArgumentListNoErrorInternal(JSContext* context, int argc,
@@ -360,11 +358,12 @@ static bool VectorFromArgumentListNoErrorInternal(JSContext* context, int argc,
                                                   HPVector* outVector,
                                                   int* outConsumed,
                                                   bool permitNumberList) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   double x, y, z;
 
-  if (EXPECT_NOT(argc == 0)) return false;
+  if (argc == 0) [[unlikely]]
+    return false;
   assert(argv != nullptr && outVector != nullptr);
 
   if (outConsumed != nullptr) *outConsumed = 0;
@@ -383,11 +382,11 @@ static bool VectorFromArgumentListNoErrorInternal(JSContext* context, int argc,
   if (argc < 3) return false;
 
   // Given a string, JS_ToFloat64() succeeds but provides a NaN number.
-  if (EXPECT_NOT(JS_ToFloat64(context, &x, argv[0]) < 0 || isnan(x)))
+  if (JS_ToFloat64(context, &x, argv[0]) < 0 || isnan(x)) [[unlikely]]
     return false;
-  if (EXPECT_NOT(JS_ToFloat64(context, &y, argv[1]) < 0 || isnan(y)))
+  if (JS_ToFloat64(context, &y, argv[1]) < 0 || isnan(y)) [[unlikely]]
     return false;
-  if (EXPECT_NOT(JS_ToFloat64(context, &z, argv[2]) < 0 || isnan(z)))
+  if (JS_ToFloat64(context, &z, argv[2]) < 0 || isnan(z)) [[unlikely]]
     return false;
 
   // We got our three numbers.
@@ -395,8 +394,6 @@ static bool VectorFromArgumentListNoErrorInternal(JSContext* context, int argc,
   if (outConsumed != nullptr) *outConsumed = 3;
 
   return true;
-
-  OOJS_PROFILE_EXIT
 }
 
 // EMMSTRAN: remove outConsumed, since it can only be 1 except in failure
@@ -407,9 +404,9 @@ bool VectorFromArgumentList(JSContext* context, const std::string& scriptClass,
                             JSValueConst* argv, HPVector* outVector,
                             int* outConsumed) {
   if (VectorFromArgumentListNoErrorInternal(context, argc, argv, outVector,
-                                            outConsumed, false))
+                                            outConsumed, false)) {
     return true;
-  else {
+  } else {
     OOJSReportBadArguments(context, scriptClass, function, argc, argv,
                            "Could not construct vector from parameters",
                            "Vector, Entity or array of three numbers");
@@ -428,12 +425,12 @@ bool VectorFromArgumentListNoError(JSContext* context, int argc,
 
 static JSValue VectorGetProperty(JSContext* context, JSValueConst thisObj,
                                  int magic) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector vector;
-  OOHPScalar fValue;
+  oo::HPScalar fValue;
 
-  if (EXPECT_NOT(!JSObjectGetVector(context, thisObj, &vector)))
+  if (!JSObjectGetVector(context, thisObj, &vector)) [[unlikely]]
     return JS_UNDEFINED;
 
   switch (static_cast<VectorProperty>(magic)) {
@@ -457,20 +454,18 @@ static JSValue VectorGetProperty(JSContext* context, JSValueConst thisObj,
   }
 
   return JS_NewFloat64(context, fValue);
-
-  OOJS_PROFILE_EXIT
 }
 
 static JSValue VectorSetProperty(JSContext* context, JSValueConst thisObj,
                                  JSValueConst value, int magic) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector vector;
   double dval;
 
-  if (EXPECT_NOT(!JSObjectGetVector(context, thisObj, &vector)))
+  if (!JSObjectGetVector(context, thisObj, &vector)) [[unlikely]]
     return JS_UNDEFINED;
-  if (EXPECT_NOT(JS_ToFloat64(context, &dval, value) < 0)) {
+  if (JS_ToFloat64(context, &dval, value) < 0) [[unlikely]] {
     JS_FreeValue(context, JS_GetException(context));
     OOJSReportBadPropertyValue(context, thisObj, magic, sVectorProperties,
                                OOJS_COUNT(sVectorProperties), value);
@@ -499,27 +494,23 @@ static JSValue VectorSetProperty(JSContext* context, JSValueConst thisObj,
 
   JSVectorSetHPVector(context, thisObj, vector);
   return JS_UNDEFINED;
-
-  OOJS_PROFILE_EXIT
 }
 
-static void VectorFinalize(JSRuntime* runtime, JSValueConst thisObj) {
-  OOJS_PROFILE_ENTER
+static void VectorFinalize(JSRuntime* /*runtime*/, JSValueConst thisObj) {
+  OOJS_PROFILE_SCOPE();
 
   delete static_cast<HPVector*>(JS_GetOpaque(thisObj, sVectorClassID));
-
-  OOJS_PROFILE_EXIT_VOID
 }
 
-static JSValue VectorConstruct(JSContext* context, JSValueConst newTarget,
+static JSValue VectorConstruct(JSContext* context, JSValueConst /*newTarget*/,
                                int argc, JSValueConst* argv) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector vector = kZeroHPVector;
 
   if (argc != 0) {
-    if (EXPECT_NOT(!VectorFromArgumentListNoErrorInternal(
-            context, argc, argv, &vector, nullptr, true))) {
+    if (!VectorFromArgumentListNoErrorInternal(context, argc, argv, &vector,
+                                               nullptr, true)) [[unlikely]] {
       OOJSReportBadArguments(context, std::nullopt, std::nullopt, argc, argv,
                              "Could not construct vector from parameters",
                              "Vector, Entity or array of three numbers");
@@ -528,19 +519,18 @@ static JSValue VectorConstruct(JSContext* context, JSValueConst newTarget,
   }
 
   return JSVectorWithHPVector(context, vector);
-
-  OOJS_PROFILE_EXIT
 }
 
 // *** Methods ***
 
 // toString() : String
-static JSValue VectorToString(OOJS_NATIVE_ARGS) {
+static JSValue VectorToString(JSContext* context, JSValueConst oojsThis,
+                              int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   HPVector thisv;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "toString")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "toString")) [[unlikely]]
     return JS_EXCEPTION;
 
   OOJS_RETURN_PLIST(oo::PList(HPVectorDescription(thisv)));
@@ -549,12 +539,13 @@ static JSValue VectorToString(OOJS_NATIVE_ARGS) {
 }
 
 // toSource() : String
-static JSValue VectorToSource(OOJS_NATIVE_ARGS) {
+static JSValue VectorToSource(JSContext* context, JSValueConst oojsThis,
+                              int /*argc*/, JSValueConst* /*oojsArgv*/) {
   OOJS_NATIVE_ENTER(context)
 
   HPVector thisv;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "toSource")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "toSource")) [[unlikely]]
     return JS_EXCEPTION;
 
   OOJS_RETURN_PLIST(oo::PList(
@@ -565,135 +556,122 @@ static JSValue VectorToSource(OOJS_NATIVE_ARGS) {
 
 // add(v : vectorExpression) : Vector3D
 static JSValue VectorAdd(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, thatv, result;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "add")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "add")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "add", argc,
-                                         OOJS_ARGV, &thatv, nullptr)))
+  if (!VectorFromArgumentList(context, "Vector3D", "add", argc, OOJS_ARGV,
+                              &thatv, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPvector_add(thisv, thatv);
 
   OOJS_RETURN_HPVECTOR(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // subtract(v : vectorExpression) : Vector3D
 static JSValue VectorSubtract(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, thatv, result;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "subtract")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "subtract")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "subtract", argc,
-                                         OOJS_ARGV, &thatv, nullptr)))
+  if (!VectorFromArgumentList(context, "Vector3D", "subtract", argc, OOJS_ARGV,
+                              &thatv, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPvector_subtract(thisv, thatv);
 
   OOJS_RETURN_HPVECTOR(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // distanceTo(v : vectorExpression) : Number
 static JSValue VectorDistanceTo(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, thatv;
   double result;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "distanceTo")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "distanceTo")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "distanceTo",
-                                         argc, OOJS_ARGV, &thatv, nullptr)))
+  if (!VectorFromArgumentList(context, "Vector3D", "distanceTo", argc,
+                              OOJS_ARGV, &thatv, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPdistance(thisv, thatv);
 
   OOJS_RETURN_DOUBLE(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // squaredDistanceTo(v : vectorExpression) : Number
 static JSValue VectorSquaredDistanceTo(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, thatv;
   double result;
 
-  if (EXPECT_NOT(
-          !GetThisVector(context, OOJS_THIS, &thisv, "squaredDistanceTo")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "squaredDistanceTo"))
+      [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D",
-                                         "squaredDistanceTo", argc, OOJS_ARGV,
-                                         &thatv, nullptr)))
+  if (!VectorFromArgumentList(context, "Vector3D", "squaredDistanceTo", argc,
+                              OOJS_ARGV, &thatv, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPdistance2(thisv, thatv);
 
   OOJS_RETURN_DOUBLE(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // multiply(n : Number) : Vector3D
 static JSValue VectorMultiply(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, result;
   double scalar;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "multiply")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "multiply")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!OOJSArgumentListGetNumber(context, "Vector3D", "multiply",
-                                            argc, OOJS_ARGV, &scalar, nullptr)))
+  if (!OOJSArgumentListGetNumber(context, "Vector3D", "multiply", argc,
+                                 OOJS_ARGV, &scalar, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPvector_multiply_scalar(thisv, scalar);
 
   OOJS_RETURN_HPVECTOR(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // dot(v : vectorExpression) : Number
 static JSValue VectorDot(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, thatv;
   double result;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "dot")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "dot")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "dot", argc,
-                                         OOJS_ARGV, &thatv, nullptr)))
+  if (!VectorFromArgumentList(context, "Vector3D", "dot", argc, OOJS_ARGV,
+                              &thatv, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPdot_product(thisv, thatv);
 
   OOJS_RETURN_DOUBLE(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // angleTo(v : vectorExpression) : Number
 static JSValue VectorAngleTo(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, thatv;
   double result;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "angleTo")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "angleTo")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "angleTo", argc,
-                                         OOJS_ARGV, &thatv, nullptr)))
+  if (!VectorFromArgumentList(context, "Vector3D", "angleTo", argc, OOJS_ARGV,
+                              &thatv, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPdot_product(HPvector_normal(thisv), HPvector_normal(thatv));
@@ -704,110 +682,102 @@ static JSValue VectorAngleTo(OOJS_NATIVE_ARGS) {
   result = acos(result);
 
   OOJS_RETURN_DOUBLE(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // cross(v : vectorExpression) : Vector3D
 static JSValue VectorCross(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, thatv, result;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "cross")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "cross")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "cross", argc,
-                                         OOJS_ARGV, &thatv, nullptr)))
+  if (!VectorFromArgumentList(context, "Vector3D", "cross", argc, OOJS_ARGV,
+                              &thatv, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPtrue_cross_product(thisv, thatv);
 
   OOJS_RETURN_HPVECTOR(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // tripleProduct(v : vectorExpression, u : vectorExpression) : Number
 static JSValue VectorTripleProduct(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, thatv, theotherv;
   double result;
   int consumed;
   JSValueConst* argv = OOJS_ARGV;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "tripleProduct")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "tripleProduct")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "tripleProduct",
-                                         argc, argv, &thatv, &consumed)))
+  if (!VectorFromArgumentList(context, "Vector3D", "tripleProduct", argc, argv,
+                              &thatv, &consumed)) [[unlikely]]
     return JS_EXCEPTION;
   argc -= consumed;
   argv += consumed;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "tripleProduct",
-                                         argc, argv, &theotherv, nullptr)))
+  if (!VectorFromArgumentList(context, "Vector3D", "tripleProduct", argc, argv,
+                              &theotherv, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPtriple_product(thisv, thatv, theotherv);
 
   OOJS_RETURN_DOUBLE(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // direction() : Vector3D
-static JSValue VectorDirection(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VectorDirection(JSContext* context, JSValueConst oojsThis,
+                               int /*argc*/, JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, result;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "direction")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "direction")) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPvector_normal(thisv);
 
   OOJS_RETURN_HPVECTOR(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // magnitude() : Number
-static JSValue VectorMagnitude(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VectorMagnitude(JSContext* context, JSValueConst oojsThis,
+                               int /*argc*/, JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv;
   double result;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "magnitude")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "magnitude")) [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPmagnitude(thisv);
 
   OOJS_RETURN_DOUBLE(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // squaredMagnitude() : Number
-static JSValue VectorSquaredMagnitude(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VectorSquaredMagnitude(JSContext* context, JSValueConst oojsThis,
+                                      int /*argc*/,
+                                      JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv;
   double result;
 
-  if (EXPECT_NOT(
-          !GetThisVector(context, OOJS_THIS, &thisv, "squaredMagnitude")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "squaredMagnitude"))
+      [[unlikely]]
     return JS_EXCEPTION;
 
   result = HPmagnitude2(thisv);
 
   OOJS_RETURN_DOUBLE(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // rotationTo(v : vectorExpression [, limit : Number]) : Quaternion
 static JSValue VectorRotationTo(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, thatv;
   double limit;
@@ -816,66 +786,66 @@ static JSValue VectorRotationTo(OOJS_NATIVE_ARGS) {
   int consumed;
   JSValueConst* argv = OOJS_ARGV;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "rotationTo")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "rotationTo")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "rotationTo",
-                                         argc, OOJS_ARGV, &thatv, &consumed)))
+  if (!VectorFromArgumentList(context, "Vector3D", "rotationTo", argc,
+                              OOJS_ARGV, &thatv, &consumed)) [[unlikely]]
     return JS_EXCEPTION;
 
   argc -= consumed;
   argv += consumed;
-  if (argc != 0)  // limit parameter is optional.
-  {
-    if (EXPECT_NOT(!OOJSArgumentListGetNumber(context, "Vector3D", "rotationTo",
-                                              argc, argv, &limit, nullptr)))
+  if (argc != 0) {
+    // limit parameter is optional.
+    if (!OOJSArgumentListGetNumber(context, "Vector3D", "rotationTo", argc,
+                                   argv, &limit, nullptr)) [[unlikely]]
       return JS_EXCEPTION;
     gotLimit = true;
-  } else
+  } else {
     gotLimit = false;
+  }
 
   if (gotLimit)
-    result = quaternion_limited_rotation_between(
-        HPVectorToVector(thisv), HPVectorToVector(thatv), limit);
+    result = quaternion_limited_rotation_between(HPVectorToVector(thisv),
+                                                 HPVectorToVector(thatv),
+                                                 static_cast<float>(limit));
   else
     result = quaternion_rotation_between(HPVectorToVector(thisv),
                                          HPVectorToVector(thatv));
 
   OOJS_RETURN_QUATERNION(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // rotateBy(q : quaternionExpression) : Vector3D
 static JSValue VectorRotateBy(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv, result;
   Quaternion q;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "rotateBy")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "rotateBy")) [[unlikely]]
     return JS_EXCEPTION;
-  if (EXPECT_NOT(!QuaternionFromArgumentList(context, "Vector3D", "rotateBy",
-                                             argc, OOJS_ARGV, &q, nullptr)))
+  if (!QuaternionFromArgumentList(context, "Vector3D", "rotateBy", argc,
+                                  OOJS_ARGV, &q, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
   result = quaternion_rotate_HPvector(q, thisv);
 
   OOJS_RETURN_HPVECTOR(result);
-
-  OOJS_PROFILE_EXIT
 }
 
 // toArray() : Array
-static JSValue VectorToArray(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VectorToArray(JSContext* context, JSValueConst oojsThis,
+                             int /*argc*/, JSValueConst* /*oojsArgv*/) {
+  OOJS_PROFILE_SCOPE();
 
   HPVector thisv;
 
-  if (EXPECT_NOT(!GetThisVector(context, OOJS_THIS, &thisv, "toArray")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "toArray")) [[unlikely]]
     return JS_EXCEPTION;
 
   JSValue result = JS_NewArray(context);
-  if (EXPECT_NOT(JS_IsException(result))) return result;
+  if (JS_IsException(result)) [[unlikely]]
+    return result;
 
   // JS_SetPropertyUint32() takes ownership of the element values.
   if (JS_SetPropertyUint32(context, result, 0,
@@ -889,15 +859,15 @@ static JSValue VectorToArray(OOJS_NATIVE_ARGS) {
   }
 
   return result;
-
-  OOJS_PROFILE_EXIT
 }
 
 // *** Static methods ***
 
 // interpolate(v : Vector3D, u : Vector3D, alpha : Number) : Vector3D
-static JSValue VectorStaticInterpolate(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VectorStaticInterpolate(JSContext* context,
+                                       JSValueConst /*oojsThis*/, int argc,
+                                       JSValueConst* oojsArgv) {
+  OOJS_PROFILE_SCOPE();
 
   HPVector av, bv;
   double interp;
@@ -906,40 +876,42 @@ static JSValue VectorStaticInterpolate(OOJS_NATIVE_ARGS) {
   int inArgc = argc;
   JSValueConst* argv = OOJS_ARGV;
   JSValueConst* inArgv = argv;
+  auto insufficientArguments = [&] {
+    OOJSReportBadArguments(context, "Vector3D", "interpolate", inArgc, inArgv,
+                           "Insufficient parameters",
+                           "vector expression, vector expression and number");
+    return JS_EXCEPTION;
+  };
 
-  if (EXPECT_NOT(argc < 3)) goto INSUFFICIENT_ARGUMENTS;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "interpolate",
-                                         argc, argv, &av, &consumed)))
+  if (argc < 3) [[unlikely]]
+    return insufficientArguments();
+  if (!VectorFromArgumentList(context, "Vector3D", "interpolate", argc, argv,
+                              &av, &consumed)) [[unlikely]]
     return JS_EXCEPTION;
   argc -= consumed;
   argv += consumed;
-  if (EXPECT_NOT(argc < 2)) goto INSUFFICIENT_ARGUMENTS;
-  if (EXPECT_NOT(!VectorFromArgumentList(context, "Vector3D", "interpolate",
-                                         argc, argv, &bv, &consumed)))
+  if (argc < 2) [[unlikely]]
+    return insufficientArguments();
+  if (!VectorFromArgumentList(context, "Vector3D", "interpolate", argc, argv,
+                              &bv, &consumed)) [[unlikely]]
     return JS_EXCEPTION;
   argc -= consumed;
   argv += consumed;
-  if (EXPECT_NOT(argc < 1)) goto INSUFFICIENT_ARGUMENTS;
-  if (EXPECT_NOT(!OOJSArgumentListGetNumber(context, "Vector3D", "interpolate",
-                                            argc, argv, &interp, nullptr)))
+  if (argc < 1) [[unlikely]]
+    return insufficientArguments();
+  if (!OOJSArgumentListGetNumber(context, "Vector3D", "interpolate", argc, argv,
+                                 &interp, nullptr)) [[unlikely]]
     return JS_EXCEPTION;
 
-  result = OOHPVectorInterpolate(av, bv, interp);
+  result = oo::HPVectorInterpolate(av, bv, interp);
 
   OOJS_RETURN_HPVECTOR(result);
-
-INSUFFICIENT_ARGUMENTS:
-  OOJSReportBadArguments(context, "Vector3D", "interpolate", inArgc, inArgv,
-                         "Insufficient parameters",
-                         "vector expression, vector expression and number");
-  return JS_EXCEPTION;
-
-  OOJS_PROFILE_EXIT
 }
 
 // random([maxLength : Number]) : Vector3D
-static JSValue VectorStaticRandom(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VectorStaticRandom(JSContext* context, JSValueConst /*oojsThis*/,
+                                  int argc, JSValueConst* oojsArgv) {
+  OOJS_PROFILE_SCOPE();
 
   double maxLength;
 
@@ -947,14 +919,14 @@ static JSValue VectorStaticRandom(OOJS_NATIVE_ARGS) {
                                                      &maxLength, nullptr))
     maxLength = 1.0;
 
-  OOJS_RETURN_HPVECTOR(OOHPVectorRandomSpatial(maxLength));
-
-  OOJS_PROFILE_EXIT
+  OOJS_RETURN_HPVECTOR(oo::HPVectorRandomSpatial(maxLength));
 }
 
 // randomDirection([scale : Number]) : Vector3D
-static JSValue VectorStaticRandomDirection(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VectorStaticRandomDirection(JSContext* context,
+                                           JSValueConst /*oojsThis*/, int argc,
+                                           JSValueConst* oojsArgv) {
+  OOJS_PROFILE_SCOPE();
 
   double scale;
 
@@ -962,14 +934,16 @@ static JSValue VectorStaticRandomDirection(OOJS_NATIVE_ARGS) {
                                                      &scale, nullptr))
     scale = 1.0;
 
-  OOJS_RETURN_HPVECTOR(HPvector_multiply_scalar(OORandomUnitHPVector(), scale));
-
-  OOJS_PROFILE_EXIT
+  OOJS_RETURN_HPVECTOR(
+      HPvector_multiply_scalar(oo::RandomUnitHPVector(), scale));
 }
 
 // randomDirectionAndLength([maxLength : Number]) : Vector3D
-static JSValue VectorStaticRandomDirectionAndLength(OOJS_NATIVE_ARGS) {
-  OOJS_PROFILE_ENTER
+static JSValue VectorStaticRandomDirectionAndLength(JSContext* context,
+                                                    JSValueConst /*oojsThis*/,
+                                                    int argc,
+                                                    JSValueConst* oojsArgv) {
+  OOJS_PROFILE_SCOPE();
 
   double maxLength;
 
@@ -977,9 +951,7 @@ static JSValue VectorStaticRandomDirectionAndLength(OOJS_NATIVE_ARGS) {
                                                      &maxLength, nullptr))
     maxLength = 1.0;
 
-  OOJS_RETURN_HPVECTOR(OOHPVectorRandomRadial(maxLength));
-
-  OOJS_PROFILE_EXIT
+  OOJS_RETURN_HPVECTOR(oo::HPVectorRandomRadial(maxLength));
 }
 
 #ifndef OOJS_POC_HARNESS
@@ -991,14 +963,14 @@ static JSValue VectorToCoordinateSystem(OOJS_NATIVE_ARGS) {
   std::optional<std::string> coordScheme;
   HPVector result;
 
-  if (EXPECT_NOT(
-          !GetThisVector(context, OOJS_THIS, &thisv, "toCoordinateSystem")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "toCoordinateSystem"))
+      [[unlikely]]
     return JS_EXCEPTION;
 
   if (argc > 0) coordScheme = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!coordScheme.has_value())) {
+  if (!coordScheme.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "Vector3D", "toCoordinateSystem",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "coordinate system");
     return OOJSNativeFailure(context);
   }
@@ -1022,14 +994,14 @@ static JSValue VectorFromCoordinateSystem(OOJS_NATIVE_ARGS) {
   std::optional<std::string> coordScheme;
   HPVector result;
 
-  if (EXPECT_NOT(
-          !GetThisVector(context, OOJS_THIS, &thisv, "fromCoordinateSystem")))
+  if (!GetThisVector(context, OOJS_THIS, &thisv, "fromCoordinateSystem"))
+      [[unlikely]]
     return JS_EXCEPTION;
 
   if (argc > 0) coordScheme = OOStringFromJSValue(context, OOJS_ARGV[0]);
-  if (EXPECT_NOT(!coordScheme.has_value())) {
+  if (!coordScheme.has_value()) [[unlikely]] {
     OOJSReportBadArguments(context, "Vector3D", "fromCoordinateSystem",
-                           MIN(argc, 1), OOJS_ARGV, std::nullopt,
+                           std::min(argc, 1), OOJS_ARGV, std::nullopt,
                            "coordinate system");
     return OOJSNativeFailure(context);
   }

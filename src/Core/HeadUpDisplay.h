@@ -26,234 +26,232 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
+#include "Foundation.h"
+#include "Maths.h"
 #include "MyOpenGLView.h"
-#include "OOFoundation.h"
-#include "OOMaths.h"
-#include "OOOpenGL.h"
-#include "OOPolygonSprite.h"  // OOHUDBeaconIcon
-#include "OOTypes.h"
+#include "OpenGL.h"
+#include "PolygonSprite.h"  // OOHUDBeaconIcon
 #include "ShipEntity.h"
+#include "Types.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
-#include "oofnd/objc/OOObject.h"
 
 // PlayerEntity.h defines it; this header does not include PlayerEntity.h (it
 // would close an include cycle).
-enum class OOMissileStatus : std::int32_t;
+namespace oo {
 
-struct OOHUDWidget;  // HeadUpDisplay.cpp
+enum class MissileStatus : std::int32_t;
 
-class OOColor;
-class OOCrosshairs;
+}  // namespace oo
 
-#define SCANNER_CENTRE_X 0
-#define SCANNER_CENTRE_Y -180
-#define SCANNER_SCALE 256
-#define SCANNER_WIDTH 288
-#define SCANNER_HEIGHT 72
+namespace oo {
 
-#define SCANNER_MAX_ZOOM 5.0
-#define SCANNER_ZOOM_LEVELS 5
-#define ZOOM_INDICATOR_CENTRE_X 108
-#define ZOOM_INDICATOR_CENTRE_Y -216
-#define ZOOM_INDICATOR_WIDTH 11.0f
-#define ZOOM_INDICATOR_HEIGHT 14.0f
-#define ZOOM_LEVELS_IMAGE "zoom.png"
+struct HUDWidget;  // HeadUpDisplay.cpp
 
-#define COMPASS_IMAGE "compass.png"
-#define COMPASS_CENTRE_X 132
-#define COMPASS_CENTRE_Y -216
-#define COMPASS_SIZE 56
-#define COMPASS_HALF_SIZE 28
-#define COMPASS_REDDOT_IMAGE "reddot.png"
-#define COMPASS_GREENDOT_IMAGE "greendot.png"
-#define COMPASS_DOT_SIZE 16
-#define COMPASS_HALF_DOT_SIZE 8
+class Color;
+class Crosshairs;
 
-#define AEGIS_IMAGE "aegis.png"
-#define AEGIS_CENTRE_X -132
-#define AEGIS_CENTRE_Y -216
-#define AEGIS_WIDTH 24
-#define AEGIS_HEIGHT 24
+}  // namespace oo
 
-#define SPEED_BAR_CENTRE_X 200
-#define SPEED_BAR_CENTRE_Y -145
-#define SPEED_BAR_WIDTH 80
-#define SPEED_BAR_HEIGHT 8
-#define SPEED_BAR_DRAW_SURROUND true
+inline constexpr int SCANNER_CENTRE_X = 0;
+inline constexpr int SCANNER_CENTRE_Y = -180;
+inline constexpr int SCANNER_SCALE = 256;
+inline constexpr int SCANNER_WIDTH = 288;
+inline constexpr int SCANNER_HEIGHT = 72;
 
-#define ROLL_BAR_CENTRE_X 200
-#define ROLL_BAR_CENTRE_Y -160
-#define ROLL_BAR_WIDTH 80
-#define ROLL_BAR_HEIGHT 8
-#define ROLL_BAR_DRAW_SURROUND true
+inline constexpr double SCANNER_MAX_ZOOM = 5.0;
+inline constexpr int SCANNER_ZOOM_LEVELS = 5;
+inline constexpr int ZOOM_INDICATOR_CENTRE_X = 108;
+inline constexpr int ZOOM_INDICATOR_CENTRE_Y = -216;
+inline constexpr float ZOOM_INDICATOR_WIDTH = 11.0f;
+inline constexpr float ZOOM_INDICATOR_HEIGHT = 14.0f;
+inline constexpr std::string_view kZoomLevelsImage = "zoom.png";
 
-#define PITCH_BAR_CENTRE_X 200
-#define PITCH_BAR_CENTRE_Y -170
-#define PITCH_BAR_WIDTH 80
-#define PITCH_BAR_HEIGHT 8
-#define PITCH_BAR_DRAW_SURROUND true
+inline constexpr std::string_view kCompassImage = "compass.png";
+inline constexpr int COMPASS_CENTRE_X = 132;
+inline constexpr int COMPASS_CENTRE_Y = -216;
+inline constexpr int COMPASS_SIZE = 56;
+inline constexpr int COMPASS_HALF_SIZE = 28;
+inline constexpr std::string_view kCompassReddotImage = "reddot.png";
+inline constexpr std::string_view kCompassGreendotImage = "greendot.png";
+inline constexpr int COMPASS_DOT_SIZE = 16;
+inline constexpr int COMPASS_HALF_DOT_SIZE = 8;
 
-#define ENERGY_GAUGE_CENTRE_X 200
-#define ENERGY_GAUGE_CENTRE_Y -205
-#define ENERGY_GAUGE_WIDTH 80
-#define ENERGY_GAUGE_HEIGHT 48
-#define ENERGY_GAUGE_DRAW_SURROUND true
+inline constexpr std::string_view kAegisImage = "aegis.png";
+inline constexpr int AEGIS_CENTRE_X = -132;
+inline constexpr int AEGIS_CENTRE_Y = -216;
+inline constexpr int AEGIS_WIDTH = 24;
+inline constexpr int AEGIS_HEIGHT = 24;
 
-#define FORWARD_SHIELD_BAR_CENTRE_X -200
-#define FORWARD_SHIELD_BAR_CENTRE_Y -146
-#define FORWARD_SHIELD_BAR_WIDTH 80
-#define FORWARD_SHIELD_BAR_HEIGHT 8
-#define FORWARD_SHIELD_BAR_DRAW_SURROUND true
+inline constexpr int SPEED_BAR_CENTRE_X = 200;
+inline constexpr int SPEED_BAR_CENTRE_Y = -145;
+inline constexpr int SPEED_BAR_WIDTH = 80;
+inline constexpr int SPEED_BAR_HEIGHT = 8;
+inline constexpr auto SPEED_BAR_DRAW_SURROUND = true;
 
-#define AFT_SHIELD_BAR_CENTRE_X -200
-#define AFT_SHIELD_BAR_CENTRE_Y -162
-#define AFT_SHIELD_BAR_WIDTH 80
-#define AFT_SHIELD_BAR_HEIGHT 8
-#define AFT_SHIELD_BAR_DRAW_SURROUND true
+inline constexpr int ROLL_BAR_CENTRE_X = 200;
+inline constexpr int ROLL_BAR_CENTRE_Y = -160;
+inline constexpr int ROLL_BAR_WIDTH = 80;
+inline constexpr int ROLL_BAR_HEIGHT = 8;
+inline constexpr auto ROLL_BAR_DRAW_SURROUND = true;
 
-#define FUEL_BAR_CENTRE_X -200
-#define FUEL_BAR_CENTRE_Y -179
-#define FUEL_BAR_WIDTH 80
-#define FUEL_BAR_HEIGHT 8
+inline constexpr int PITCH_BAR_CENTRE_X = 200;
+inline constexpr int PITCH_BAR_CENTRE_Y = -170;
+inline constexpr int PITCH_BAR_WIDTH = 80;
+inline constexpr int PITCH_BAR_HEIGHT = 8;
+inline constexpr auto PITCH_BAR_DRAW_SURROUND = true;
 
-#define WITCHDEST_CENTRE_X -200
-#define WITCHDEST_CENTRE_Y -179
-#define WITCHDEST_WIDTH 80
-#define WITCHDEST_HEIGHT 8
+inline constexpr int ENERGY_GAUGE_CENTRE_X = 200;
+inline constexpr int ENERGY_GAUGE_CENTRE_Y = -205;
+inline constexpr int ENERGY_GAUGE_WIDTH = 80;
+inline constexpr int ENERGY_GAUGE_HEIGHT = 48;
+inline constexpr auto ENERGY_GAUGE_DRAW_SURROUND = true;
 
-#define CABIN_TEMP_BAR_CENTRE_X -200
-#define CABIN_TEMP_BAR_CENTRE_Y -189
-#define CABIN_TEMP_BAR_WIDTH 80
-#define CABIN_TEMP_BAR_HEIGHT 8
+inline constexpr int FORWARD_SHIELD_BAR_CENTRE_X = -200;
+inline constexpr int FORWARD_SHIELD_BAR_CENTRE_Y = -146;
+inline constexpr int FORWARD_SHIELD_BAR_WIDTH = 80;
+inline constexpr int FORWARD_SHIELD_BAR_HEIGHT = 8;
+inline constexpr auto FORWARD_SHIELD_BAR_DRAW_SURROUND = true;
 
-#define WEAPON_TEMP_BAR_CENTRE_X -200
-#define WEAPON_TEMP_BAR_CENTRE_Y -199
-#define WEAPON_TEMP_BAR_WIDTH 80
-#define WEAPON_TEMP_BAR_HEIGHT 8
+inline constexpr int AFT_SHIELD_BAR_CENTRE_X = -200;
+inline constexpr int AFT_SHIELD_BAR_CENTRE_Y = -162;
+inline constexpr int AFT_SHIELD_BAR_WIDTH = 80;
+inline constexpr int AFT_SHIELD_BAR_HEIGHT = 8;
+inline constexpr auto AFT_SHIELD_BAR_DRAW_SURROUND = true;
 
-#define ALTITUDE_BAR_CENTRE_X -200
-#define ALTITUDE_BAR_CENTRE_Y -209
-#define ALTITUDE_BAR_WIDTH 80
-#define ALTITUDE_BAR_HEIGHT 8
+inline constexpr int FUEL_BAR_CENTRE_X = -200;
+inline constexpr int FUEL_BAR_CENTRE_Y = -179;
+inline constexpr int FUEL_BAR_WIDTH = 80;
+inline constexpr int FUEL_BAR_HEIGHT = 8;
 
-#define MISSILES_DISPLAY_X -228
-#define MISSILES_DISPLAY_Y -224
-#define MISSILES_DISPLAY_SPACING 16
+inline constexpr int WITCHDEST_CENTRE_X = -200;
+inline constexpr int WITCHDEST_CENTRE_Y = -179;
+inline constexpr int WITCHDEST_WIDTH = 80;
+inline constexpr int WITCHDEST_HEIGHT = 8;
+
+inline constexpr int CABIN_TEMP_BAR_CENTRE_X = -200;
+inline constexpr int CABIN_TEMP_BAR_CENTRE_Y = -189;
+inline constexpr int CABIN_TEMP_BAR_WIDTH = 80;
+inline constexpr int CABIN_TEMP_BAR_HEIGHT = 8;
+
+inline constexpr int WEAPON_TEMP_BAR_CENTRE_X = -200;
+inline constexpr int WEAPON_TEMP_BAR_CENTRE_Y = -199;
+inline constexpr int WEAPON_TEMP_BAR_WIDTH = 80;
+inline constexpr int WEAPON_TEMP_BAR_HEIGHT = 8;
+
+inline constexpr int ALTITUDE_BAR_CENTRE_X = -200;
+inline constexpr int ALTITUDE_BAR_CENTRE_Y = -209;
+inline constexpr int ALTITUDE_BAR_WIDTH = 80;
+inline constexpr int ALTITUDE_BAR_HEIGHT = 8;
+
+inline constexpr int MISSILES_DISPLAY_X = -228;
+inline constexpr int MISSILES_DISPLAY_Y = -224;
+inline constexpr int MISSILES_DISPLAY_SPACING = 16;
 #define MISSILE_ICON_WIDTH 12
-#define MISSILE_ICON_HEIGHT MISSILE_ICON_WIDTH
+inline constexpr auto MISSILE_ICON_HEIGHT = MISSILE_ICON_WIDTH;
 
-#define PRIMED_DISPLAY_X -144
-#define PRIMED_DISPLAY_Y -256
-#define PRIMED_DISPLAY_WIDTH 12
-#define PRIMED_DISPLAY_HEIGHT 12
+inline constexpr int PRIMED_DISPLAY_X = -144;
+inline constexpr int PRIMED_DISPLAY_Y = -256;
+inline constexpr int PRIMED_DISPLAY_WIDTH = 12;
+inline constexpr int PRIMED_DISPLAY_HEIGHT = 12;
 
-#define ASCTARGET_DISPLAY_X 64
-#define ASCTARGET_DISPLAY_Y -234
-#define ASCTARGET_DISPLAY_WIDTH 10
-#define ASCTARGET_DISPLAY_HEIGHT 10
+inline constexpr int ASCTARGET_DISPLAY_X = 64;
+inline constexpr int ASCTARGET_DISPLAY_Y = -234;
+inline constexpr int ASCTARGET_DISPLAY_WIDTH = 10;
+inline constexpr int ASCTARGET_DISPLAY_HEIGHT = 10;
 
-#define CLOCK_DISPLAY_X -44
-#define CLOCK_DISPLAY_Y -234
-#define CLOCK_DISPLAY_WIDTH 12
-#define CLOCK_DISPLAY_HEIGHT 12
+inline constexpr int CLOCK_DISPLAY_X = -44;
+inline constexpr int CLOCK_DISPLAY_Y = -234;
+inline constexpr int CLOCK_DISPLAY_WIDTH = 12;
+inline constexpr int CLOCK_DISPLAY_HEIGHT = 12;
 
-#define WEAPONSOFFLINETEXT_DISPLAY_X -175
-#define WEAPONSOFFLINETEXT_DISPLAY_Y 2
-#define WEAPONSOFFLINETEXT_WIDTH 8
-#define WEAPONSOFFLINETEXT_HEIGHT 8
+inline constexpr int WEAPONSOFFLINETEXT_DISPLAY_X = -175;
+inline constexpr int WEAPONSOFFLINETEXT_DISPLAY_Y = 2;
+inline constexpr int WEAPONSOFFLINETEXT_WIDTH = 8;
+inline constexpr int WEAPONSOFFLINETEXT_HEIGHT = 8;
 
-#define FPSINFO_DISPLAY_X -300
-#define FPSINFO_DISPLAY_Y 220
-#define FPSINFO_DISPLAY_WIDTH 12
-#define FPSINFO_DISPLAY_HEIGHT 12
+inline constexpr int FPSINFO_DISPLAY_X = -300;
+inline constexpr int FPSINFO_DISPLAY_Y = 220;
+inline constexpr int FPSINFO_DISPLAY_WIDTH = 12;
+inline constexpr int FPSINFO_DISPLAY_HEIGHT = 12;
 
-#define STATUS_LIGHT_CENTRE_X -108
-#define STATUS_LIGHT_CENTRE_Y -216
-#define STATUS_LIGHT_WIDTH 8
-#define STATUS_LIGHT_HEIGHT 8
+inline constexpr int STATUS_LIGHT_CENTRE_X = -108;
+inline constexpr int STATUS_LIGHT_CENTRE_Y = -216;
+inline constexpr int STATUS_LIGHT_WIDTH = 8;
+inline constexpr int STATUS_LIGHT_HEIGHT = 8;
 
-#define HIT_INDICATOR_CENTRE_X 200
-#define HIT_INDICATOR_CENTRE_Y 0
+inline constexpr int HIT_INDICATOR_CENTRE_X = 200;
+inline constexpr int HIT_INDICATOR_CENTRE_Y = 0;
 
-#define SCOOPSTATUS_CENTRE_X -132
-#define SCOOPSTATUS_CENTRE_Y -152
-#define SCOOPSTATUS_WIDTH 16.0
-#define SCOOPSTATUS_HEIGHT 16.0
+inline constexpr int SCOOPSTATUS_CENTRE_X = -132;
+inline constexpr int SCOOPSTATUS_CENTRE_Y = -152;
+inline constexpr double SCOOPSTATUS_WIDTH = 16.0;
+inline constexpr double SCOOPSTATUS_HEIGHT = 16.0;
 
-#define MFD_TEXT_WIDTH 10
-#define MFD_TEXT_HEIGHT 10
+inline constexpr int MFD_TEXT_WIDTH = 10;
+inline constexpr int MFD_TEXT_HEIGHT = 10;
 
-#define DIALS_KEY "dials"
-#define LEGENDS_KEY "legends"
-#define MFDS_KEY "multi_function_displays"
-#define X_KEY "x"
-#define Y_KEY "y"
-#define X_ORIGIN_KEY "x_origin"
-#define Y_ORIGIN_KEY "y_origin"
-#define SPACING_KEY "spacing"
-#define ALPHA_KEY "alpha"
-#define SELECTOR_KEY "selector"
-#define IMAGE_KEY "image"
-#define WIDTH_KEY "width"
-#define HEIGHT_KEY "height"
-#define SPRITE_KEY "sprite"
-#define DRAW_SURROUND_KEY "draw_surround"
-#define EQUIPMENT_REQUIRED_KEY "equipment_required"
-#define ALERT_CONDITIONS_KEY "alert_conditions"
-#define VIEWSCREEN_KEY "viewscreen_only"
-#define DIAL_REQUIRED_KEY "with_dial"
-#define LABELLED_KEY "labelled"
-#define TEXT_KEY "text"
-#define RGB_COLOR_KEY "rgb_color"
+inline constexpr std::string_view kDialsKey = "dials";
+inline constexpr std::string_view kLegendsKey = "legends";
+inline constexpr std::string_view kMfdsKey = "multi_function_displays";
+inline constexpr std::string_view kXKey = "x";
+inline constexpr std::string_view kYKey = "y";
+inline constexpr std::string_view kXOriginKey = "x_origin";
+inline constexpr std::string_view kYOriginKey = "y_origin";
+inline constexpr std::string_view kSpacingKey = "spacing";
+inline constexpr std::string_view kAlphaKey = "alpha";
+inline constexpr std::string_view kSelectorKey = "selector";
+inline constexpr std::string_view kImageKey = "image";
+inline constexpr std::string_view kWidthKey = "width";
+inline constexpr std::string_view kHeightKey = "height";
+inline constexpr std::string_view kSpriteKey = "sprite";
+inline constexpr std::string_view kDrawSurroundKey = "draw_surround";
+inline constexpr std::string_view kEquipmentRequiredKey = "equipment_required";
+inline constexpr std::string_view kAlertConditionsKey = "alert_conditions";
+inline constexpr std::string_view kViewscreenKey = "viewscreen_only";
+inline constexpr std::string_view kDialRequiredKey = "with_dial";
+inline constexpr std::string_view kLabelledKey = "labelled";
+inline constexpr std::string_view kTextKey = "text";
+inline constexpr std::string_view kRgbColorKey = "rgb_color";
 #define COLOR_KEY "color"
 #define COLOR_KEY_LOW "color_low"
 #define COLOR_KEY_MEDIUM "color_medium"
 #define COLOR_KEY_HIGH "color_high"
 #define COLOR_KEY_CRITICAL "color_critical"
 #define COLOR_KEY_SURROUND "color_surround"
-#define N_BARS_KEY "n_bars"
-#define CUSTOM_DIAL_KEY "data_source"
+inline constexpr std::string_view kNBarsKey = "n_bars";
+inline constexpr std::string_view kCustomDialKey = "data_source";
 
-#define ROWS_KEY "rows"
-#define COLUMNS_KEY "columns"
-#define ROW_HEIGHT_KEY "row_height"
-#define ROW_START_KEY "row_start"
-#define TITLE_KEY "title"
-#define BACKGROUND_RGBA_KEY "background_rgba"
-#define OVERALL_ALPHA_KEY "overall_alpha"
-#define NONLINEAR_SCANNER "nonlinear_scanner"
+inline constexpr std::string_view kRowsKey = "rows";
+inline constexpr std::string_view kColumnsKey = "columns";
+inline constexpr std::string_view kRowHeightKey = "row_height";
+inline constexpr std::string_view kRowStartKey = "row_start";
+inline constexpr std::string_view kTitleKey = "title";
+inline constexpr std::string_view kBackgroundRgbaKey = "background_rgba";
+inline constexpr std::string_view kOverallAlphaKey = "overall_alpha";
+inline constexpr std::string_view kNonlinearScanner = "nonlinear_scanner";
 
 #define Z1                                                   \
   (UNIVERSE != nullptr && UNIVERSE->getGameView() != nullptr \
        ? UNIVERSE->getGameView()->getDisplay_z()             \
        : 0.0f)
 
-#define ONE_EIGHTH 0.125
+inline constexpr double ONE_EIGHTH = 0.125;
 
-#define MAX_ACCURACY_RANGE 7000  // 7.000km
-#define ACCURACY_PROBABILITY_DECREASE_FACTOR \
-  0.000035f  // for every 1000km decrease by 3.5% the chance of high accuracy
-#define MIN_PROBABILITY_ACCURACY \
-  0.35f  // floor value for probability of high accuracy is 35%
+inline constexpr int MAX_ACCURACY_RANGE = 7000;  // 7.000km
+// for every 1000km decrease by 3.5% the chance of high accuracy
+#define ACCURACY_PROBABILITY_DECREASE_FACTOR 0.000035f
+// floor value for probability of high accuracy is 35%
+#define MIN_PROBABILITY_ACCURACY 0.35f
 
 inline constexpr int OO_RETICLE_COLOR_TARGET = 0;
 inline constexpr int OO_RETICLE_COLOR_TARGET_SENSITIVE =
@@ -281,8 +279,8 @@ class HeadUpDisplay : public oo::Object {
   void resetGuis(const oo::PList& info);
 
   std::optional<std::string> getHudName();
-  void setHudName(const std::optional<std::string>&
-                      newHudName);  // nullopt is ignored, as nil was
+  // nullopt is ignored, as nil was
+  void setHudName(const std::optional<std::string>& newHudName);
 
   GLfloat scannerZoom();
   void setScannerZoom(GLfloat value);
@@ -299,8 +297,8 @@ class HeadUpDisplay : public oo::Object {
 
   bool getAllowBigGui();
 
-  bool hasHidden(const std::optional<std::string>&
-                     selectorName);  // nullopt (was nil): false
+  // nullopt (was nil): false
+  bool hasHidden(const std::optional<std::string>& selectorName);
   void setHiddenSelector(const std::string& selectorName, bool hide);
   void clearHiddenSelectors();
 
@@ -338,8 +336,8 @@ class HeadUpDisplay : public oo::Object {
   bool scannerUltraZoom();
   void setScannerUltraZoom(bool newValue);
 
-  std::shared_ptr<OOColor> reticleColorForIndex(std::size_t idx);
-  bool setReticleColorForIndex(std::size_t idx, OOColor* newColor);
+  std::shared_ptr<oo::Color> reticleColorForIndex(std::size_t idx);
+  bool setReticleColorForIndex(std::size_t idx, oo::Color* newColor);
 
   bool checkPlayerInFlight();
   bool checkPlayerInSystemFlight();
@@ -384,9 +382,9 @@ class HeadUpDisplay : public oo::Object {
 
   // Internal: the state (the old ivars).
   // Widgets in draw order; were mutable arrays of array tuples.
-  std::vector<OOHUDWidget> legendArray;
-  std::vector<OOHUDWidget> dialArray;
-  std::vector<OOHUDWidget> mfdArray;
+  std::vector<oo::HUDWidget> legendArray;
+  std::vector<oo::HUDWidget> dialArray;
+  std::vector<oo::HUDWidget> mfdArray;
 
   // zoom level
   GLfloat scanner_zoom = {};
@@ -397,22 +395,21 @@ class HeadUpDisplay : public oo::Object {
 
   std::optional<std::string> hudName;
   std::optional<std::string>
-      deferredHudName;  // Usually it will be nullopt. If engaged, then it means
-                        // that we have a deferred HUD waiting to be drawn This
-                        // may happen for example when a script handler attempts
-                        // to switch HUD while it is being rendered. - Nikos
-                        // 20110628
+      // Usually it will be nullopt. If engaged, then it means that we have a
+      // deferred HUD waiting to be drawn This may happen for example when a
+      // script handler attempts to switch HUD while it is being rendered. -
+      // Nikos 20110628
+      deferredHudName;
   bool hudUpdating = {};
 
   GLfloat overallAlpha = {};
 
-  bool reticleTargetSensitive =
-      {};  // TO DO: Move this into the propertiesReticleTargetSensitive
-           // structure (Getafix - 2010/08/21)
+  // TO DO: Move this into the propertiesReticleTargetSensitive structure
+  // (Getafix - 2010/08/21)
+  bool reticleTargetSensitive = {};
   oo::PList
-      propertiesReticleTargetSensitive;  // isAccurate (bool),
-                                         // timeLastAccuracyProbabilityCalculation
-                                         // (double)
+      // isAccurate (bool), timeLastAccuracyProbabilityCalculation (double)
+      propertiesReticleTargetSensitive;
 
   bool cloakIndicatorOnStatusLight = {};
 
@@ -425,18 +422,18 @@ class HeadUpDisplay : public oo::Object {
   std::set<std::string> _hiddenSelectors;
 
   // Crosshairs
-  std::unique_ptr<OOCrosshairs> _crosshairs;
-  OOWeaponType _lastWeaponType = {};
+  std::unique_ptr<oo::Crosshairs> _crosshairs;
+  oo::WeaponType _lastWeaponType = {};
   GLfloat _lastOverallAlpha = {};
   bool _lastWeaponsOnline = {};
   oo::PList _crosshairOverrides;  // null for none
-  std::shared_ptr<OOColor> _crosshairColor;
+  std::shared_ptr<oo::Color> _crosshairColor;
   GLfloat _crosshairScale = {};
   GLfloat _crosshairWidth = {};
   std::optional<std::string> crosshairDefinition;
   bool _compassActive = {};
 
-  std::vector<std::shared_ptr<OOColor>> _reticleColors;
+  std::vector<std::shared_ptr<oo::Color>> _reticleColors;
 
   // essentially scanner without gridlines
   bool minimalistic_scanner = {};
@@ -472,14 +469,14 @@ class HeadUpDisplay : public oo::Object {
   void drawSecondaryTargetReticle(const oo::PList& info);
 
   void drawIconForMissile(::ShipEntity* missile, bool selected,
-                          OOMissileStatus status, int x, int y, GLfloat width,
+                          oo::MissileStatus status, int x, int y, GLfloat width,
                           GLfloat height, GLfloat alpha);
   void drawIconForEmptyPylonAtX(int x, int y, GLfloat width, GLfloat height,
                                 GLfloat alpha);
   void drawDirectionCue(const oo::PList& info);
 
-  oo::PList crosshairDefinitionForWeaponType(
-      OOWeaponType weapon);  // a null PList for none
+  // a null PList for none
+  oo::PList crosshairDefinitionForWeaponType(oo::WeaponType weapon);
 
   void resetGui(::GuiDisplayGen* gui, const oo::PList& gui_info);
   void resetGuiPosition(::GuiDisplayGen* gui, const oo::PList& gui_info);
@@ -489,9 +486,11 @@ class HeadUpDisplay : public oo::Object {
    character, drawn as text. The entities hold it by the C++ OOHUDBeaconIcon
    interface (OOPolygonSprite.h).
 */
-class OOHUDBeaconCodeIcon : public OOHUDBeaconIcon {
+namespace oo {
+
+class HUDBeaconCodeIcon : public HUDBeaconIcon {
  public:
-  explicit OOHUDBeaconCodeIcon(const std::string& text);  // -initWithText:
+  explicit HUDBeaconCodeIcon(const std::string& text);  // -initWithText:
 
   void drawHUDBeaconIconAt(NSPoint where, NSSize size, GLfloat alpha,
                            GLfloat z) override;
@@ -501,13 +500,13 @@ class OOHUDBeaconCodeIcon : public OOHUDBeaconIcon {
 };
 
 // Draws the sprite as a beacon icon (the sprite's OOHUDBeaconIcon interface).
-void OOPolygonSpriteDrawHUDBeaconIcon(OOPolygonSprite* sprite, NSPoint where,
-                                      NSSize size, GLfloat alpha, GLfloat z);
+void PolygonSpriteDrawHUDBeaconIcon(PolygonSprite* sprite, NSPoint where,
+                                    NSSize size, GLfloat alpha, GLfloat z);
 
-void OODrawString(const std::string& text, GLfloat x, GLfloat y, GLfloat z,
-                  NSSize siz);
-void OODrawStringAligned(const std::string& text, GLfloat x, GLfloat y,
-                         GLfloat z, NSSize siz, bool rightAlign);
+void DrawString(const std::string& text, GLfloat x, GLfloat y, GLfloat z,
+                NSSize siz);
+void DrawStringAligned(const std::string& text, GLfloat x, GLfloat y, GLfloat z,
+                       NSSize siz, bool rightAlign);
 
 /* OODrawString(Aligned) handles all the string drawing, but because
  * it does texture application and GL_QUADS beginning once per string
@@ -526,39 +525,49 @@ void OODrawStringAligned(const std::string& text, GLfloat x, GLfloat y,
  *
  * - CIM
  */
-void OOStartDrawingStrings(void);
-void OODrawStringQuadsAligned(const std::string& text, GLfloat x, GLfloat y,
-                              GLfloat z, NSSize siz, bool rightAlign);
-void OOStopDrawingStrings(void);
+void StartDrawingStrings();
+void DrawStringQuadsAligned(const std::string& text, GLfloat x, GLfloat y,
+                            GLfloat z, NSSize siz, bool rightAlign);
+void StopDrawingStrings();
 
-void OODrawHilightedString(const std::string& text, GLfloat x, GLfloat y,
-                           GLfloat z, NSSize siz);
-void OODrawPlanetInfo(int gov, int eco, int tec, GLfloat x, GLfloat y,
-                      GLfloat z, NSSize siz);
-void OODrawHilightedPlanetInfo(int gov, int eco, int tec, GLfloat x, GLfloat y,
-                               GLfloat z, NSSize siz);
-NSRect OORectFromString(const std::string& text, GLfloat x, GLfloat y,
-                        NSSize siz);
+void DrawHilightedString(const std::string& text, GLfloat x, GLfloat y,
+                         GLfloat z, NSSize siz);
+void DrawPlanetInfo(int gov, int eco, int tec, GLfloat x, GLfloat y, GLfloat z,
+                    NSSize siz);
+void DrawHilightedPlanetInfo(int gov, int eco, int tec, GLfloat x, GLfloat y,
+                             GLfloat z, NSSize siz);
+NSRect RectFromString(const std::string& text, GLfloat x, GLfloat y,
+                      NSSize siz);
 
-#include "OOStringWidth.h"  // OOStringWidthInEm()
+}  // namespace oo
 
-void OOHUDResetTextEngine(void);
+#include "StringWidth.h"  // OOStringWidthInEm()
+
+namespace oo {
+
+void HUDResetTextEngine();
+
+}  // namespace oo
 
 #include "WormholeEntity.h"  // WORMHOLE_SCANINFO (a send below)
 
-class OOVisualEffectEntity;
+namespace oo {
+
+class VisualEffectEntity;
+
+}  // namespace oo
 
 /*	Free functions that forward one call each to other classes' members
         (HeadUpDisplay.cpp).
 */
 // UNIVERSE->getGui()->setGLColorFromSetting() (OODrawPlanetInfo()).
 void HeadUpDisplayUniverseGUISetGLColorFromSetting(
-    const std::optional<std::string>& setting, OOColor* defaultValue,
+    const std::optional<std::string>& setting, oo::Color* defaultValue,
     GLfloat alpha);
 // The player, entities and universe as the reticles and waypoints read them
 // (hudDrawReticleOnTarget(), hudDrawWaypoint(),
 // hudRotateViewpointForVirtualDepth()).
-OOGUIScreenID HeadUpDisplayPlayerGuiScreen(PlayerEntity* player);
+oo::GUIScreenID HeadUpDisplayPlayerGuiScreen(PlayerEntity* player);
 HPVector HeadUpDisplayPlayerViewpointPosition(PlayerEntity* player);
 GLfloat HeadUpDisplayPlayerWeaponRange(PlayerEntity* player);
 std::optional<std::string> HeadUpDisplayPlayerDialTargetName(
@@ -567,7 +576,7 @@ double HeadUpDisplayPlayerClockTimeAdjusted(PlayerEntity* player);
 Vector HeadUpDisplayPlayerCustomViewForwardVector(PlayerEntity* player);
 Vector HeadUpDisplayPlayerCustomViewUpVector(PlayerEntity* player);
 Quaternion HeadUpDisplayPlayerCustomViewQuaternion(PlayerEntity* player);
-OOMatrix HeadUpDisplayPlayerRotationMatrix(PlayerEntity* player);
+oo::Matrix HeadUpDisplayPlayerRotationMatrix(PlayerEntity* player);
 bool HeadUpDisplayEntityIsShip(Entity* entity);
 bool HeadUpDisplayEntityIsWormhole(Entity* entity);
 bool HeadUpDisplayEntityIsVisualEffect(Entity* entity);
@@ -579,14 +588,14 @@ bool HeadUpDisplayShipIsCloaked(ShipEntity* ship);
 bool HeadUpDisplayShipIsHostileToPlayer(ShipEntity* ship);
 GLfloat* HeadUpDisplayShipScannerDisplayColor(ShipEntity* ship, bool isHostile,
                                               bool flash);
-GLfloat* HeadUpDisplayVisualEffectScannerDisplayColor(OOVisualEffectEntity* vis,
-                                                      bool flash);
+GLfloat* HeadUpDisplayVisualEffectScannerDisplayColor(
+    oo::VisualEffectEntity* vis, bool flash);
 WORMHOLE_SCANINFO HeadUpDisplayWormholeScanInfo(WormholeEntity* wormhole);
 double HeadUpDisplayWormholeEstimatedArrivalTime(WormholeEntity* wormhole);
 double HeadUpDisplayWormholeExpiryTime(WormholeEntity* wormhole);
-OOTimeAbsolute HeadUpDisplayUniverseGetTime();
-const oo::PList*
-HeadUpDisplayUniverseDescriptions();  // MissileIconDefinition()
-OOViewID HeadUpDisplayUniverseViewDirection();
+oo::TimeAbsolute HeadUpDisplayUniverseGetTime();
+// MissileIconDefinition()
+const oo::PList* HeadUpDisplayUniverseDescriptions();
+oo::ViewID HeadUpDisplayUniverseViewDirection();
 Entity* HeadUpDisplayUniverseFirstEntityTargetedByPlayer();
 Entity* HeadUpDisplayUniverseFirstEntityTargetedByPlayerPrecisely();

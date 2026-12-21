@@ -15,20 +15,26 @@
 #include <filesystem>
 #include <fstream>
 
-#include "OOModelVerifierStage.h"
-#include "OOOXPVerifierStage.h"
-#include "OOPixMap.h"
-#include "OOTextureLoader.h"
-#include "oo_test.hpp"
+#include <gtest/gtest.h>
+
+#include "ModelVerifierStage.h"
+#include "OXPVerifierStage.h"
+#include "PixMap.h"
+#include "TextureLoader.h"
 #include "oofnd/Log.hpp"
 #include "oofnd/PListParsing.hpp"
 
 /*	The game's OOLogging.mm reaches the resource manager, so it is not
    linked; the base calls this one function of it (a subclass responsibility).
 */
-void OOLogGenericSubclassResponsibilityForFunction(const char* inFunction) {
+namespace oo {
+
+void LogGenericSubclassResponsibilityForFunction(const char* inFunction) {
   (void)inFunction;
 }
+
+}  // namespace oo
+
 
 /*	The verifier and the resource manager are not linked either (they reach
    the whole game). The stages talk to the verifier through its interface only,
@@ -48,11 +54,16 @@ std::optional<std::string> ResourceManager::pathForFileNamed(
 
 // The texture stage (linked for the intermediate class) loads through these; no
 // model here names a texture.
-void OOFreePixMap(OOPixMap* ioPixMap) { *ioPixMap = OOPixMap{}; }
+namespace oo {
+
+void FreePixMap(PixMap* ioPixMap) { *ioPixMap = PixMap{}; }
+
+}  // namespace oo
+
 
 // The loader factory, answering nil.
-std::shared_ptr<OOTextureLoader> OOTextureLoader::loaderWithPath(
-    const std::optional<std::string>& /*path*/, OOTextureFlags /*options*/) {
+std::shared_ptr<oo::TextureLoader> oo::TextureLoader::loaderWithPath(
+    const std::optional<std::string>& /*path*/, oo::TextureFlags /*options*/) {
   return nullptr;
 }
 
@@ -89,9 +100,9 @@ void WriteFile(const std::filesystem::path& path, const char* contents) {
 
 // The scanner, registered with the verifier and run over its OXP, as the
 // verifier runs it first.
-void RunScanner(OOOXPVerifier* verifier) {
-  OOFileScannerVerifierStage::nameForDependencyForVerifier(verifier);
-  verifier->stageWithName(OOFileScannerVerifierStage::kName)->run();
+void RunScanner(oo::OXPVerifier* verifier) {
+  oo::FileScannerVerifierStage::nameForDependencyForVerifier(verifier);
+  verifier->stageWithName(oo::FileScannerVerifierStage::kName)->run();
 }
 
 const std::vector<std::string> kScannerName = {"Scanning files"};
@@ -102,12 +113,12 @@ const std::filesystem::path kBase =
 
 // An OXP with the given files (path, contents), and its verifier with the
 // scanner run over it.
-OOOXPVerifier* MakeVerifier(
+oo::OXPVerifier* MakeVerifier(
     std::initializer_list<std::pair<const char*, const char*>> files) {
   std::filesystem::remove_all(kBase);
   std::filesystem::create_directories(kBase);
   for (const auto& [name, contents] : files) WriteFile(kBase / name, contents);
-  OOOXPVerifier* verifier =
+  oo::OXPVerifier* verifier =
       OOOXPVerifierTestAccess::Make(kBase.generic_string(), kConfiguration);
   RunScanner(verifier);
   StartLog();
@@ -116,67 +127,67 @@ OOOXPVerifier* MakeVerifier(
 
 }  // namespace
 
-OO_TEST(nameRegistersTheStage) {
+TEST(OOModelVerifierStage, nameRegistersTheStage) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({});
-    OO_CHECK(verifier->stageWithName("Testing models") == nullptr);
-    OO_CHECK(verifier->stageWithName(OOModelVerifierStage::kName) == nullptr);
-    OO_CHECK(OOModelVerifierStage::nameForReverseDependencyForVerifier(
+    oo::OXPVerifier* verifier = MakeVerifier({});
+    EXPECT_TRUE(verifier->stageWithName("Testing models") == nullptr);
+    EXPECT_TRUE(verifier->stageWithName(oo::ModelVerifierStage::kName) == nullptr);
+    EXPECT_TRUE(oo::ModelVerifierStage::nameForReverseDependencyForVerifier(
                  verifier) == "Testing models");
-    OOOXPVerifierStage* registered =
-        verifier->stageWithName(OOModelVerifierStage::kName);
-    OO_CHECK(registered != nullptr &&
+    oo::OXPVerifierStage* registered =
+        verifier->stageWithName(oo::ModelVerifierStage::kName);
+    EXPECT_TRUE(registered != nullptr &&
              verifier->stageWithName("Testing models") == registered);
-    OO_CHECK(OOModelVerifierStage::nameForReverseDependencyForVerifier(
+    EXPECT_TRUE(oo::ModelVerifierStage::nameForReverseDependencyForVerifier(
                  verifier) == "Testing models");
-    OO_CHECK(verifier->stageWithName(OOModelVerifierStage::kName) ==
+    EXPECT_TRUE(verifier->stageWithName(oo::ModelVerifierStage::kName) ==
              registered);  // once
 
-    OO_CHECK(registered->name() ==
+    EXPECT_TRUE(registered->name() ==
              std::optional<std::string>("Testing models"));
-    OO_CHECK(registered->dependencies() == kScannerName);
-    OO_CHECK(registered->dependents() ==
+    EXPECT_TRUE(registered->dependencies() == kScannerName);
+    EXPECT_TRUE(registered->dependents() ==
              (std::vector<std::string>{"Checking for unused files",
                                        "Testing textures and images"}));
-    OO_CHECK(!registered->shouldRun());
+    EXPECT_TRUE(!registered->shouldRun());
   }
   std::filesystem::remove_all(kBase);
 }
 
-OO_TEST(stagesNameModels) {
+TEST(OOModelVerifierStage, stagesNameModels) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({{"Models/ship.dat", "model"}});
-    const std::shared_ptr<OOModelVerifierStage> stage =
-        oo::makeShared<OOModelVerifierStage>();
+    oo::OXPVerifier* verifier = MakeVerifier({{"Models/ship.dat", "model"}});
+    const std::shared_ptr<oo::ModelVerifierStage> stage =
+        oo::makeShared<oo::ModelVerifierStage>();
     stage->setVerifier(verifier);
     const oo::PList materials = *oo::parsePropertyListData("{ a = b; }");
 
-    OO_CHECK(!stage->modelNamed("", "a", "shipdata.plist", oo::PList(),
+    EXPECT_TRUE(!stage->modelNamed("", "a", "shipdata.plist", oo::PList(),
                                 oo::PList()));
-    OO_CHECK(!stage->modelNamed("missing.dat", "a", "shipdata.plist",
+    EXPECT_TRUE(!stage->modelNamed("missing.dat", "a", "shipdata.plist",
                                 oo::PList(), oo::PList()));
-    OO_CHECK(!stage->shouldRun() &&
+    EXPECT_TRUE(!stage->shouldRun() &&
              gLog.empty());  // a missing model: the caller complains
 
-    OO_CHECK(stage->modelNamed("ship.dat", "a", "shipdata.plist", materials,
+    EXPECT_TRUE(stage->modelNamed("ship.dat", "a", "shipdata.plist", materials,
                                oo::PList()));
-    OO_CHECK(stage->shouldRun());
-    OO_CHECK(stage->modelNamed("ship.dat", "a", "shipdata.plist", materials,
+    EXPECT_TRUE(stage->shouldRun());
+    EXPECT_TRUE(stage->modelNamed("ship.dat", "a", "shipdata.plist", materials,
                                oo::PList()));  // again: once
-    OO_CHECK(stage->modelNamed("ship.dat", "b", "shipdata.plist", oo::PList(),
+    EXPECT_TRUE(stage->modelNamed("ship.dat", "b", "shipdata.plist", oo::PList(),
                                oo::PList()));  // another entry
-    OO_CHECK(stage->modelNamed("builtin.dat", std::nullopt, "demoships.plist",
+    EXPECT_TRUE(stage->modelNamed("builtin.dat", std::nullopt, "demoships.plist",
                                oo::PList(), oo::PList()));
-    OO_CHECK(stage->modelNamed("SHIP.DAT", "c", "shipdata.plist", oo::PList(),
+    EXPECT_TRUE(stage->modelNamed("SHIP.DAT", "c", "shipdata.plist", oo::PList(),
                                oo::PList()));
     const size_t caseWarnings =
         gLog.size();  // the scanner's case warning for SHIP.DAT
-    OO_CHECK(LogLinesContaining("case mismatch") == 1);
+    EXPECT_TRUE(LogLinesContaining("case mismatch") == 1);
 
     gLog.clear();
     stage->run();
-    OO_CHECK(caseWarnings == 1);
-    OO_CHECK(gLog == (std::vector<std::string>{
+    EXPECT_TRUE(caseWarnings == 1);
+    EXPECT_TRUE(gLog == (std::vector<std::string>{
                          "TODO: implement model verifier.",
                          "- Pretending to verify model ship.dat referenced in "
                          "entry \"a\" of shipdata.plist.",
@@ -188,10 +199,10 @@ OO_TEST(stagesNameModels) {
                          "entry \"c\" of shipdata.plist."}));
 
     // The models are forgotten after the run.
-    OO_CHECK(!stage->shouldRun());
+    EXPECT_TRUE(!stage->shouldRun());
     gLog.clear();
     stage->run();
-    OO_CHECK(gLog ==
+    EXPECT_TRUE(gLog ==
              std::vector<std::string>{"TODO: implement model verifier."});
   }
   std::filesystem::remove_all(kBase);
@@ -199,33 +210,31 @@ OO_TEST(stagesNameModels) {
 
 // The stage is global: the verifier registers the stage itself, and finds it by
 // name for the ship data stage.
-OO_TEST(facade) {
+TEST(OOModelVerifierStage, facade) {
   {
-    OOOXPVerifier* verifier = MakeVerifier({{"Models/ship.dat", "model"}});
-    OOModelVerifierStage::nameForReverseDependencyForVerifier(verifier);
-    OOModelVerifierStage* stage = static_cast<OOModelVerifierStage*>(
-        verifier->stageWithName(OOModelVerifierStage::kName));
-    OO_CHECK(stage != nullptr);
-    OO_CHECK(stage->description().starts_with("<OOModelVerifierStage 0x"));
+    oo::OXPVerifier* verifier = MakeVerifier({{"Models/ship.dat", "model"}});
+    oo::ModelVerifierStage::nameForReverseDependencyForVerifier(verifier);
+    oo::ModelVerifierStage* stage = static_cast<oo::ModelVerifierStage*>(
+        verifier->stageWithName(oo::ModelVerifierStage::kName));
+    EXPECT_TRUE(stage != nullptr);
+    EXPECT_TRUE(stage->description().starts_with("<OOModelVerifierStage 0x"));
 
-    OO_CHECK(stage->name() ==
-             std::optional<std::string>(OOModelVerifierStage::kName));
-    OO_CHECK(stage->dependents() ==
+    EXPECT_TRUE(stage->name() ==
+             std::optional<std::string>(oo::ModelVerifierStage::kName));
+    EXPECT_TRUE(stage->dependents() ==
              (std::vector<std::string>{"Checking for unused files",
                                        "Testing textures and images"}));
-    OO_CHECK(!stage->shouldRun());
-    OO_CHECK(stage->modelNamed("ship.dat", "a", "shipdata.plist", oo::PList(),
+    EXPECT_TRUE(!stage->shouldRun());
+    EXPECT_TRUE(stage->modelNamed("ship.dat", "a", "shipdata.plist", oo::PList(),
                                oo::PList()));
-    OO_CHECK(stage->shouldRun());
+    EXPECT_TRUE(stage->shouldRun());
     gLog.clear();
     stage->dependencyRegistrationComplete();
     stage->performRun();
-    OO_CHECK(
+    EXPECT_TRUE(
         gLog.size() == 2 &&
         LogLinesContaining("- Pretending to verify model ship.dat referenced "
                            "in entry \"a\" of shipdata.plist.") == 1);
   }
   std::filesystem::remove_all(kBase);
 }
-
-OO_TEST_MAIN()

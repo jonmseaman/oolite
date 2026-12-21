@@ -27,22 +27,9 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
-#include <cstdint>
-#include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
-#include <optional>
-#include <set>
-#include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
 #include "ShipEntity.h"
@@ -52,14 +39,18 @@ MA 02110-1301, USA.
         the save/restore context, which was a mutable dictionary keyed by group
         pointers, is this struct. Both selectors are unique.
 */
-struct OOShipSaveContext {
-  std::map<OOShipGroup*, unsigned>
+namespace oo {
+
+struct ShipSaveContext {
+  std::map<oo::ShipGroup*, unsigned>
       groupIDs;  // not retained, as the pointer-box keys were not
   unsigned nextGroupID = 0;
-  std::vector<std::shared_ptr<OOShipGroup>>
-      groups;  // keeps the groups alive while they have IDs
-  std::map<std::size_t, std::shared_ptr<OOShipGroup>> groupsByID;
+  // keeps the groups alive while they have IDs
+  std::vector<std::shared_ptr<oo::ShipGroup>> groups;
+  std::map<std::size_t, std::shared_ptr<oo::ShipGroup>> groupsByID;
 };
+
+}  // namespace oo
 
 /*	The ShipEntity (LoadRestore) members are declared in ShipEntity.h and
         defined in ShipEntityLoadRestore.cpp. This header stays for the files

@@ -25,12 +25,17 @@ MA 02110-1301, USA.
 
 #include "OOJSPlanet.h"
 
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
 #include "OOJSEntity.h"
 #include "OOJSQuaternion.h"
 #include "OOJSVector.h"
 #include "OOJavaScriptEngine.h"
-#include "OOPlanetEntity.h"
-#include "oofnd/objc/OOAssert.h"
+#include "PlanetEntity.h"
+#include "oofnd/objc/Assert.h"
 
 static JSClassID sPlanetClassID;
 
@@ -41,7 +46,7 @@ namespace {
 
 // A colour's components as its -normalizedArray gave them to JavaScript:
 // floats, null for no colour.
-oo::PList NormalizedColorComponents(OOColor* color) {
+oo::PList NormalizedColorComponents(oo::Color* color) {
   if (color == nullptr) return oo::PList();
   oo::PList::Array components;
   for (float component : color->normalizedArray())
@@ -53,8 +58,8 @@ oo::PList NormalizedColorComponents(OOColor* color) {
 
 static JSClassDef sPlanetClass = {
     .class_name = "Planet",
-    .finalizer =
-        OOJSCxxObjectWrapperFinalize,  // the slot holds an OOJSEntityHolder
+    // the slot holds an OOJSEntityHolder
+    .finalizer = OOJSCxxObjectWrapperFinalize,
 };
 
 namespace {
@@ -98,10 +103,9 @@ static const JSCFunctionListEntry sPlanetProperties[] = {
                      PlanetProperty::kRotationalVelocity),
     OOJS_PROPERTY_RW("texture", PlanetGetProperty, PlanetSetProperty,
                      PlanetProperty::kTexture),
-    OOJS_PROPERTY_RW(
-        "orientation", PlanetGetProperty, PlanetSetProperty,
-        PlanetProperty::kOrientation),  // Not documented since it's
-                                        // inherited from Entity
+    OOJS_PROPERTY_RW("orientation", PlanetGetProperty, PlanetSetProperty,
+                     // Not documented since it's inherited from Entity
+                     PlanetProperty::kOrientation),
     OOJS_PROPERTY_RW("terminatorThresholdVector", PlanetGetProperty,
                      PlanetSetProperty,
                      PlanetProperty::kTerminatorThresholdVector),
@@ -111,11 +115,11 @@ static const JSCFunctionListEntry sPlanetProperties[] = {
 // C++ entity, read by OOJSEntityGetEntityOfClass for the Planet class); null
 // for a stale entity.
 static bool JSPlanetGetPlanetEntity(JSContext* context, JSValueConst inObject,
-                                    OOPlanetEntity** outObject) {
+                                    oo::PlanetEntity** outObject) {
   Entity* entity = nullptr;
   if (!OOJSEntityGetEntityOfClass(context, inObject, sPlanetClassID, &entity))
     return false;
-  *outObject = dynamic_cast<OOPlanetEntity*>(entity);
+  *outObject = dynamic_cast<oo::PlanetEntity*>(entity);
   return true;
 }
 
@@ -138,20 +142,20 @@ JSClassID JSPlanetClassID() { return sPlanetClassID; }
 
 // The bodies of OOPlanetEntity (OOJavaScriptExtensions), called by the C++
 // planet's overrides.
-bool OOJSPlanetIsVisibleToScripts(OOPlanetEntity* planet) {
-  OOStellarBodyType type =
+bool OOJSPlanetIsVisibleToScripts(oo::PlanetEntity* planet) {
+  oo::StellarBodyType type =
       (planet != nullptr ? planet->planetType()
-                         : static_cast<OOStellarBodyType>(0));
-  return type == OOStellarBodyType::kNormalPlanet ||
-         type == OOStellarBodyType::kMoon;
+                         : static_cast<oo::StellarBodyType>(0));
+  return type == oo::StellarBodyType::kNormalPlanet ||
+         type == oo::StellarBodyType::kMoon;
 }
 
-std::optional<std::string> OOJSPlanetJSClassName(OOPlanetEntity* planet) {
+std::optional<std::string> OOJSPlanetJSClassName(oo::PlanetEntity* planet) {
   switch ((planet != nullptr ? planet->planetType()
-                             : static_cast<OOStellarBodyType>(0))) {
-    case OOStellarBodyType::kNormalPlanet:
+                             : static_cast<oo::StellarBodyType>(0))) {
+    case oo::StellarBodyType::kNormalPlanet:
       return std::string("Planet");
-    case OOStellarBodyType::kMoon:
+    case oo::StellarBodyType::kMoon:
       return std::string("Moon");
     default:
       return std::string("Unknown");
@@ -161,7 +165,7 @@ std::optional<std::string> OOJSPlanetJSClassName(OOPlanetEntity* planet) {
 static JSValue PlanetGetProperty(OOJS_GETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOPlanetEntity* planet = nullptr;
+  oo::PlanetEntity* planet = nullptr;
   if (!JSPlanetGetPlanetEntity(context, thisObj, &planet))
     return OOJSNativeFailure(context);
 
@@ -171,7 +175,7 @@ static JSValue PlanetGetProperty(OOJS_GETTER_ARGS) {
       return OOJSValueFromPList(
           context, NormalizedColorComponents(
                        (planet != nullptr ? planet->airColor()
-                                          : static_cast<OOColor*>(nullptr))));
+                                          : static_cast<oo::Color*>(nullptr))));
 
     case kAirColorMixRatio:
       return JS_NewNumber(
@@ -185,7 +189,7 @@ static JSValue PlanetGetProperty(OOJS_GETTER_ARGS) {
       return OOJSValueFromPList(
           context, NormalizedColorComponents(
                        (planet != nullptr ? planet->illuminationColor()
-                                          : static_cast<OOColor*>(nullptr))));
+                                          : static_cast<oo::Color*>(nullptr))));
 
     case kIsMainPlanet:
       return OOJSValueFromBOOL(
@@ -243,12 +247,12 @@ static JSValue PlanetGetProperty(OOJS_GETTER_ARGS) {
 static JSValue PlanetSetProperty(OOJS_SETTER_ARGS) {
   OOJS_NATIVE_ENTER(context)
 
-  OOPlanetEntity* planet = nullptr;
+  oo::PlanetEntity* planet = nullptr;
   std::optional<std::string> sValue;
   Quaternion qValue;
   Vector vValue;
   double dValue;
-  std::shared_ptr<OOColor> colorForScript;
+  std::shared_ptr<oo::Color> colorForScript;
 
   if (!JSPlanetGetPlanetEntity(context, thisObj, &planet))
     return OOJSNativeFailure(context);
@@ -257,7 +261,7 @@ static JSValue PlanetSetProperty(OOJS_SETTER_ARGS) {
     using enum PlanetProperty;
     case kAirColor:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         if (planet != nullptr) planet->setAirColor(colorForScript.get());
         return JS_UNDEFINED;
@@ -266,21 +270,23 @@ static JSValue PlanetSetProperty(OOJS_SETTER_ARGS) {
 
     case kAirColorMixRatio:
       if (JS_ToFloat64(context, &dValue, value) == 0) {
-        if (planet != nullptr) planet->setAirColorMixRatio(dValue);
+        if (planet != nullptr)
+          planet->setAirColorMixRatio(static_cast<float>(dValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kAirDensity:
       if (JS_ToFloat64(context, &dValue, value) == 0) {
-        if (planet != nullptr) planet->setAirDensity(dValue);
+        if (planet != nullptr)
+          planet->setAirDensity(static_cast<float>(dValue));
         return JS_UNDEFINED;
       }
       break;
 
     case kIlluminationColor:
       colorForScript =
-          OOColor::colorWithDescription(OOJSPListFromJSValue(context, value));
+          oo::Color::colorWithDescription(OOJSPListFromJSValue(context, value));
       if (colorForScript != nullptr || JS_IsNull(value)) {
         if (planet != nullptr)
           planet->setIlluminationColor(colorForScript.get());
@@ -299,8 +305,8 @@ static JSValue PlanetSetProperty(OOJS_SETTER_ARGS) {
 
       OOJSPauseTimeLimiter();
 
-      if (planet != nullptr)  // false only for null
-      {
+      if (planet != nullptr) {
+        // false only for null
         if (!sValue.has_value()) {
           OOJSReportWarning(context, "Expected texture string. Value not set.");
         } else {
@@ -323,11 +329,13 @@ static JSValue PlanetSetProperty(OOJS_SETTER_ARGS) {
     }
 
     case kOrientation:
-      if (JSValueToQuaternion(context, value, &qValue)) {
+      if (const std::optional<Quaternion> converted =
+              JSValueToQuaternion(context, value)) {
+        qValue = *converted;
         quaternion_normalize(&qValue);
         // The C++ member, qualified: the final overrider (OOPlanetEntity has no
         // subclass), so the binding test stands in for it; nothing for none.
-        if (planet != nullptr) planet->OOPlanetEntity::setOrientation(qValue);
+        if (planet != nullptr) planet->oo::PlanetEntity::setOrientation(qValue);
         return JS_UNDEFINED;
       }
       break;
@@ -340,7 +348,9 @@ static JSValue PlanetSetProperty(OOJS_SETTER_ARGS) {
       break;
 
     case kTerminatorThresholdVector:
-      if (JSValueToVector(context, value, &vValue)) {
+      if (const std::optional<Vector> converted =
+              JSValueToVector(context, value)) {
+        vValue = *converted;
         if (planet != nullptr) planet->setTerminatorThresholdVector(vValue);
         return JS_UNDEFINED;
       }

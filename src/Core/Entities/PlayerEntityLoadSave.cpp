@@ -25,29 +25,37 @@
 #include "PlayerEntityLoadSave.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <format>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
+#include "Color.h"
 #include "GameController.h"
 #include "GlyphString.h"
-#include "OOColor.h"
+#include "JoystickManager.h"
 #include "OOJavaScriptEngine.h"
-#include "OOJoystickManager.h"
-#include "OOPListGameTypes.h"
-#include "OOPListParsing.h"
-#include "OOShipRegistry.h"
-#include "OOStringExpander.h"
-#include "OOStringParsing.h"
-#include "OOXMLExtensions.h"
+#include "PListGameTypes.h"
+#include "PListParsing.h"
 #include "ResourceManager.h"
 #include "ShipEntityAI.h"
+#include "ShipRegistry.h"
 #include "StationEntity.h"
+#include "StringExpander.h"
+#include "StringParsing.h"
+#include "XMLExtensions.h"
+#include "oofnd/Exception.hpp"
 #include "oofnd/FileSystem.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOException.h"
 
 // Name of modifier key used to issue commands. See also
 // IsCommandModifierKeyDown().
-#define COMMAND_MODIFIER_KEY "Ctrl"
+constexpr std::string_view kCommandModifierKey = "Ctrl";
 
 namespace {
 
@@ -146,9 +154,9 @@ void PlayerEntity::autosavePlayer() {
   if (!oo::str::hasSuffix(saveName, autosaveSuffix)) {
     saveName += autosaveSuffix;
   }
-  const std::string savePath = oo::str::appendingPathComponent(
-      dir, saveName +
-               ".oolite-save");  // a plain append, not the path-extension rule
+  // a plain append, not the path-extension rule
+  const std::string savePath =
+      oo::str::appendingPathComponent(dir, saveName + ".oolite-save");
 
   setLastsaveName(saveName);
 
@@ -181,9 +189,9 @@ void PlayerEntity::quicksavePlayer() {
     OO_LOG("quickSave.failed.noName", "{}",
            "ERROR no file name returned by [[gameView gameController] "
            "playerFileToLoad]");
-    OORaiseException("OoliteGameNotSavedException",
-                     "ERROR no file name returned by [[gameView "
-                     "gameController] playerFileToLoad]");
+    oo::RaiseException("OoliteGameNotSavedException",
+                       "ERROR no file name returned by [[gameView "
+                       "gameController] playerFileToLoad]");
   }
 
   doScriptEvent(OOJSID("playerWillSaveGame"), {oo::PList("QUICK_SAVE")});
@@ -201,14 +209,14 @@ void PlayerEntity::setGuiToScenarioScreen(int page) {
   // GUI stuff
   {
     ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
-    OOGUIRow start_row = GUI_ROW_SCENARIOS_START;
-    OOGUIRow row = start_row;
-    bool guiChanged = (gui_screen != OOGUIScreenID::kNewGame);
+    oo::GUIRow start_row = GUI_ROW_SCENARIOS_START;
+    oo::GUIRow row = start_row;
+    bool guiChanged = (gui_screen != oo::GUIScreenID::kNewGame);
 
     gui->clearAndKeepBackground(!guiChanged);
     gui->setTitle(OO_DESC("oolite-newgame-title"));
 
-    OOGUITabSettings tab_stops;
+    oo::GUITabSettings tab_stops;
     tab_stops[0] = 0;
     tab_stops[1] = -480;
     gui->setTabStops(tab_stops);
@@ -217,12 +225,12 @@ void PlayerEntity::setGuiToScenarioScreen(int page) {
     std::size_t i, count = scenarios.count();
 
     gui->setArray({OO_DESC("oolite-scenario-exit"), " <----- "}, start_row - 2);
-    gui->setColor(OOColor::redColor().get(), start_row - 2);
+    gui->setColor(oo::Color::redColor().get(), start_row - 2);
     gui->setKey("exit", start_row - 2);
 
     if (page > 0) {
       gui->setArray({OO_DESC("gui-back"), " <-- "}, start_row - 1);
-      gui->setColor(OOColor::greenColor().get(), start_row - 1);
+      gui->setColor(oo::Color::greenColor().get(), start_row - 1);
       gui->setKey(std::format("__page:{}", page - 1), start_row - 1);
     }
 
@@ -234,8 +242,9 @@ void PlayerEntity::setGuiToScenarioScreen(int page) {
       const std::optional<std::string> scenarioTitle =
           scenario != nullptr ? OptionalStringValue(scenario->find("name"))
                               : std::nullopt;
+      // @" %@ "
       const std::string scenarioName =
-          " " + scenarioTitle.value_or("(null)") + " ";  // @" %@ "
+          " " + scenarioTitle.value_or("(null)") + " ";
       gui->setText(OOExpand(scenarioName).value_or(std::string()), row);
       gui->setKey(std::format("Scenario:{}", i), row);
       ++row;
@@ -243,14 +252,16 @@ void PlayerEntity::setGuiToScenarioScreen(int page) {
 
     if (static_cast<std::size_t>(page + 1) * n_rows < count) {
       gui->setArray({OO_DESC("gui-more"), " --> "}, row);
-      gui->setColor(OOColor::greenColor().get(), row);
+      gui->setColor(oo::Color::greenColor().get(), row);
       gui->setKey(std::format("__page:{}", page + 1), row);
       ++row;
     }
 
-    gui_screen = OOGUIScreenID::kNewGame;
+    gui_screen = oo::GUIScreenID::kNewGame;
 
-    gui->setSelectableRange(NSMakeRange(start_row - 2, 3 + row - start_row));
+    gui->setSelectableRange(
+        NSMakeRange(static_cast<std::size_t>(start_row - 2),
+                    static_cast<std::size_t>(3 + row - start_row)));
     gui->setSelectedRow(start_row);
     showScenarioDetails();
 
@@ -264,7 +275,9 @@ void PlayerEntity::setGuiToScenarioScreen(int page) {
 }
 
 void PlayerEntity::addScenarioModel(const std::string& shipKey) {
-  showShipModelWithKey(shipKey, oo::PList(), 0, 1.2, 0.8, 6.4, "scenario");
+  showShipModelWithKey(shipKey, oo::PList(), 0, static_cast<GLfloat>(1.2),
+                       static_cast<GLfloat>(0.8), static_cast<GLfloat>(6.4),
+                       "scenario");
 }
 
 void PlayerEntity::showScenarioDetails() {
@@ -276,10 +289,10 @@ void PlayerEntity::showScenarioDetails() {
     int item = SecondFieldIntValue(key);
     const oo::PList scenarios =
         (UNIVERSE != nullptr ? UNIVERSE->scenarios() : oo::PList());
-    const oo::PList* scenario = scenarios.at(item);
+    const oo::PList* scenario = scenarios.at(static_cast<std::size_t>(item));
     setShowDemoShips(false);
     for (std::size_t i = GUI_ROW_SCENARIOS_DETAIL; i <= 27; i++) {
-      gui->setText("", i);
+      gui->setText("", static_cast<oo::GUIRow>(i));
     }
     if (scenario) {
       const std::optional<std::string> scenarioDescription =
@@ -288,7 +301,7 @@ void PlayerEntity::showScenarioDetails() {
           scenarioDescription.has_value() ? OOExpand(*scenarioDescription)
                                           : std::nullopt;
       gui->addLongText(expandedDescription, GUI_ROW_SCENARIOS_DETAIL,
-                       OOGUIAlignment::kLeft);
+                       oo::GUIAlignment::kLeft);
       const std::optional<std::string> shipKey =
           OptionalStringValue(scenario->find("model"));
       if (shipKey) {
@@ -316,7 +329,7 @@ bool PlayerEntity::startScenario() {
 
   const oo::PList scenarios =
       (UNIVERSE != nullptr ? UNIVERSE->scenarios() : oo::PList());
-  const oo::PList* scenario = scenarios.at(selection);
+  const oo::PList* scenario = scenarios.at(static_cast<std::size_t>(selection));
   const std::optional<std::string> file =
       scenario != nullptr ? OptionalStringValue(scenario->find("file"))
                           : std::nullopt;
@@ -350,25 +363,24 @@ std::optional<std::string> PlayerEntity::commanderSelector() {
            : std::optional<std::string>())
           .value_or("");
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   int idx;
   if (handleGUIUpDownArrowKeys()) {
-    int guiSelectedRow = gui->getSelectedRow();
+    int guiSelectedRow = static_cast<int>(gui->getSelectedRow());
     idx = (guiSelectedRow - STARTROW) + (currentPage * NUMROWS);
     if (guiSelectedRow != MOREROW && guiSelectedRow != BACKROW &&
         guiSelectedRow != EXITROW) {
       showCommanderShip(idx);
     } else {
       if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
-      gui->setText("", CDRDESCROW, OOGUIAlignment::kLeft);
-      gui->setText("", CDRDESCROW + 1, OOGUIAlignment::kLeft);
-      gui->setText("", CDRDESCROW + 2, OOGUIAlignment::kLeft);
+      gui->setText("", CDRDESCROW, oo::GUIAlignment::kLeft);
+      gui->setText("", CDRDESCROW + 1, oo::GUIAlignment::kLeft);
+      gui->setText("", CDRDESCROW + 2, oo::GUIAlignment::kLeft);
     }
-
   } else {
-    idx = (gui->getSelectedRow() - STARTROW) +
-          static_cast<OOGUIRow>(currentPage * NUMROWS);
+    idx = static_cast<int>((gui->getSelectedRow() - STARTROW) +
+                           static_cast<oo::GUIRow>(currentPage * NUMROWS));
   }
 
   // handle page <-- and page --> keys
@@ -398,7 +410,7 @@ std::optional<std::string> PlayerEntity::commanderSelector() {
       joyButtonState[BUTTON_GUISELECT]) {
     switch (gui->getSelectedRow()) {
       case EXITROW:
-        if (status() == OOEntityStatus::kStartGame) {
+        if (status() == oo::EntityStatus::kStartGame) {
           setGuiToIntroFirstGo(true);
           return std::nullopt;
         }
@@ -416,10 +428,10 @@ std::optional<std::string> PlayerEntity::commanderSelector() {
       default: {
         if (idx < 0 || static_cast<std::size_t>(idx) >= cdrDetailArray.size())
           break;  // (-objectAtIndex: raised)
-        const oo::PList cdr = cdrDetailArray[idx];
-        if (cdr.get<bool>("isSavedGame"))
+        const oo::PList cdr = cdrDetailArray[static_cast<std::size_t>(idx)];
+        if (cdr.get<bool>("isSavedGame")) {
           return OptionalStringValue(cdr.find("saved_game_path"));
-        else {
+        } else {
           if (IsCommandModifierKeyDown(gameView) ||
               (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick)
                                    : false)) {
@@ -437,8 +449,8 @@ std::optional<std::string> PlayerEntity::commanderSelector() {
     }
   }
 
-  if ((gameView != nullptr ? gameView->isDown(27) : false))  // escape key
-  {
+  if ((gameView != nullptr ? gameView->isDown(27) : false)) {
+    // escape key
     setGuiToStatusScreen();
   }
   return std::nullopt;
@@ -454,18 +466,20 @@ void PlayerEntity::saveCommanderInputHandler() {
            : std::optional<std::string>())
           .value_or("");
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   if (handleGUIUpDownArrowKeys()) {
-    int guiSelectedRow = gui->getSelectedRow();
+    int guiSelectedRow = static_cast<int>(gui->getSelectedRow());
     int idx = (guiSelectedRow - STARTROW) + (currentPage * NUMROWS);
     if (guiSelectedRow != MOREROW && guiSelectedRow != BACKROW) {
       showCommanderShip(idx);
+      // don't show things that aren't saved games
       if (idx >= 0 && static_cast<std::size_t>(idx) < cdrDetailArray.size() &&
-          cdrDetailArray[idx].get<bool>(
-              "isSavedGame"))  // don't show things that aren't saved games
+          cdrDetailArray[static_cast<std::size_t>(idx)].get<bool>(
+              "isSavedGame"))
         commanderNameString =
-            CommanderSaveName(cdrDetailArray[idx]).value_or("");
+            CommanderSaveName(cdrDetailArray[static_cast<std::size_t>(idx)])
+                .value_or("");
       else
         commanderNameString =
             (gameView != nullptr ? gameView->getTypedString()
@@ -473,9 +487,9 @@ void PlayerEntity::saveCommanderInputHandler() {
                 .value_or("");
     } else {
       if (UNIVERSE != nullptr) UNIVERSE->removeDemoShips();
-      gui->setText("", CDRDESCROW, OOGUIAlignment::kLeft);
-      gui->setText("", CDRDESCROW + 1, OOGUIAlignment::kLeft);
-      gui->setText("", CDRDESCROW + 2, OOGUIAlignment::kLeft);
+      gui->setText("", CDRDESCROW, oo::GUIAlignment::kLeft);
+      gui->setText("", CDRDESCROW + 1, oo::GUIAlignment::kLeft);
+      gui->setText("", CDRDESCROW + 2, oo::GUIAlignment::kLeft);
     }
   } else {
     commanderNameString = (gameView != nullptr ? gameView->getTypedString()
@@ -488,7 +502,7 @@ void PlayerEntity::saveCommanderInputHandler() {
   gui->setText(oo::str::formatRuntime(OO_DESC("savescreen-commander-name-@"),
                                       {commanderNameString}),
                INPUTROW);
-  gui->setColor(OOColor::cyanColor().get(), INPUTROW);
+  gui->setColor(oo::Color::cyanColor().get(), INPUTROW);
 
   // handle page <-- and page --> keys, and on-screen buttons
   if (((((gameView != nullptr ? gameView->isDown(gvMouseDoubleClick) : false) ||
@@ -521,16 +535,15 @@ void PlayerEntity::saveCommanderInputHandler() {
       !commanderNameString.empty()) {
     if (IsCommandModifierKeyDown(gameView) ||
         (gameView != nullptr ? gameView->isDown(gvMouseDoubleClick) : false)) {
-      int guiSelectedRow = gui->getSelectedRow();
+      int guiSelectedRow = static_cast<int>(gui->getSelectedRow());
       int idx = (guiSelectedRow - STARTROW) + (currentPage * NUMROWS);
       const oo::PList cdr =
           (idx >= 0 && static_cast<std::size_t>(idx) < cdrDetailArray.size())
-              ? cdrDetailArray[idx]
+              ? cdrDetailArray[static_cast<std::size_t>(idx)]
               : oo::PList();  // (-objectAtIndex: raised)
 
-      if (!cdr.isNull() &&
-          !cdr.get<bool>("isSavedGame"))  // don't open saved games
-      {
+      if (!cdr.isNull() && !cdr.get<bool>("isSavedGame")) {
+        // don't open saved games
         // change directory to the selected path
         const std::string newDir = cdr.get<std::string>("saved_game_path");
         if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
@@ -554,8 +567,8 @@ void PlayerEntity::saveCommanderInputHandler() {
     }
   }
 
-  if ((gameView != nullptr ? gameView->isDown(27) : false))  // escape key
-  {
+  if ((gameView != nullptr ? gameView->isDown(27) : false)) {
+    // escape key
     // get out of here
     pollControls = true;
     if (UNIVERSE != nullptr && UNIVERSE->getGameView() != nullptr)
@@ -570,7 +583,7 @@ void PlayerEntity::overwriteCommanderInputHandler() {
   ::GuiDisplayGen* gui = (UNIVERSE != nullptr ? UNIVERSE->getGui() : nullptr);
 
   const bool* joyButtonState =
-      OOJoystickManager::sharedStickHandler()->getAllButtonStates();
+      oo::JoystickManager::sharedStickHandler()->getAllButtonStates();
 
   handleGUIUpDownArrowKeys();
 
@@ -628,21 +641,19 @@ bool PlayerEntity::loadPlayerFromFile(const std::string& fileToOpen,
   oo::PList fileDic;
   std::optional<std::string> fail_reason;
 
-  if (fileToOpen
-          .empty())  // (was a nil test: every caller passes a non-nil path)
-  {
+  if (fileToOpen.empty()) {
+    // (was a nil test: every caller passes a non-nil path)
     fail_reason = OO_DESC("loadfailed-no-file-specified");
     loadedOK = false;
   }
 
   if (loadedOK) {
     OO_LOG("load.progress", "{}", "Reading file");
-    fileDic = OOPropertyListFromFile(fileToOpen);
+    fileDic = oo::PropertyListFromFile(fileToOpen);
     if (!fileDic.isDict())
-      fileDic =
-          oo::PList();  // a dictionary or nothing, as OODictionaryFromFile
-                        // answered (its plist.wrongType line, which named the
-                        // Foundation class, is not kept)
+      // a dictionary or nothing, as OODictionaryFromFile answered (its
+      // plist.wrongType line, which named the Foundation class, is not kept)
+      fileDic = oo::PList();
     if (!fileDic.isDict()) {
       fail_reason = OO_DESC("loadfailed-could-not-load-file");
       loadedOK = false;
@@ -682,7 +693,7 @@ bool PlayerEntity::loadPlayerFromFile(const std::string& fileToOpen,
     oo::PList shipDict;
 
     if (shipKey)
-      shipDict = OOShipRegistry::sharedRegistry()->shipInfoForKey(*shipKey);
+      shipDict = oo::ShipRegistry::sharedRegistry()->shipInfoForKey(*shipKey);
 
     if (shipDict.isNull()) {
       loadedOK = false;
@@ -753,8 +764,8 @@ bool PlayerEntity::loadPlayerFromFile(const std::string& fileToOpen,
   if (UNIVERSE != nullptr) UNIVERSE->setSystemTo(system_id);
   if (UNIVERSE != nullptr) UNIVERSE->removeAllEntitiesExceptPlayer();
   if (UNIVERSE != nullptr)
-    UNIVERSE->setGalaxyTo(
-        galaxy_number, true);  // set overridden planet names on long range map
+    // set overridden planet names on long range map
+    UNIVERSE->setGalaxyTo(galaxy_number, true);
   if (UNIVERSE != nullptr) UNIVERSE->setUpSpace();
   if (UNIVERSE != nullptr) UNIVERSE->setAutoSaveNow(false);
 
@@ -816,7 +827,7 @@ bool PlayerEntity::loadPlayerFromFile(const std::string& fileToOpen,
   // appropriate station at those coordinates, if found, switch
   // docked station to that one.
   const oo::PList* dockedPosNode = fileDic.find("docked_station_position");
-  HPVector dockedPos = OOHPVectorFromPList(dockedPosNode, kZeroHPVector);
+  HPVector dockedPos = oo::HPVectorFromPList(dockedPosNode, kZeroHPVector);
   const std::string dockedRole =
       OptionalStringValue(fileDic.find("docked_station_role")).value_or("");
   ::StationEntity* saveStation =
@@ -847,16 +858,15 @@ bool PlayerEntity::loadPlayerFromFile(const std::string& fileToOpen,
       UNIVERSE->getGameView()->suppressKeysUntilKeyUp();
   }
   if (asNew) {
-    gui_screen = OOGUIScreenID::kNewGame;
+    gui_screen = oo::GUIScreenID::kNewGame;
   } else {
-    gui_screen =
-        OOGUIScreenID::kLoad;  // force evaluation of new gui screen on startup
+    // force evaluation of new gui screen on startup
+    gui_screen = oo::GUIScreenID::kLoad;
   }
   setGuiToStatusScreen();
   if (loadedOK)
-    doWorldEventUntilMissionScreen(OOJSID(
-        "missionScreenOpportunity"));  // trigger missionScreenOpportunity
-                                       // immediately after loading
+    // trigger missionScreenOpportunity immediately after loading
+    doWorldEventUntilMissionScreen(OOJSID("missionScreenOpportunity"));
   OO_LOG("load.progress", "{}", "Loading complete");
   return loadedOK;
 }
@@ -876,10 +886,13 @@ void PlayerEntity::writePlayerToPath(const std::string& path) {
   // The save dictionary as a property list, converted once (its float values
   // stay single reals, written %0.7g as before).
   const oo::PList dict = commanderDataDictionary();
-  if (dict.isNull())
+  if (dict.isNull()) {
     errDesc = "could not construct commander data dictionary.";
-  else {
-    didSave = OOWriteXMLPListToFile(dict, path, &errDesc);
+  } else {
+    const std::expected<void, std::string> written =
+        oo::WriteXMLPListToFile(dict, path);
+    didSave = written.has_value();
+    if (!didSave) errDesc = written.error();
   }
   if (didSave) {
     if (UNIVERSE != nullptr)
@@ -890,15 +903,15 @@ void PlayerEntity::writePlayerToPath(const std::string& path) {
     if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
       UNIVERSE->gameController()->setPlayerFileToLoad(*save_path);
     if (UNIVERSE != nullptr && UNIVERSE->gameController() != nullptr)
-      UNIVERSE->gameController()->setPlayerFileDirectory(
-          save_path);  // engaged: path, just set
+      // engaged: path, just set
+      UNIVERSE->gameController()->setPlayerFileDirectory(save_path);
     // no duplicated autosave immediately after a save.
     if (UNIVERSE != nullptr) UNIVERSE->setAutoSaveNow(false);
   } else {
     OO_LOG("save.failed", "***** SAVE ERROR: {}", errDesc);
-    OORaiseException("OoliteException",
-                     "Attempt to save game to file '%s' failed: %s",
-                     path.c_str(), errDesc.c_str());
+    oo::RaiseException("OoliteException",
+                       "Attempt to save game to file '%s' failed: %s",
+                       path.c_str(), errDesc.c_str());
   }
   if (UNIVERSE != nullptr && UNIVERSE->getGameView() != nullptr)
     UNIVERSE->getGameView()->suppressKeysUntilKeyUp();
@@ -929,7 +942,7 @@ void PlayerEntity::setGuiToLoadCommanderScreen() {
            : std::optional<std::string>())
           .value_or("");
 
-  gui_screen = OOGUIScreenID::kLoad;
+  gui_screen = oo::GUIScreenID::kLoad;
 
   gui->clear();
   gui->setTitle(OO_DESC("loadscreen-title"));
@@ -958,7 +971,7 @@ void PlayerEntity::setGuiToSaveCommanderScreen(const std::string& cdrName) {
           .value_or("");
 
   pollControls = false;
-  gui_screen = OOGUIScreenID::kSave;
+  gui_screen = oo::GUIScreenID::kSave;
 
   gui->clear();
   gui->setTitle(OO_DESC("savescreen-title"));
@@ -967,7 +980,7 @@ void PlayerEntity::setGuiToSaveCommanderScreen(const std::string& cdrName) {
   lsCommanders(gui, dir, currentPage, std::nullopt);
 
   gui->setText(OO_DESC("savescreen-commander-name"), INPUTROW);
-  gui->setColor(OOColor::cyanColor().get(), INPUTROW);
+  gui->setColor(oo::Color::cyanColor().get(), INPUTROW);
   gui->setShowTextCursor(true);
   gui->setCurrentRow(INPUTROW);
 
@@ -989,7 +1002,7 @@ void PlayerEntity::setGuiToOverwriteScreen(const std::string& cdrName) {
   // Don't poll controls
   pollControls = false;
 
-  gui_screen = OOGUIScreenID::kSaveOverwrite;
+  gui_screen = oo::GUIScreenID::kSaveOverwrite;
 
   gui->clear();
   gui->setTitle(
@@ -999,14 +1012,14 @@ void PlayerEntity::setGuiToOverwriteScreen(const std::string& cdrName) {
       oo::str::formatRuntime(
           OO_DESC("overwritescreen-commander-@-already-exists-overwrite-query"),
           {cdrName}),
-      SAVE_OVERWRITE_WARN_ROW, OOGUIAlignment::kCenter);
+      SAVE_OVERWRITE_WARN_ROW, oo::GUIAlignment::kCenter);
 
   gui->setText(OO_DESC("overwritescreen-yes"), SAVE_OVERWRITE_YES_ROW,
-               OOGUIAlignment::kCenter);
+               oo::GUIAlignment::kCenter);
   gui->setKey(std::string(GUI_KEY_OK), SAVE_OVERWRITE_YES_ROW);
 
   gui->setText(OO_DESC("overwritescreen-no"), SAVE_OVERWRITE_NO_ROW,
-               OOGUIAlignment::kCenter);
+               oo::GUIAlignment::kCenter);
   gui->setKey(std::string(GUI_KEY_OK), SAVE_OVERWRITE_NO_ROW);
 
   gui->setSelectableRange(NSMakeRange(SAVE_OVERWRITE_YES_ROW, 2));
@@ -1020,10 +1033,9 @@ void PlayerEntity::setGuiToOverwriteScreen(const std::string& cdrName) {
   setShowDemoShips(false);
   if (gameView != nullptr) gameView->setStringInput(StringInput::kNo);
   if (UNIVERSE != nullptr)
-    UNIVERSE->enterGUIViewModeWithMouseInteraction(
-        false);  // FIXME: should be YES, but was NO before introducing new
-                 // mouse mode stuff. If set to YES, choices can be selected but
-                 // not activated.
+    // FIXME: should be YES, but was NO before introducing new mouse mode stuff.
+    // If set to YES, choices can be selected but not activated.
+    UNIVERSE->enterGUIViewModeWithMouseInteraction(false);
 }
 
 void PlayerEntity::lsCommanders(
@@ -1065,12 +1077,12 @@ void PlayerEntity::lsCommanders(
     if (type != oo::fs::FileType::kNone) {
       if (type != oo::fs::FileType::kDirectory &&
           oo::str::lowercase(oo::str::pathExtension(path)) == "oolite-save") {
-        oo::PList cdr = OOPropertyListFromFile(path);
+        oo::PList cdr = oo::PropertyListFromFile(path);
         if (!cdr.isDict())
-          cdr =
-              oo::PList();  // a dictionary or nothing, as OODictionaryFromFile
-                            // answered (its plist.wrongType line, which named
-                            // the Foundation class, is not kept)
+          // a dictionary or nothing, as OODictionaryFromFile answered (its
+          // plist.wrongType line, which named the Foundation class, is not
+          // kept)
+          cdr = oo::PList();
         if (oo::PList::Dict* cdr1 = cdr.getIf<oo::PList::Dict>()) {
           // okay use the same dictionary but add a 'saved_game_path' attribute
           (*cdr1)["isSavedGame"] = oo::PList("YES");
@@ -1090,7 +1102,7 @@ void PlayerEntity::lsCommanders(
   if (cdrDetailArray.empty()) {
     // Empty directory; tell the user and exit immediately.
     gui->setText(OO_DESC("loadsavescreen-no-commanders-found"), STARTROW,
-                 OOGUIAlignment::kCenter);
+                 oo::GUIAlignment::kCenter);
     return;
   }
 
@@ -1121,10 +1133,10 @@ void PlayerEntity::lsCommanders(
 
   // We now know for certain what page we're on -
   // set the first index of the first commander on this page.
-  unsigned firstIndex = page * NUMROWS;
+  unsigned firstIndex = static_cast<unsigned int>(page * NUMROWS);
 
   // Set up the GUI.
-  OOGUITabSettings tabStop;
+  oo::GUITabSettings tabStop;
   tabStop[0] = 0;
   tabStop[1] = 160;
   tabStop[2] = 270;
@@ -1132,46 +1144,49 @@ void PlayerEntity::lsCommanders(
 
   // clear text lines here
   for (i = EXITROW; i < ENDROW + 1; i++) {
-    gui->setText("", i, OOGUIAlignment::kLeft);
-    gui->setColor(OOColor::yellowColor().get(), i);
+    gui->setText("", i, oo::GUIAlignment::kLeft);
+    gui->setColor(oo::Color::yellowColor().get(), i);
     gui->setKey(std::string(GUI_KEY_SKIP), i);
   }
 
-  gui->setColor(OOColor::greenColor().get(), LABELROW);
+  gui->setColor(oo::Color::greenColor().get(), LABELROW);
   gui->setArray({OO_DESC("loadsavescreen-commander-name"),
                  OO_DESC("loadsavescreen-rating")},
                 LABELROW);
 
   if (page) {
-    gui->setColor(OOColor::greenColor().get(), STARTROW - 1);
+    gui->setColor(oo::Color::greenColor().get(), STARTROW - 1);
     gui->setArray({OO_DESC("gui-back"), " <-- "}, STARTROW - 1);
     gui->setKey(std::string(GUI_KEY_OK), STARTROW - 1);
     rangeStart = STARTROW - 1;
   }
 
-  if (status() == OOEntityStatus::kStartGame) {
+  if (status() == oo::EntityStatus::kStartGame) {
     gui->setArray({OO_DESC("oolite-loadsave-exit"), " <----- "}, EXITROW);
-    gui->setColor(OOColor::redColor().get(), EXITROW);
+    gui->setColor(oo::Color::redColor().get(), EXITROW);
     gui->setKey(std::string(GUI_KEY_OK), EXITROW);
     rangeStart = EXITROW;
   }
 
   if (firstIndex + NUMROWS >= cdrDetailArray.size()) {
-    lastIndex = cdrDetailArray.size();
-    gui->setSelectableRange(NSMakeRange(rangeStart, rangeStart + NUMROWS + 2));
+    lastIndex = static_cast<unsigned int>(cdrDetailArray.size());
+    gui->setSelectableRange(
+        NSMakeRange(static_cast<std::size_t>(rangeStart),
+                    static_cast<std::size_t>(rangeStart + NUMROWS + 2)));
   } else {
-    lastIndex = (page * NUMROWS) + NUMROWS;
-    gui->setColor(OOColor::greenColor().get(), ENDROW);
+    lastIndex = static_cast<unsigned int>((page * NUMROWS) + NUMROWS);
+    gui->setColor(oo::Color::greenColor().get(), ENDROW);
     gui->setArray({OO_DESC("gui-more"), " --> "}, ENDROW);
     gui->setKey(std::string(GUI_KEY_OK), ENDROW);
-    gui->setSelectableRange(NSMakeRange(rangeStart, MOREROW));
+    gui->setSelectableRange(
+        NSMakeRange(static_cast<std::size_t>(rangeStart), MOREROW));
   }
 
   const std::optional<std::string> lastsaveName = this->lastsaveName();
   for (i = firstIndex; i < lastIndex; i++) {
     const oo::PList& cdr = cdrDetailArray[i];
     if (cdr.get<bool>("isSavedGame")) {
-      const std::string ratingDesc = OODisplayRatingStringFromKillCount(
+      const std::string ratingDesc = oo::DisplayRatingStringFromKillCount(
                                          cdr.get<unsigned int>("ship_kills"))
                                          .value_or("(null)");
       const std::optional<std::string> saveName = CommanderSaveName(cdr);
@@ -1192,7 +1207,7 @@ void PlayerEntity::lsCommanders(
                          " ",
                      ""},
                     row);
-      gui->setColor(OOColor::orangeColor().get(), row);
+      gui->setColor(oo::Color::orangeColor().get(), row);
       gui->setKey(std::string(GUI_KEY_OK), row);
       row++;
     }
@@ -1203,7 +1218,7 @@ void PlayerEntity::lsCommanders(
                          " ",
                      ""},
                     row);
-      gui->setColor(OOColor::orangeColor().get(), row);
+      gui->setColor(oo::Color::orangeColor().get(), row);
       gui->setKey(std::string(GUI_KEY_OK), row);
       row++;
     }
@@ -1234,19 +1249,19 @@ void PlayerEntity::showCommanderShip(int cdrArrayIndex) {
   if (cdrArrayIndex < 0 ||
       static_cast<std::size_t>(cdrArrayIndex) >= cdrDetailArray.size())
     return;  // (-objectAtIndex: raised)
-  const oo::PList cdr = cdrDetailArray[cdrArrayIndex];
+  const oo::PList cdr = cdrDetailArray[static_cast<std::size_t>(cdrArrayIndex)];
 
-  gui->setText("", CDRDESCROW, OOGUIAlignment::kLeft);
-  gui->setText("", CDRDESCROW + 1, OOGUIAlignment::kLeft);
-  gui->setText("", CDRDESCROW + 2, OOGUIAlignment::kLeft);
+  gui->setText("", CDRDESCROW, oo::GUIAlignment::kLeft);
+  gui->setText("", CDRDESCROW + 1, oo::GUIAlignment::kLeft);
+  gui->setText("", CDRDESCROW + 2, oo::GUIAlignment::kLeft);
 
   if (cdr.get<bool>("isFolder")) {
     const std::string folderDesc = oo::str::formatRuntime(
         OO_DESC("loadsavescreen-hold-@-and-press-return-to-open-folder-@"),
-        {COMMAND_MODIFIER_KEY,
+        {kCommandModifierKey,
          oo::str::lastPathComponent(cdr.get<std::string>("saved_game_path"))});
-    gui->setColor(OOColor::orangeColor().get(), CDRDESCROW);
-    gui->addLongText(folderDesc, CDRDESCROW, OOGUIAlignment::kLeft);
+    gui->setColor(oo::Color::orangeColor().get(), CDRDESCROW);
+    gui->addLongText(folderDesc, CDRDESCROW, oo::GUIAlignment::kLeft);
     return;
   }
 
@@ -1254,10 +1269,10 @@ void PlayerEntity::showCommanderShip(int cdrArrayIndex) {
     const std::string folderDesc = oo::str::formatRuntime(
         OO_DESC(
             "loadsavescreen-hold-@-and-press-return-to-open-parent-folder-@"),
-        {COMMAND_MODIFIER_KEY,
+        {kCommandModifierKey,
          oo::str::lastPathComponent(cdr.get<std::string>("saved_game_path"))});
-    gui->setColor(OOColor::orangeColor().get(), CDRDESCROW);
-    gui->addLongText(folderDesc, CDRDESCROW, OOGUIAlignment::kLeft);
+    gui->setColor(oo::Color::orangeColor().get(), CDRDESCROW);
+    gui->addLongText(folderDesc, CDRDESCROW, oo::GUIAlignment::kLeft);
     return;
   }
   gui->setColor(gui->colorFromSetting(std::nullopt, nullptr).get(), CDRDESCROW);
@@ -1276,7 +1291,7 @@ void PlayerEntity::showCommanderShip(int cdrArrayIndex) {
   uint16_t personality = PersonalityForCommanderDict(cdr);
 
   if (shipDesc)
-    shipDict = OOShipRegistry::sharedRegistry()->shipInfoForKey(*shipDesc);
+    shipDict = oo::ShipRegistry::sharedRegistry()->shipInfoForKey(*shipDesc);
   if (!shipDict.isNull()) {
     oo::PList dict = shipDict;
     const oo::PList* subEntStatus = cdr.find("subentities_status");
@@ -1292,8 +1307,8 @@ void PlayerEntity::showCommanderShip(int cdrArrayIndex) {
     shipName = OptionalStringValue(cdr.find("ship_name")).value_or("unknown");
     if ((UNIVERSE != nullptr ? UNIVERSE->getUseAddOns()
                              : std::optional<std::string>()) !=
-        std::string(SCENARIO_OXP_DEFINITION_ALL))  // nil was not equal either
-    {
+        std::string(SCENARIO_OXP_DEFINITION_ALL)) {
+      // nil was not equal either
       *shipName += " - OXPs disabled or not installed";
     } else {
       *shipName += " - OXP not installed";
@@ -1302,12 +1317,12 @@ void PlayerEntity::showCommanderShip(int cdrArrayIndex) {
 
   // Make a short description of the commander
   const std::string legalDesc =
-      OODisplayStringFromLegalStatus(cdr.get<int>("legal_status"))
+      oo::DisplayStringFromLegalStatus(cdr.get<int>("legal_status"))
           .value_or("(null)");
 
   rating = KillCountToRatingAndKillString(cdr.get<unsigned int>("ship_kills"));
   const oo::PList* creditsNode = cdr.find("credits");
-  OOCreditsQuantity money = OODeciCreditsFromPList(creditsNode);
+  oo::CreditsQuantity money = oo::DeciCreditsFromPList(creditsNode);
 
   // Nikos - Add some more information in the load game screen (current
   // location, galaxy number and timestamp).
@@ -1323,8 +1338,8 @@ void PlayerEntity::showCommanderShip(int cdrArrayIndex) {
   const std::string locationName =
       OptionalStringValue(cdr.find("current_system_name")).value_or("");
 
-  galNumber =
-      cdr.get<int>("galaxy_number") + 1;  // Galaxy numbering starts at 0.
+  // Galaxy numbering starts at 0.
+  galNumber = cdr.get<int>("galaxy_number") + 1;
 
   // %c of a government / economy value 0..23 gives that one UTF-16 unit, U+0000
   // included (pinned against gnustep-base's -stringWithFormat:);
@@ -1352,12 +1367,12 @@ void PlayerEntity::showCommanderShip(int cdrArrayIndex) {
       OO_DESC("loadsavescreen-commander-@-rated-@-has-@-legal-status-@-ship-@-"
               "location-@-g-@-eco-@-gov-@-tl-@-timestamp-@"),
       {TextArg(OptionalStringValue(cdr.find("player_name"))), rating,
-       OOCredits(money), legalDesc, TextArg(shipName), locationName, galNumber,
-       locationEco, locationGov, locationTL, timeStamp});
+       oo::Credits(money), legalDesc, TextArg(shipName), locationName,
+       galNumber, locationEco, locationGov, locationTL, timeStamp});
 
   //-------------------------------------------------------------------------------------------------------------------------
 
-  gui->addLongText(cdrDesc, CDRDESCROW, OOGUIAlignment::kLeft);
+  gui->addLongText(cdrDesc, CDRDESCROW, oo::GUIAlignment::kLeft);
 }
 
 int PlayerEntity::findIndexOfCommander(const std::string& cdrName) {
@@ -1365,10 +1380,9 @@ int PlayerEntity::findIndexOfCommander(const std::string& cdrName) {
   for (i = 0; i < cdrDetailArray.size(); i++) {
     const std::optional<std::string> currentName =
         CommanderSaveName(cdrDetailArray[i]);
-    if (currentName &&
-        cdrName == *currentName)  // -compare: == OOComparisonResult::kSame
-    {
-      return i;
+    if (currentName && cdrName == *currentName) {
+      // -compare: == OOComparisonResult::kSame
+      return static_cast<int>(i);
     }
   }
 
@@ -1379,8 +1393,8 @@ int PlayerEntity::findIndexOfCommander(const std::string& cdrName) {
 namespace {
 
 uint16_t PersonalityForCommanderDict(const oo::PList& dict) {
-  uint16_t personality = dict.get<unsigned short>("entity_personality",
-                                                  ENTITY_PERSONALITY_INVALID);
+  uint16_t personality =
+      dict.get<std::uint16_t>("entity_personality", ENTITY_PERSONALITY_INVALID);
 
   if (personality == ENTITY_PERSONALITY_INVALID) {
     // For pre-1.74 saved games, generate a default personality based on some
@@ -1389,8 +1403,9 @@ uint16_t PersonalityForCommanderDict(const oo::PList& dict) {
         OptionalStringValue(dict.find("ship_desc"));
     const std::optional<std::string> playerName =
         OptionalStringValue(dict.find("player_name"));
-    personality = (shipDesc ? oo::str::ooHash(*shipDesc) : 0) *
-                  (playerName ? oo::str::ooHash(*playerName) : 0);
+    personality =
+        static_cast<uint16_t>((shipDesc ? oo::str::ooHash(*shipDesc) : 0) *
+                              (playerName ? oo::str::ooHash(*playerName) : 0));
   }
 
   return personality & ENTITY_PERSONALITY_MAX;
@@ -1398,7 +1413,9 @@ uint16_t PersonalityForCommanderDict(const oo::PList& dict) {
 
 }  // namespace
 
-OOCreditsQuantity OODeciCreditsFromDouble(double doubleDeciCredits) {
+namespace oo {
+
+oo::CreditsQuantity DeciCreditsFromDouble(double doubleDeciCredits) {
   /*	Clamp value to 0..kOOMaxCredits.
           The important bit here is that kOOMaxCredits can't be represented
           exactly as a double, and casting it rounds it up; casting this value
@@ -1416,7 +1433,7 @@ OOCreditsQuantity OODeciCreditsFromDouble(double doubleDeciCredits) {
     double threshold = nextafter(kOOMaxCredits, -1);
 
     if (doubleDeciCredits <= threshold) {
-      return doubleDeciCredits;
+      return static_cast<oo::CreditsQuantity>(doubleDeciCredits);
     } else {
       return kOOMaxCredits;
     }
@@ -1425,17 +1442,18 @@ OOCreditsQuantity OODeciCreditsFromDouble(double doubleDeciCredits) {
   }
 }
 
-OOCreditsQuantity OODeciCreditsFromPList(const oo::PList* value) {
-  if (value != nullptr &&
-      value->isReal())  // a real (was a float/double NSNumber, objCType f or d)
-  {
+oo::CreditsQuantity DeciCreditsFromPList(const oo::PList* value) {
+  if (value != nullptr && value->isReal()) {
+    // a real (was a float/double NSNumber, objCType f or d)
     double d = value->doubleValue();
     if (value->isSinglePrecision())
-      d = static_cast<double>(
-          static_cast<float>(d));  // +numberWithFloat: -doubleValue
-    return OODeciCreditsFromDouble(d);
+      // +numberWithFloat: -doubleValue
+      d = static_cast<double>(static_cast<float>(d));
+    return DeciCreditsFromDouble(d);
   } else {
-    return oo::plist_get::unsignedLongLongFrom(
-        value, 0);  // the reader OOUnsignedLongLongFromObject forwards to
+    // the reader OOUnsignedLongLongFromObject forwards to
+    return oo::plist_get::unsignedLongLongFrom(value, 0);
   }
 }
+
+}  // namespace oo

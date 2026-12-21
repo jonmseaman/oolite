@@ -77,6 +77,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "oofnd/Data.hpp"
@@ -126,9 +127,9 @@ enum class FileType {
   kNone,  // does not exist (or cannot be examined)
   kRegular,
   kDirectory,
-  kSymbolicLink,  // only from RecursiveDirectoryEnumerator::entryType
-                  // (symlink_status)
-  kOther,         // a device, socket, fifo...
+  // only from RecursiveDirectoryEnumerator::entryType (symlink_status)
+  kSymbolicLink,
+  kOther,  // a device, socket, fifo...
 };
 
 inline FileType fileType(const Path& path) noexcept {
@@ -151,6 +152,7 @@ inline FileType fileType(const Path& path) noexcept {
 inline bool fileExists(const Path& path) noexcept {
   return fileType(path) != FileType::kNone;
 }
+
 inline bool isDirectory(const Path& path) noexcept {
   return fileType(path) == FileType::kDirectory;
 }
@@ -226,6 +228,7 @@ class RecursiveDirectoryEnumerator {
   }
 
   FileType entryType() const noexcept { return type_; }
+
   const Path& entryPath() const noexcept { return entryPath_; }
 
  private:
@@ -378,8 +381,8 @@ inline Result<Data> readFile(const Path& path) {
 
 enum class WriteMode {
   kDirect,  // truncate and write in place (writeToFile:atomically:NO)
-  kAtomic,  // write a sibling temporary, then rename it over the file
-            // (atomically:YES)
+  // write a sibling temporary, then rename it over the file (atomically:YES)
+  kAtomic,
 };
 
 inline Result<void> writeFile(const Path& path, const Data& data,
@@ -440,11 +443,15 @@ inline bool synchronizeFile(std::FILE* file) noexcept {
    that cannot be read (with the same log lines). Defined in Core
         (OODataFromOXZFile.cpp); uses MiniZip for .oxz segments.
 */
-std::optional<oo::Data> OODataFromOXZFile(const std::string& path);
+namespace oo {
+
+std::optional<oo::Data> DataFromOXZFile(const std::string& path);
 
 /*	True when the path names an existing non-directory file, including a
    path that crosses a .oxz zip component. Same answers as the
    file manager's -oo_oxzFileExistsAtPath:. Defined in Core
    (OODataFromOXZFile.cpp).
 */
-bool OOOxzFileExistsAtPath(const std::string& path);
+bool OxzFileExistsAtPath(const std::string& path);
+
+}  // namespace oo

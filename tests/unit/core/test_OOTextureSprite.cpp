@@ -20,14 +20,16 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
+
 #include "EntityManualRefs.h"  // the tests' manual references
 
-#include "OOOpenGLExtensionManager.h"
-#include "OORegExpMatcher.h"
-#include "OOTexture.h"
-#include "OOTextureSprite.h"
+#include "OpenGLExtensionManager.h"
+#include "RegExpMatcher.h"
+#include "Texture.h"
+#include "TextureSprite.h"
 #include "oo_gl_test_context.hpp"
-#include "oo_test.hpp"
 #include "oofnd/AutoreleaseScope.hpp"
 #include "oofnd/PList.hpp"
 #include "oofnd/String.hpp"
@@ -47,27 +49,32 @@ oo::PList ResourceManager::dictionaryFromFilesNamed(
 }
 
 // OORegExpMatcher stub: answers no match.
-std::shared_ptr<OORegExpMatcher> OORegExpMatcher::regExpMatcher() {
-  return oo::makeShared<OORegExpMatcher>();
+std::shared_ptr<oo::RegExpMatcher> oo::RegExpMatcher::regExpMatcher() {
+  return oo::makeShared<oo::RegExpMatcher>();
 }
-bool OORegExpMatcher::string(const std::string&, const std::string&) {
+bool oo::RegExpMatcher::string(const std::string&, const std::string&) {
   return false;
 }
-OORegExpMatcher::~OORegExpMatcher() {}
+namespace oo {
 
-OOShaderSetting OOShaderSettingFromString(const std::string& string) {
-  return string == "SHADERS_FULL" ? OOShaderSetting::kFull : OOShaderSetting::kNotSupported;
+RegExpMatcher::~RegExpMatcher() {}
+
+ShaderSetting ShaderSettingFromString(const std::string& string) {
+  return string == "SHADERS_FULL" ? ShaderSetting::kFull : ShaderSetting::kNotSupported;
 }
 
 // OOLogging.mm's (it would bring the resource manager into the link); only the
 // state dump uses them.
-void OOLogIndent(void) {}
-void OOLogOutdent(void) {}
+void LogIndent(void) {}
+void LogOutdent(void) {}
+
+}  // namespace oo
+
 
 // The sprite's texture: its original dimensions, and how often it was applied.
 // The stand-in is C++: TestTexture, and the root's own members (a texture
 // needs them).
-class TestTexture final : public OOTexture {
+class TestTexture final : public oo::Texture {
  public:
   NSSize originalDimensions() override { return _dimensions; }
   void apply() override { _applied++; }
@@ -76,36 +83,41 @@ class TestTexture final : public OOTexture {
   unsigned _applied = 0;
 };
 
-OOTexture::OOTexture() {}
-OOTexture::~OOTexture() {}
-void OOTexture::apply() {}
-void OOTexture::ensureFinishedLoading() {}
-bool OOTexture::isFinishedLoading() { return true; }
-std::optional<std::string> OOTexture::cacheKey() { return std::nullopt; }
-NSSize OOTexture::dimensions() { return NSSize{}; }
-NSSize OOTexture::originalDimensions() { return dimensions(); }
-bool OOTexture::isMipMapped() { return false; }
-OOPixMap OOTexture::copyPixMapRepresentation() { return OOPixMap{}; }
-bool OOTexture::isRectangleTexture() { return false; }
-bool OOTexture::isCubeMap() { return false; }
-NSSize OOTexture::texCoordsScale() { return NSSize{1.0, 1.0}; }
-GLint OOTexture::glTextureName() { return 0; }
+oo::Texture::Texture() {}
+namespace oo {
+
+Texture::~Texture() {}
+
+}  // namespace oo
+
+void oo::Texture::apply() {}
+void oo::Texture::ensureFinishedLoading() {}
+bool oo::Texture::isFinishedLoading() { return true; }
+std::optional<std::string> oo::Texture::cacheKey() { return std::nullopt; }
+NSSize oo::Texture::dimensions() { return NSSize{}; }
+NSSize oo::Texture::originalDimensions() { return dimensions(); }
+bool oo::Texture::isMipMapped() { return false; }
+oo::PixMap oo::Texture::copyPixMapRepresentation() { return oo::PixMap{}; }
+bool oo::Texture::isRectangleTexture() { return false; }
+bool oo::Texture::isCubeMap() { return false; }
+NSSize oo::Texture::texCoordsScale() { return NSSize{1.0, 1.0}; }
+GLint oo::Texture::glTextureName() { return 0; }
 #ifndef NDEBUG
-std::optional<std::string> OOTexture::name() { return std::nullopt; }
+std::optional<std::string> oo::Texture::name() { return std::nullopt; }
 #endif
-std::optional<std::string> OOTexture::descriptionComponents() const {
+std::optional<std::string> oo::Texture::descriptionComponents() const {
   return std::nullopt;
 }
-std::optional<std::string> OOTexture::shortDescriptionComponents() const {
+std::optional<std::string> oo::Texture::shortDescriptionComponents() const {
   return std::nullopt;
 }
-std::string OOTexture::description() const {
+std::string oo::Texture::description() const {
   return oo::str::format("<OOTexture %s>",
                          oo::str::pointerDescription(this).c_str());
 }
-std::string OOTexture::shortDescription() const { return description(); }
-std::string OOTexture::className() const { return "OOTexture"; }
-void OOTexture::forceRebind() {}
+std::string oo::Texture::shortDescription() const { return description(); }
+std::string oo::Texture::className() const { return "OOTexture"; }
+void oo::Texture::forceRebind() {}
 
 // --- Helpers
 // ------------------------------------------------------------------------------------
@@ -230,7 +242,7 @@ bool IsQuad(const std::vector<Vertex>& vertices, double x, double y, double z,
 bool GLReady() {
   if (!OOTestGLContext()) return false;
   (void)
-      OOOpenGLExtensionManager::sharedManager();  // loads glActiveTextureARB &
+      oo::OpenGLExtensionManager::sharedManager();  // loads glActiveTextureARB &
                                                   // co. for the state manager
   return true;
 }
@@ -240,124 +252,122 @@ bool GLReady() {
 // --- Tests
 // --------------------------------------------------------------------------------------
 
-OO_TEST(noTextureNoSprite) {
+TEST(OOTextureSprite, noTextureNoSprite) {
   {
     oo::AutoreleaseScope pool;
-    OO_CHECK(OOTextureSprite::initWithTexture(nullptr).get() == nullptr);
-    OO_CHECK(OOTextureSprite::initWithTexture(nullptr, NSMakeSize(4, 4)).get() ==
+    EXPECT_TRUE(oo::TextureSprite::initWithTexture(nullptr).get() == nullptr);
+    EXPECT_TRUE(oo::TextureSprite::initWithTexture(nullptr, NSMakeSize(4, 4)).get() ==
              nullptr);
   }
 }
 
-OO_TEST(sizeIsTheTexturesOrGiven) {
+TEST(OOTextureSprite, sizeIsTheTexturesOrGiven) {
   {
     oo::AutoreleaseScope pool;
-    std::shared_ptr<OOTextureSprite> sprite =
-        OOTextureSprite::initWithTexture(Texture(64, 32));
-    OO_CHECK(sprite != nullptr);
-    OO_CHECK(sprite->getSize().width == 64 && sprite->getSize().height == 32);
+    std::shared_ptr<oo::TextureSprite> sprite =
+        oo::TextureSprite::initWithTexture(Texture(64, 32));
+    EXPECT_TRUE(sprite != nullptr);
+    EXPECT_TRUE(sprite->getSize().width == 64 && sprite->getSize().height == 32);
 
     sprite =
-        OOTextureSprite::initWithTexture(Texture(64, 32), NSMakeSize(10, 20));
-    OO_CHECK(sprite->getSize().width == 10 && sprite->getSize().height == 20);
+        oo::TextureSprite::initWithTexture(Texture(64, 32), NSMakeSize(10, 20));
+    EXPECT_TRUE(sprite->getSize().width == 10 && sprite->getSize().height == 20);
   }
 }
 
-OO_TEST(spriteKeepsItsTexture) {
-  std::shared_ptr<OOTextureSprite> sprite;
+TEST(OOTextureSprite, spriteKeepsItsTexture) {
+  std::shared_ptr<oo::TextureSprite> sprite;
   TestTexture* texture = nullptr;
   {
     oo::AutoreleaseScope pool;
     texture = Texture(8, 8);
-    sprite = OOTextureSprite::initWithTexture(texture);
+    sprite = oo::TextureSprite::initWithTexture(texture);
     oo::test::Retain(texture);
   }
-  OO_CHECK(texture->weak_from_this().use_count() == 2);  // the test's and the sprite's
+  EXPECT_TRUE(texture->weak_from_this().use_count() == 2);  // the test's and the sprite's
   sprite = nullptr;
-  OO_CHECK(texture->weak_from_this().use_count() == 1);
+  EXPECT_TRUE(texture->weak_from_this().use_count() == 1);
   oo::test::Release(texture);
 }
 
-OO_TEST(blitDrawsTheTexturedQuad) {
-  OO_CHECK(GLReady());
+TEST(OOTextureSprite, blitDrawsTheTexturedQuad) {
+  EXPECT_TRUE(GLReady());
   {
     oo::AutoreleaseScope pool;
     TestTexture* texture = Texture(64, 32);
-    std::shared_ptr<OOTextureSprite> sprite =
-        OOTextureSprite::initWithTexture(texture, NSMakeSize(100, 50));
+    std::shared_ptr<oo::TextureSprite> sprite =
+        oo::TextureSprite::initWithTexture(texture, NSMakeSize(100, 50));
 
     std::vector<Vertex> quad =
         Feedback([&] { sprite->blitToX(10, -20, 30, 0.25f); });
-    OO_CHECK(IsQuad(quad, 10, -20, 30, 100, 50, 0.25));
-    OO_CHECK(texture->_applied == 1);
-    OO_CHECK(!glIsEnabled(GL_TEXTURE_2D));
-    OO_CHECK(glIsEnabled(GL_BLEND));  // the overlay state
-    OO_CHECK(glGetError() == GL_NO_ERROR);
+    EXPECT_TRUE(IsQuad(quad, 10, -20, 30, 100, 50, 0.25));
+    EXPECT_TRUE(texture->_applied == 1);
+    EXPECT_TRUE(!glIsEnabled(GL_TEXTURE_2D));
+    EXPECT_TRUE(glIsEnabled(GL_BLEND));  // the overlay state
+    EXPECT_TRUE(glGetError() == GL_NO_ERROR);
 
     // The alpha is clamped to [0, 1].
-    OO_CHECK(IsQuad(Feedback([&] { sprite->blitToX(0, 0, 0, 1.5f); }), 0, 0, 0,
+    EXPECT_TRUE(IsQuad(Feedback([&] { sprite->blitToX(0, 0, 0, 1.5f); }), 0, 0, 0,
                     100, 50, 1.0));
-    OO_CHECK(IsQuad(Feedback([&] { sprite->blitToX(0, 0, 0, -1.0f); }), 0, 0, 0,
+    EXPECT_TRUE(IsQuad(Feedback([&] { sprite->blitToX(0, 0, 0, -1.0f); }), 0, 0, 0,
                     100, 50, 0.0));
-    OO_CHECK(texture->_applied == 3);
+    EXPECT_TRUE(texture->_applied == 3);
   }
 }
 
-OO_TEST(centredBlits) {
-  OO_CHECK(GLReady());
+TEST(OOTextureSprite, centredBlits) {
+  EXPECT_TRUE(GLReady());
   {
     oo::AutoreleaseScope pool;
     TestTexture* texture = Texture(64, 32);
-    std::shared_ptr<OOTextureSprite> sprite =
-        OOTextureSprite::initWithTexture(texture, NSMakeSize(1.5, 0.75));
+    std::shared_ptr<oo::TextureSprite> sprite =
+        oo::TextureSprite::initWithTexture(texture, NSMakeSize(1.5, 0.75));
 
-    OO_CHECK(
+    EXPECT_TRUE(
         IsQuad(Feedback([&] { sprite->blitCentredToX(100, 200, -5, 0.5f); }),
                100 - 0.75, 200 - 0.375, -5, 1.5, 0.75, 0.5));
 
     // The background blit scales the size and z by 512 (so that it is behind
     // the ships), and puts the size back afterwards.
-    OO_CHECK(IsQuad(
+    EXPECT_TRUE(IsQuad(
         Feedback([&] { sprite->blitBackgroundCentredToX(1, -2, 3, 1.0f); }),
         1 - 384, -2 - 192, 3 * 512, 768, 384, 1.0));
-    OO_CHECK(sprite->getSize().width == 1.5 &&
+    EXPECT_TRUE(sprite->getSize().width == 1.5 &&
              sprite->getSize().height == 0.75);
-    OO_CHECK(texture->_applied == 2);
-    OO_CHECK(glGetError() == GL_NO_ERROR);
+    EXPECT_TRUE(texture->_applied == 2);
+    EXPECT_TRUE(glGetError() == GL_NO_ERROR);
   }
 }
 
 // --- The C++ class (after the conversion)
 // ---------------------------------------------------------
 
-OO_TEST(cxxSprite) {
-  OO_CHECK(GLReady());
+TEST(OOTextureSprite, cxxSprite) {
+  EXPECT_TRUE(GLReady());
   {
     oo::AutoreleaseScope pool;
-    OO_CHECK(OOTextureSprite::initWithTexture(nullptr).get() == nullptr);
-    OO_CHECK(OOTextureSprite::initWithTexture(nullptr, NSMakeSize(4, 4)).get() ==
+    EXPECT_TRUE(oo::TextureSprite::initWithTexture(nullptr).get() == nullptr);
+    EXPECT_TRUE(oo::TextureSprite::initWithTexture(nullptr, NSMakeSize(4, 4)).get() ==
              nullptr);
 
     TestTexture* texture = Texture(64, 32);
-    std::shared_ptr<OOTextureSprite> sprite = OOTextureSprite::initWithTexture(texture);
-    OO_CHECK(sprite.get() != nullptr && sprite->getSize().width == 64 &&
+    std::shared_ptr<oo::TextureSprite> sprite = oo::TextureSprite::initWithTexture(texture);
+    EXPECT_TRUE(sprite.get() != nullptr && sprite->getSize().width == 64 &&
              sprite->getSize().height == 32);
 
-    sprite = OOTextureSprite::initWithTexture(texture, NSMakeSize(100, 50));
-    OO_CHECK(IsQuad(Feedback([&] { sprite->blitToX(10, -20, 30, 0.25f); }), 10,
+    sprite = oo::TextureSprite::initWithTexture(texture, NSMakeSize(100, 50));
+    EXPECT_TRUE(IsQuad(Feedback([&] { sprite->blitToX(10, -20, 30, 0.25f); }), 10,
                     -20, 30, 100, 50, 0.25));
-    OO_CHECK(IsQuad(Feedback([&] { sprite->blitCentredToX(0, 0, 0, 1.0f); }),
+    EXPECT_TRUE(IsQuad(Feedback([&] { sprite->blitCentredToX(0, 0, 0, 1.0f); }),
                     -50, -25, 0, 100, 50, 1.0));
-    OO_CHECK(sprite->getSize().width == 100 && sprite->getSize().height == 50);
+    EXPECT_TRUE(sprite->getSize().width == 100 && sprite->getSize().height == 50);
 
-    sprite = OOTextureSprite::initWithTexture(texture, NSMakeSize(1.5, 0.75));
-    OO_CHECK(IsQuad(
+    sprite = oo::TextureSprite::initWithTexture(texture, NSMakeSize(1.5, 0.75));
+    EXPECT_TRUE(IsQuad(
         Feedback([&] { sprite->blitBackgroundCentredToX(1, -2, 3, 1.0f); }),
         1 - 384, -2 - 192, 3 * 512, 768, 384, 1.0));
-    OO_CHECK(sprite->getSize().width == 1.5 &&
+    EXPECT_TRUE(sprite->getSize().width == 1.5 &&
              sprite->getSize().height == 0.75);
-    OO_CHECK(texture->_applied == 3);
+    EXPECT_TRUE(texture->_applied == 3);
   }
 }
-
-OO_TEST_MAIN()

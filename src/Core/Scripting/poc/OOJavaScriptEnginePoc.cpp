@@ -25,8 +25,11 @@ MA 02110-1301, USA.
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdlib>
 #include <format>
+#include <memory>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 
@@ -138,7 +141,7 @@ std::size_t OOJavaScriptEngine::shutDown() {
            "***** JavaScript runtime shut down with {} objects still alive; "
            "something is holding a JSValue it does not own, or has not freed "
            "one it does.",
-           static_cast<long long>(usage.obj_count));
+           static_cast<std::int64_t>(usage.obj_count));
     JS_DumpMemoryUsage(stdout, &usage, _runtime);
     _runtime = NULL;
     return static_cast<std::size_t>(usage.obj_count);
@@ -259,7 +262,7 @@ static JSValue GlobalLog(OOJS_NATIVE_ARGS) {
   std::string message;
   std::string messageClass;
 
-  if (EXPECT_NOT(argc < 1)) {
+  if (argc < 1) [[unlikely]] {
     OOJS_RETURN_VOID;
   }
   if (argc < 2) {
@@ -305,7 +308,7 @@ static double MonotonicTime(void) {
       .count();
 }
 
-void OOJSStartTimeLimiterWithTimeLimit(OOTimeDelta limit) {
+void OOJSStartTimeLimiterWithTimeLimit(oo::TimeDelta limit) {
   if (sLimiterStartDepth++ == 0) {
     if (limit <= 0.0) limit = OOJS_TIME_LIMIT;
     sLimiterTimeLimit = limit;
@@ -340,7 +343,8 @@ void OOJSResumeTimeLimiter(void) {
 */
 static int InterruptHandler(OOJSInterruptHandlerArg* /*arg*/,
                             void* /*opaque*/) {
-  if (EXPECT(sLimiterStartDepth == 0 || sLimiterPauseDepth > 0)) return 0;
+  if (sLimiterStartDepth == 0 || sLimiterPauseDepth > 0) [[likely]]
+    return 0;
 
   double elapsed = MonotonicTime() - sLimiterStart;
   if (elapsed <= sLimiterTimeLimit) return 0;
@@ -622,8 +626,8 @@ bool OOJSArgumentListGetNumberNoError(JSContext* context, int argc,
                      outNumber != NULL);
 
   // Get value, if possible.
-  if (EXPECT_NOT(argc < 1 || JS_ToFloat64(context, &value, argv[0]) < 0 ||
-                 std::isnan(value))) {
+  if (argc < 1 || JS_ToFloat64(context, &value, argv[0]) < 0 ||
+      std::isnan(value)) [[unlikely]] {
     // ToNumber can throw (e.g. for a Symbol); this variant must not leave an
     // exception pending.
     if (JS_HasException(context))
@@ -645,8 +649,8 @@ bool OOJSArgumentListGetNumberNoError(JSContext* context, int argc,
 std::optional<std::string> OOStringFromJSValueEvenIfNull(JSContext* context,
                                                          JSValueConst value) {
   size_t length;
-  const char* chars = JS_ToCStringLen(
-      context, &length, value);  // Calls the value's toString method if needed.
+  // Calls the value's toString method if needed.
+  const char* chars = JS_ToCStringLen(context, &length, value);
   if (chars == NULL) {
     JS_FreeValue(context, JS_GetException(context));
     return std::nullopt;
@@ -659,7 +663,7 @@ std::optional<std::string> OOStringFromJSValueEvenIfNull(JSContext* context,
 
 std::optional<std::string> OOStringFromJSValue(JSContext* context,
                                                JSValueConst value) {
-  if (EXPECT(!JS_IsNull(value) && !JS_IsUndefined(value))) {
+  if (!JS_IsNull(value) && !JS_IsUndefined(value)) [[likely]] {
     return OOStringFromJSValueEvenIfNull(context, value);
   }
   return std::nullopt;
@@ -691,9 +695,9 @@ static JSValue JSArrayValueFromPList(JSContext* context,
   for (const oo::PList& element : array) {
     if (element.isNull()) continue;
     // JS_SetPropertyUint32() takes ownership of the value.
-    if (EXPECT_NOT(JS_SetPropertyUint32(context, result, i,
-                                        OOJSValueFromPList(context, element)) <
-                   0)) {
+    if (JS_SetPropertyUint32(context, result, i,
+                             OOJSValueFromPList(context, element)) < 0)
+        [[unlikely]] {
       JS_FreeValue(context, JS_GetException(context));
       JS_FreeValue(context, result);
       return JS_UNDEFINED;
@@ -719,8 +723,8 @@ static JSValue JSObjectValueFromPList(JSContext* context,
     JSValue elementValue = OOJSValueFromPList(context, element);
     if (JS_IsUndefined(elementValue)) continue;
     // JS_SetProperty() takes ownership of the value.
-    if (EXPECT_NOT(JS_SetProperty(context, result, OOJSIDFromString(key),
-                                  elementValue) < 0)) {
+    if (JS_SetProperty(context, result, OOJSIDFromString(key), elementValue) <
+        0) [[unlikely]] {
       JS_FreeValue(context, JS_GetException(context));
       JS_FreeValue(context, result);
       return JS_UNDEFINED;
@@ -741,14 +745,14 @@ JSValue OOJSValueFromPList(JSContext* context, const oo::PList& plist) {
     case oo::PList::Type::kInteger: {
       const oo::PList::Integer& integer = *plist.getIf<oo::PList::Integer>();
       if (integer.isUnsigned) {
-        const unsigned long long u = integer.unsignedValue();
-        if (u <= static_cast<unsigned long long>(INT32_MAX))
+        const std::uint64_t u = integer.unsignedValue();
+        if (u <= static_cast<std::uint64_t>(INT32_MAX))
           return JS_NewInt32(context, static_cast<int32_t>(u));
         return JS_NewNumber(context, static_cast<double>(u));
       }
-      const long long v = integer.value;
-      if (static_cast<long long>(INT32_MIN) <= v &&
-          v <= static_cast<long long>(INT32_MAX))
+      const std::int64_t v = integer.value;
+      if (static_cast<std::int64_t>(INT32_MIN) <= v &&
+          v <= static_cast<std::int64_t>(INT32_MAX))
         return JS_NewInt32(context, static_cast<int32_t>(v));
       return JS_NewNumber(context, static_cast<double>(v));
     }
@@ -829,14 +833,14 @@ static std::string DescribeValue(JSContext* context, JSValueConst value,
         }
         if (effectiveCount != count) {
           arrayDesc += std::format(", ... <{} items total>]",
-                                   static_cast<long long>(count));
+                                   static_cast<std::int64_t>(count));
         } else {
           arrayDesc += "]";
         }
 
         result = arrayDesc;
       } else {
-        result = std::format("[<{} items>]", static_cast<long long>(count));
+        result = std::format("[<{} items>]", static_cast<std::int64_t>(count));
       }
     } else {
       result = "[...]";

@@ -45,25 +45,13 @@ MA 02110-1301, USA.
 
 #pragma once
 
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
 #include <vector>
 
-#include "OOFoundation.h"
+#include "Foundation.h"
 #include "OOJSPrivateObject.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
@@ -106,8 +94,8 @@ class OOScript : public oo::PListForeign, public ::OOJSPrivateObject {
   virtual bool requiresTickle();
   virtual void runWithTarget(Entity* target);  // the C++ entity
 
-  std::optional<std::string> displayName();  // "name version" if version is
-                                             // defined, otherwise just "name".
+  // "name version" if version is defined, otherwise just "name".
+  std::optional<std::string> displayName();
 
   /*	OOScript (JavaScriptEvents), which every script answered: call a method.
      For simplicity, calling methods on non-JS scripts works but does nothing
@@ -137,16 +125,14 @@ void OOScriptAutorelease(std::shared_ptr<OOScript> script);
 /*	A script carried through plist data as a PList::Object node, as
    oo::PListObject() and oo::ObjectIn() carry it.
 */
-inline oo::PList OOScriptObjectNode(
-    OOScript* script)  // null script -> null PList
-{
+inline oo::PList OOScriptObjectNode(OOScript* script) {
+  // null script -> null PList
   if (script == nullptr) return oo::PList();
   return oo::PList(oo::PList::Object(oo::share(script)));
 }
 
-inline OOScript* OOScriptInObjectNode(
-    const oo::PList& plist)  // null for any other node
-{
+inline OOScript* OOScriptInObjectNode(const oo::PList& plist) {
+  // null for any other node
   const oo::PList::Object* node = plist.getIf<oo::PList::Object>();
   return (node != nullptr) ? dynamic_cast<OOScript*>(node->get()) : nullptr;
 }

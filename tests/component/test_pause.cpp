@@ -8,17 +8,18 @@
 
 #include <chrono>
 
+#include <gtest/gtest.h>
+
 #include "GameController.h"
-#include "OOMaths.h"
+#include "Maths.h"
 #include "PlayerEntity.h"
 #include "oo_component.hpp"
-#include "oo_test.hpp"
 #include "oofnd/Defaults.hpp"
 
 using namespace std::chrono_literals;
 using oo::component::Game;
 
-OO_TEST(a_paused_game_stands_still_and_moves_again_when_resumed) {
+TEST(pause, a_paused_game_stands_still_and_moves_again_when_resumed) {
   Game game = Game::scenario(20260910);
   // Windows' EcoQoS would put a paused process at idle priority.
   oo::Defaults::standard().setBool("ecoqos", false);
@@ -27,19 +28,19 @@ OO_TEST(a_paused_game_stands_still_and_moves_again_when_resumed) {
   const double pausedAt = game.time();
   const HPVector playerAt = game.player()->getPosition();
   game.simulate(1s);
-  OO_CHECK_EQ(game.time(), pausedAt);
+  EXPECT_EQ(game.time(), pausedAt);
   const HPVector playerNow = game.player()->getPosition();
-  OO_CHECK(playerNow.x == playerAt.x && playerNow.y == playerAt.y &&
+  EXPECT_TRUE(playerNow.x == playerAt.x && playerNow.y == playerAt.y &&
            playerNow.z == playerAt.z);
 
   // Game time stands still, so the wait ends on its step limit.
-  OO_CHECK(!game.simulateUntil([] { return false; }, 1s));
+  EXPECT_TRUE(!game.simulateUntil([] { return false; }, 1s));
   game.simulateAtMost(1s);
-  OO_CHECK_EQ(game.time(), pausedAt);
+  EXPECT_EQ(game.time(), pausedAt);
 
   game.controller()->setGamePaused(false);
   game.simulate(1s);
-  OO_CHECK(game.time() > pausedAt + 0.9);
+  EXPECT_TRUE(game.time() > pausedAt + 0.9);
   OO_COMPONENT_CHECK_NO_ERRORS(game);
 }
 

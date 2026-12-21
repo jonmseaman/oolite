@@ -30,10 +30,12 @@ MA 02110-1301, USA.
 
 #pragma once
 
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
-#include "OOEntityHold.h"
+#include "EntityHold.h"
 #include "oofnd/Object.hpp"
 #include "oofnd/PList.hpp"
 
@@ -42,21 +44,25 @@ class Entity;
 namespace oo {
 
 // The entity, where it has its object; else null.
-Entity* WithObject(Entity* entity);  // EntityHelpers.cpp (out of line: a narrow
-                                     // test's stand-in entity answers it)
+// EntityHelpers.cpp (out of line: a narrow test's stand-in entity answers it)
+Entity* WithObject(Entity* entity);
 
 /*	An entity carried through plist data as a PList::Object node: the
    node holds the entity, which keeps the entity alive, and answers
    it. Its class name is "Entity", its description the entity's
    (oo::EntityDescription()), its JS value the entity's (OOJSValueFromPList).
+// EntityHelpers.cpp
 */
-std::string EntityDescription(Entity* entity);  // EntityHelpers.cpp
+std::string EntityDescription(Entity* entity);
 
 class EntityPListForeign final : public PListForeign {
  public:
   explicit EntityPListForeign(Entity* entity) : _entity(oo::Hold(entity)) {}
+
   Entity* entity() const noexcept { return _entity.get(); }
+
   std::string className() const override { return "Entity"; }
+
   std::string description() const override {
     return EntityDescription(_entity.get());
   }
@@ -71,6 +77,7 @@ inline PList EntityObjectNode(Entity* entity) {
   if (WithObject(entity) == nullptr) return PList();
   return PList(PList::Object(oo::makeShared<EntityPListForeign>(entity)));
 }
+
 inline PList EntityObjectNode(const std::shared_ptr<Entity>& entity) {
   return EntityObjectNode(entity.get());
 }

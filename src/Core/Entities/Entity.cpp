@@ -25,20 +25,23 @@ MA 02110-1301, USA.
 #include "Entity.h"
 
 #include <format>
+#include <memory>
+#include <string>
+#include <vector>
 
 #include "CollisionRegion.h"
+#include "DebugFlags.h"
 #include "DockEntity.h"
 #include "EntityOOJavaScriptExtensions.h"
 #include "GameController.h"
-#include "OODebugFlags.h"
-#include "OOMaths.h"
-#include "OOPlanetEntity.h"
+#include "Maths.h"
+#include "PlanetEntity.h"
 #include "PlayerEntity.h"
 #include "StationEntity.h"  // willDispose(): the station's and the dock's parts
 #include "Universe.h"
+#include "oofnd/Exception.hpp"  // oo::CurrentOOException
 #include "oofnd/Log.hpp"
 #include "oofnd/String.hpp"
-#include "oofnd/objc/OOException.h"  // oo::CurrentOOException
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
 uint32_t gLiveEntityCount = 0;
@@ -47,17 +50,24 @@ size_t gTotalEntityMemory = 0;
 
 // Message-class constants for OO_LOG (string literals).
 #ifdef OO_DEBUG_MONITOR_ENABLED
-constexpr const char* kOOLogEntityAddToList = "entity.linkedList.add";
-constexpr const char* kOOLogEntityAddToListError =
-    "entity.linkedList.add.error";
-constexpr const char* kOOLogEntityRemoveFromList = "entity.linkedList.remove";
-constexpr const char* kOOLogEntityRemoveFromListError =
+namespace oo {
+
+constexpr const char* kLogEntityAddToList = "entity.linkedList.add";
+constexpr const char* kLogEntityAddToListError = "entity.linkedList.add.error";
+constexpr const char* kLogEntityRemoveFromList = "entity.linkedList.remove";
+constexpr const char* kLogEntityRemoveFromListError =
     "entity.linkedList.remove.error";
-constexpr const char* kOOLogEntityUpdateError =
-    "entity.linkedList.update.error";
+constexpr const char* kLogEntityUpdateError = "entity.linkedList.update.error";
+
+}  // namespace oo
+
 #endif
-constexpr const char* kOOLogEntityVerificationError =
+namespace oo {
+
+constexpr const char* kLogEntityVerificationError =
     "entity.linkedList.verify.error";
+
+}  // namespace oo
 
 // The constructor runs init().
 Entity::Entity() { init(); }
@@ -73,17 +83,15 @@ void Entity::init() {
 
   no_draw_distance = 100000.0;  //  10 km
 
-  scanClass = OOScanClass::kNotSet;
-  Entity::setStatus(
-      OOEntityStatus::kCockpitDisplay);  // the base's own: ShipEntity's
-                                         // override does the same for this
-                                         // status
+  scanClass = oo::ScanClass::kNotSet;
+  // the base's own: ShipEntity's override does the same for this status
+  Entity::setStatus(oo::EntityStatus::kCockpitDisplay);
 
   spawnTime = (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
 
   isSunlit = true;
 
-  atmosphereFogging = OOColor::colorWithRed(0.0, 0.0, 0.0, 0.0);
+  atmosphereFogging = oo::Color::colorWithRed(0.0, 0.0, 0.0, 0.0);
 
   lastDrawCounter = 0;
 }
@@ -138,8 +146,8 @@ std::optional<std::string> Entity::descriptionComponents() const {
   // The getters read these ivars.
   return std::format(
       "position: {} scanClass: {} status: {}", HPVectorDescription(position),
-      OOStringFromScanClass(const_cast<Entity*>(this)->getScanClass()),
-      OOStringFromEntityStatus(_status));
+      oo::StringFromScanClass(const_cast<Entity*>(this)->getScanClass()),
+      oo::StringFromEntityStatus(_status));
 }
 
 std::size_t Entity::sessionID() { return _sessionID; }
@@ -176,7 +184,7 @@ bool Entity::validForAddToUniverse() {
   std::size_t mySessionID = sessionID();
   std::size_t currentSessionID =
       (UNIVERSE != nullptr ? UNIVERSE->sessionID() : 0);
-  if (EXPECT_NOT(mySessionID != currentSessionID)) {
+  if (mySessionID != currentSessionID) [[unlikely]] {
     OO_LOG_ERR("entity.invalidSession",
                "Entity {} from session {} cannot be added to universe in "
                "session {}. This is an internal error, please report it.",
@@ -191,8 +199,8 @@ bool Entity::validForAddToUniverse() {
 
 void Entity::addToLinkedLists() {
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kLinkedLists))
-    OO_LOG(kOOLogEntityAddToList, "DEBUG adding entity {} to linked lists",
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kLinkedLists))
+    OO_LOG(oo::kLogEntityAddToList, "DEBUG adding entity {} to linked lists",
            oo::EntityDescription(this));
 #endif
   //
@@ -242,9 +250,9 @@ void Entity::addToLinkedLists() {
   }
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kLinkedLists)) {
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kLinkedLists)) {
     if (!checkLinkedLists()) {
-      OO_LOG(kOOLogEntityAddToListError,
+      OO_LOG(oo::kLogEntityAddToListError,
              "DEBUG LINKED LISTS - problem encountered while adding {} to "
              "linked lists",
              oo::EntityDescription(this));
@@ -256,8 +264,8 @@ void Entity::addToLinkedLists() {
 
 void Entity::removeFromLinkedLists() {
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kLinkedLists))
-    OO_LOG(kOOLogEntityRemoveFromList,
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kLinkedLists))
+    OO_LOG(oo::kLogEntityRemoveFromList,
            "DEBUG removing entity {} from linked lists",
            oo::EntityDescription(this));
 #endif
@@ -292,9 +300,9 @@ void Entity::removeFromLinkedLists() {
   z_next = nullptr;
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kLinkedLists)) {
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kLinkedLists)) {
     if (!checkLinkedLists()) {
-      OO_LOG(kOOLogEntityRemoveFromListError,
+      OO_LOG(oo::kLogEntityRemoveFromListError,
              "DEBUG LINKED LISTS - problem encountered while removing {} from "
              "linked lists",
              oo::EntityDescription(this));
@@ -312,67 +320,67 @@ bool Entity::checkLinkedLists() {
     //
     last = nullptr;
     //
-    n = UNIVERSE->n_entities;
+    n = static_cast<int>(UNIVERSE->n_entities);
     check = UNIVERSE->x_list_start;
     while ((n--) && (check)) {
       last = check;
       check = check->x_next;
     }
     if ((check) || (n > 0)) {
-      OO_LOG(kOOLogEntityVerificationError, "Broken x_next {} list ({}) ***",
+      OO_LOG(oo::kLogEntityVerificationError, "Broken x_next {} list ({}) ***",
              oo::EntityDescription(UNIVERSE->x_list_start), n);
       return false;
     }
     //
-    n = UNIVERSE->n_entities;
+    n = static_cast<int>(UNIVERSE->n_entities);
     check = last;
     while ((n--) && (check)) check = check->x_previous;
     if ((check) || (n > 0)) {
-      OO_LOG(kOOLogEntityVerificationError,
+      OO_LOG(oo::kLogEntityVerificationError,
              "Broken x_previous {} list ({}) ***",
              oo::EntityDescription(UNIVERSE->x_list_start), n);
       return false;
     }
     //
-    n = UNIVERSE->n_entities;
+    n = static_cast<int>(UNIVERSE->n_entities);
     check = UNIVERSE->y_list_start;
     while ((n--) && (check)) {
       last = check;
       check = check->y_next;
     }
     if ((check) || (n > 0)) {
-      OO_LOG(kOOLogEntityVerificationError, "Broken y_next {} list ({}) ***",
+      OO_LOG(oo::kLogEntityVerificationError, "Broken y_next {} list ({}) ***",
              oo::EntityDescription(UNIVERSE->y_list_start), n);
       return false;
     }
     //
-    n = UNIVERSE->n_entities;
+    n = static_cast<int>(UNIVERSE->n_entities);
     check = last;
     while ((n--) && (check)) check = check->y_previous;
     if ((check) || (n > 0)) {
-      OO_LOG(kOOLogEntityVerificationError,
+      OO_LOG(oo::kLogEntityVerificationError,
              "Broken y_previous {} list ({}) ***",
              oo::EntityDescription(UNIVERSE->y_list_start), n);
       return false;
     }
     //
-    n = UNIVERSE->n_entities;
+    n = static_cast<int>(UNIVERSE->n_entities);
     check = UNIVERSE->z_list_start;
     while ((n--) && (check)) {
       last = check;
       check = check->z_next;
     }
     if ((check) || (n > 0)) {
-      OO_LOG(kOOLogEntityVerificationError, "Broken z_next {} list ({}) ***",
+      OO_LOG(oo::kLogEntityVerificationError, "Broken z_next {} list ({}) ***",
              oo::EntityDescription(UNIVERSE->z_list_start), n);
       return false;
     }
     //
-    n = UNIVERSE->n_entities;
+    n = static_cast<int>(UNIVERSE->n_entities);
     check = last;
     while ((n--) && (check)) check = check->z_previous;
     if ((check) || (n > 0)) {
-      OO_LOG(kOOLogEntityVerificationError,
+      OO_LOG(oo::kLogEntityVerificationError,
              "Broken z_previous {} list ({}) ***",
              oo::EntityDescription(UNIVERSE->z_list_start), n);
       return false;
@@ -387,9 +395,9 @@ void Entity::updateLinkedLists() {
     return;  // not in the lists - don't do this!
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kLinkedLists)) {
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kLinkedLists)) {
     if (!checkLinkedLists()) {
-      OO_LOG(kOOLogEntityVerificationError,
+      OO_LOG(oo::kLogEntityVerificationError,
              "DEBUG LINKED LISTS problem encountered before updating linked "
              "lists for {}",
              oo::EntityDescription(this));
@@ -419,9 +427,8 @@ void Entity::updateLinkedLists() {
     x_next->x_previous = this;
   if (x_previous)  // insert self into the list after x_previous..
     x_previous->x_next = this;
-  if ((x_previous == nullptr) &&
-      (UNIVERSE))  // if we're the first then tell the UNIVERSE!
-    UNIVERSE->x_list_start = this;
+  // if we're the first then tell the UNIVERSE!
+  if ((x_previous == nullptr) && (UNIVERSE)) UNIVERSE->x_list_start = this;
 
   // update position in linked list for position.y
   // take self out of list..
@@ -444,9 +451,8 @@ void Entity::updateLinkedLists() {
     y_next->y_previous = this;
   if (y_previous)  // insert self into the list after y_previous..
     y_previous->y_next = this;
-  if ((y_previous == nullptr) &&
-      (UNIVERSE))  // if we're the first then tell the UNIVERSE!
-    UNIVERSE->y_list_start = this;
+  // if we're the first then tell the UNIVERSE!
+  if ((y_previous == nullptr) && (UNIVERSE)) UNIVERSE->y_list_start = this;
 
   // update position in linked list for position.z
   // take self out of list..
@@ -469,15 +475,14 @@ void Entity::updateLinkedLists() {
     z_next->z_previous = this;
   if (z_previous)  // insert self into the list after z_previous..
     z_previous->z_next = this;
-  if ((z_previous == nullptr) &&
-      (UNIVERSE))  // if we're the first then tell the UNIVERSE!
-    UNIVERSE->z_list_start = this;
+  // if we're the first then tell the UNIVERSE!
+  if ((z_previous == nullptr) && (UNIVERSE)) UNIVERSE->z_list_start = this;
 
   // done
 #ifdef OO_DEBUG_MONITOR_ENABLED
-  if (OODebugFlagIsOn(OODebugFlags::kLinkedLists)) {
+  if (oo::DebugFlagIsOn(oo::DebugFlags::kLinkedLists)) {
     if (!checkLinkedLists()) {
-      OO_LOG(kOOLogEntityUpdateError,
+      OO_LOG(oo::kLogEntityUpdateError,
              "DEBUG LINKED LISTS problem encountered after updating linked "
              "lists for {}",
              oo::EntityDescription(this));
@@ -507,9 +512,9 @@ void Entity::setCollisionRegion(CollisionRegion* region) {
   collisionRegion = oo::share(region);
 }
 
-void Entity::setUniversalID(OOUniversalID uid) { universalID = uid; }
+void Entity::setUniversalID(oo::UniversalID uid) { universalID = uid; }
 
-OOUniversalID Entity::getUniversalID() { return universalID; }
+oo::UniversalID Entity::getUniversalID() { return universalID; }
 
 bool Entity::throwingSparks() { return throw_sparks; }
 
@@ -520,13 +525,13 @@ void Entity::throwSparks() {
 }
 
 void Entity::setOwner(Entity* ent) {
-  _owner = oo::share(oo::WithObject(
-      ent));  // an entity without its object was nil's empty reference
+  // an entity without its object was nil's empty reference
+  _owner = oo::share(oo::WithObject(ent));
 }
 
 Entity* Entity::owner() {
-  return oo::WithObject(
-      _owner.lock().get());  // +0, null once it has gone, as the object read
+  // +0, null once it has gone, as the object read
+  return oo::WithObject(_owner.lock().get());
 }
 
 Entity* Entity::ownerEntity() { return _owner.lock().get(); }
@@ -587,7 +592,7 @@ void Entity::setPosition(HPVector posn) {
   updateCameraRelativePosition();
 }
 
-void Entity::setPositionX(OOHPScalar x, OOHPScalar y, OOHPScalar z) {
+void Entity::setPositionX(oo::HPScalar x, oo::HPScalar y, oo::HPScalar z) {
   position.x = x;
   position.y = y;
   position.z = z;
@@ -606,13 +611,13 @@ HPVector Entity::absolutePositionForSubentity() {
 
 HPVector Entity::absolutePositionForSubentityOffset(HPVector offset) {
   HPVector abspos =
-      HPvector_add(position, OOHPVectorMultiplyMatrix(offset, rotMatrix));
+      HPvector_add(position, oo::HPVectorMultiplyMatrix(offset, rotMatrix));
   Entity* last = nullptr;
   Entity* father = parentEntity();
 
   while (father != nullptr && father != last) {
     abspos = HPvector_add(
-        OOHPVectorMultiplyMatrix(abspos, father->drawRotationMatrix()),
+        oo::HPVectorMultiplyMatrix(abspos, father->drawRotationMatrix()),
         father->getPosition());
     last = father;
     if (!last->getIsSubEntity()) break;
@@ -625,11 +630,11 @@ double Entity::zeroDistance() { return zero_distance; }
 
 double Entity::camZeroDistance() { return cam_zero_distance; }
 
-OOComparisonResult Entity::compareZeroDistance(Entity* otherEntity) {
+oo::ComparisonResult Entity::compareZeroDistance(Entity* otherEntity) {
   if ((otherEntity) && (zero_distance > otherEntity->zero_distance))
-    return OOComparisonResult::kAscending;
+    return oo::ComparisonResult::kAscending;
   else
-    return OOComparisonResult::kDescending;
+    return oo::ComparisonResult::kDescending;
 }
 
 BoundingBox Entity::getBoundingBox() { return boundingBox; }
@@ -649,7 +654,7 @@ void Entity::setNormalOrientation(Quaternion quat) { setOrientation(quat); }
 
 void Entity::orientationChanged() {
   quaternion_normalize(&orientation);
-  rotMatrix = OOMatrixForQuaternionRotation(orientation);
+  rotMatrix = oo::MatrixForQuaternionRotation(orientation);
 }
 
 void Entity::setVelocity(Vector vel) { velocity = vel; }
@@ -662,13 +667,13 @@ GLfloat Entity::getDistanceTravelled() { return distanceTravelled; }
 
 void Entity::setDistanceTravelled(GLfloat value) { distanceTravelled = value; }
 
-void Entity::setStatus(OOEntityStatus stat) { _status = stat; }
+void Entity::setStatus(oo::EntityStatus stat) { _status = stat; }
 
-OOEntityStatus Entity::status() { return _status; }
+oo::EntityStatus Entity::status() { return _status; }
 
-void Entity::setScanClass(OOScanClass sClass) { scanClass = sClass; }
+void Entity::setScanClass(oo::ScanClass sClass) { scanClass = sClass; }
 
-OOScanClass Entity::getScanClass() { return scanClass; }
+oo::ScanClass Entity::getScanClass() { return scanClass; }
 
 void Entity::setEnergy(GLfloat amount) { energy = amount; }
 
@@ -681,8 +686,8 @@ GLfloat Entity::getMaxEnergy() { return maxEnergy; }
 void Entity::applyRoll(GLfloat roll, GLfloat climb) {
   if ((roll == 0.0) && (climb == 0.0) && (!hasRotated)) return;
 
-  if (roll) quaternion_rotate_about_z(&orientation, -roll);
-  if (climb) quaternion_rotate_about_x(&orientation, -climb);
+  if (static_cast<bool>(roll)) quaternion_rotate_about_z(&orientation, -roll);
+  if (static_cast<bool>(climb)) quaternion_rotate_about_x(&orientation, -climb);
 
   orientationChanged();
 }
@@ -690,9 +695,9 @@ void Entity::applyRoll(GLfloat roll, GLfloat climb) {
 void Entity::applyRoll(GLfloat roll, GLfloat climb, GLfloat yaw) {
   if ((roll == 0.0) && (climb == 0.0) && (yaw == 0.0) && (!hasRotated)) return;
 
-  if (roll) quaternion_rotate_about_z(&orientation, -roll);
-  if (climb) quaternion_rotate_about_x(&orientation, -climb);
-  if (yaw) quaternion_rotate_about_y(&orientation, -yaw);
+  if (static_cast<bool>(roll)) quaternion_rotate_about_z(&orientation, -roll);
+  if (static_cast<bool>(climb)) quaternion_rotate_about_x(&orientation, -climb);
+  if (static_cast<bool>(yaw)) quaternion_rotate_about_y(&orientation, -yaw);
 
   orientationChanged();
 }
@@ -701,21 +706,21 @@ void Entity::moveForward(double amount) {
   HPVector forward = HPvector_multiply_scalar(
       HPvector_forward_from_quaternion(orientation), amount);
   position = HPvector_add(position, forward);
-  distanceTravelled += amount;
+  distanceTravelled += static_cast<GLfloat>(amount);
 }
 
-OOMatrix Entity::rotationMatrix() { return rotMatrix; }
+oo::Matrix Entity::rotationMatrix() { return rotMatrix; }
 
-OOMatrix Entity::drawRotationMatrix() { return rotMatrix; }
+oo::Matrix Entity::drawRotationMatrix() { return rotMatrix; }
 
-OOMatrix Entity::transformationMatrix() {
-  OOMatrix result = rotMatrix;
-  return OOMatrixHPTranslate(result, position);
+oo::Matrix Entity::transformationMatrix() {
+  oo::Matrix result = rotMatrix;
+  return oo::MatrixHPTranslate(result, position);
 }
 
-OOMatrix Entity::drawTransformationMatrix() {
-  OOMatrix result = rotMatrix;
-  return OOMatrixHPTranslate(result, position);
+oo::Matrix Entity::drawTransformationMatrix() {
+  oo::Matrix result = rotMatrix;
+  return oo::MatrixHPTranslate(result, position);
 }
 
 bool Entity::canCollide() { return true; }
@@ -730,29 +735,34 @@ std::vector<oo::EntityHold>* Entity::getCollidingEntities() {
   return &collidingEntities;
 }
 
-void Entity::update(OOTimeDelta delta_t) {
-  if (_status != OOEntityStatus::kCockpitDisplay) {
+void Entity::update(oo::TimeDelta delta_t) {
+  if (_status != oo::EntityStatus::kCockpitDisplay) {
     if (getIsSubEntity()) {
       // A message to a nil owner answered 0.
       Entity* ownerEntity = owner();
-      zero_distance = ownerEntity != nullptr ? ownerEntity->zeroDistance() : 0;
+      zero_distance = ownerEntity != nullptr
+                          ? static_cast<GLfloat>(ownerEntity->zeroDistance())
+                          : 0;
       cam_zero_distance =
-          ownerEntity != nullptr ? ownerEntity->camZeroDistance() : 0;
+          ownerEntity != nullptr
+              ? static_cast<GLfloat>(ownerEntity->camZeroDistance())
+              : 0;
       updateCameraRelativePosition();
     } else {
-      zero_distance = HPdistance2(PLAYER->position, position);
-      cam_zero_distance = HPdistance2(
+      zero_distance =
+          static_cast<GLfloat>(HPdistance2(PLAYER->position, position));
+      cam_zero_distance = static_cast<GLfloat>(HPdistance2(
           (PLAYER != nullptr ? PLAYER->viewpointPosition() : HPVector{}),
-          position);
+          position));
       updateCameraRelativePosition();
     }
   } else {
-    zero_distance = HPmagnitude2(position);
+    zero_distance = static_cast<GLfloat>(HPmagnitude2(position));
     cam_zero_distance = zero_distance;
     cameraRelativePosition = HPVectorToVector(position);
   }
 
-  if (status() != OOEntityStatus::kCockpitDisplay) {
+  if (status() != oo::EntityStatus::kCockpitDisplay) {
     applyVelocity(delta_t);
   }
 
@@ -762,7 +772,7 @@ void Entity::update(OOTimeDelta delta_t) {
   lastOrientation = orientation;
 }
 
-void Entity::applyVelocity(OOTimeDelta delta_t) {
+void Entity::applyVelocity(oo::TimeDelta delta_t) {
   position = HPvector_add(
       position, HPvector_multiply_scalar(vectorToHPVector(velocity), delta_t));
 }
@@ -791,8 +801,8 @@ void Entity::dumpState() {
       dumpSelfState();
     } catch (...) {
       if (!oo::CurrentOOException()) throw;
-    }  // was @catch (id exception) {}: the game's exceptions only
-       // (oo::Exception)
+    }
+    // was @catch (id exception) {}: the game's exceptions only (oo::Exception)
     oo::log::popIndent();
   }
 }
@@ -813,8 +823,9 @@ void Entity::dumpSelfState() {
   OO_LOG("dumpState.entity", "Universal ID: {}",
          static_cast<unsigned>(universalID));
   OO_LOG("dumpState.entity", "Scan class: {}",
-         OOStringFromScanClass(scanClass));
-  OO_LOG("dumpState.entity", "Status: {}", OOStringFromEntityStatus(status()));
+         oo::StringFromScanClass(scanClass));
+  OO_LOG("dumpState.entity", "Status: {}",
+         oo::StringFromEntityStatus(status()));
   OO_LOG("dumpState.entity", "Position: {}", HPVectorDescription(position));
   OO_LOG("dumpState.entity", "Orientation: {}",
          QuaternionDescription(orientation));
@@ -866,20 +877,22 @@ void Entity::setLastDrawCounter(std::size_t drawCounter) {
 
 // For shader bindings.
 GLfloat Entity::universalTime() {
-  return (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0);
+  return (UNIVERSE != nullptr ? static_cast<GLfloat>(UNIVERSE->getTime())
+                              : 0.0);
 }
 
-GLfloat Entity::getSpawnTime() { return spawnTime; }
+GLfloat Entity::getSpawnTime() { return static_cast<GLfloat>(spawnTime); }
 
 GLfloat Entity::timeElapsedSinceSpawn() {
-  return (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) - spawnTime;
+  return static_cast<GLfloat>(
+      (UNIVERSE != nullptr ? UNIVERSE->getTime() : 0.0) - spawnTime);
 }
 
-void Entity::setAtmosphereFogging(OOColor* fogging) {
+void Entity::setAtmosphereFogging(oo::Color* fogging) {
   atmosphereFogging = oo::share(fogging);
 }
 
-std::shared_ptr<OOColor> Entity::fogUniform() { return atmosphereFogging; }
+std::shared_ptr<oo::Color> Entity::fogUniform() { return atmosphereFogging; }
 
 #ifdef OO_DEBUG_MONITOR_ENABLED
 std::optional<std::string> Entity::descriptionForObjDumpBasic() {
@@ -902,7 +915,7 @@ std::optional<std::string> Entity::descriptionForObjDump() {
                      isVisible() ? "yes" : "no");
 }
 
-std::vector<std::shared_ptr<OOTexture>> Entity::allTextures() { return {}; }
+std::vector<std::shared_ptr<oo::Texture>> Entity::allTextures() { return {}; }
 #endif
 
 bool Entity::isVisible() {
@@ -911,14 +924,14 @@ bool Entity::isVisible() {
 
 bool Entity::isInSpace() {
   switch (status()) {
-    case OOEntityStatus::kInFlight:
-    case OOEntityStatus::kDocking:
-    case OOEntityStatus::kLaunching:
-    case OOEntityStatus::kAutopilotEngaged:
-    case OOEntityStatus::kWitchspaceCountdown:
-    case OOEntityStatus::kBeingScooped:
-    case OOEntityStatus::kEffect:
-    case OOEntityStatus::kActive:
+    case oo::EntityStatus::kInFlight:
+    case oo::EntityStatus::kDocking:
+    case oo::EntityStatus::kLaunching:
+    case oo::EntityStatus::kAutopilotEngaged:
+    case oo::EntityStatus::kWitchspaceCountdown:
+    case oo::EntityStatus::kBeingScooped:
+    case oo::EntityStatus::kEffect:
+    case oo::EntityStatus::kActive:
       return true;
     default:
       return false;
